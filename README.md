@@ -1,1 +1,137 @@
 # metal-batch-invariance
+
+Measure, locate, and remove batch-size nondeterminism in vllm-metal (vLLM on Apple Silicon through MLX).
+
+The same prompt, decoded greedily, can emit different tokens at batch size 1 and batch size 32. This repository is the harness, the operator microbenchmarks, and a flag-gated set of batch-invariant MLX kernels for that bug.
+
+## The problem
+
+Greedy decoding is a function of the logits. On Metal, several kernels choose their implementation from the shape of the batch. A different kernel is a different floating-point reduction order. The values move by a few ulps. When two candidate tokens are close, the argmax flips, and every later token diverges.
+
+A control reported on [vllm-project/vllm-metal#1233](https://github.com/vllm-project/vllm-metal/issues/1233) is the concrete observation: a greedy request run alone and the same request inside a mixed batch diverged at token 46, with the note that the logits are not batch-invariant. The sampling change in that issue is not the cause. The greedy control still moved.
+
+## Why it matters
+
+- Reinforcement learning that computes logprobs in one process and samples in another assumes the two agree. A batch-dependent logit breaks importance weights.
+- An evaluation that sometimes runs at batch 1 and sometimes at batch 32 is not a single number.
+- A bug that appears only inside a large batch is miserable to bisect if the tokens have already wandered off.
+
+## Prior art
+
+- Upstream vLLM tracks batch invariance in [vllm-project/vllm#27433](https://github.com/vllm-project/vllm/issues/27433) and ships it behind `VLLM_BATCH_INVARIANT=1`. The design disables kernels whose numerics depend on batch shape. It covers NVIDIA, AMD, and XPU, not Metal. See the [batch invariance docs](https://docs.vllm.ai/en/stable/features/batch_invariance/).
+- Thinking Machines, [Defeating Nondeterminism in LLM Inference](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/), is the write-up that work follows: most of the nondeterminism is reduction order inside kernels selected by shape, not random seeds.
+- [ml-explore/mlx#4819](https://github.com/ml-explore/mlx/issues/4819) shows quantized matmul flipping tokens because the Metal dispatch picks `qmv`, `qmv_wide`, or a split-K kernel from the row count M. A fixed tile size makes a row match the same row run alone.
+
+## Suspected sources on Metal
+
+These are the operators the microbenchmarks isolate. They are hypotheses with public evidence, not a claim that every model hits every one.
+
+1. **Paged-attention decode split.** vllm-metal's decode path chooses a split-KV launch from occupancy. Occupancy depends on how many decode rows are in the step and on the sequence length, so the same row can be split differently at batch 1 and batch 32. The invariant kernel always walks the KV in chunks of 512 and merges the online softmax in that fixed order.
+2. **Quantized matmul.** MLX's `QuantizedMatmul` dispatch in `mlx/backend/metal/quantized.cpp` selects the kernel from M (`use_qmv_wide` once M is at least 2, then `get_qmv_batch_limit` and split-K). The invariant path evaluates every row inside a tile of fixed M (default 16), including a batch of one, which is zero-padded up to that tile.
+3. **Dense matmul.** MLX picks gemv, `gemv_wide`, or a split-K GEMM from the shape (`mlx/backend/metal/matmul.cpp`). The strict kernel computes each output with one sequential reduction over K and never splits K. A faster tiled `mx.matmul` path keeps MLX's own kernel but forces every tile to the same M; it is reported separately because that kernel may still split K internally.
+4. **RMSNorm and softmax**, when a reduction is split across rows. The invariant versions reduce one row at a time.
+
+## Plan
+
+1. Measure. Fixed prompts, greedy decoding, batch-size sweep, slot sweep, logprobs, latency.
+2. Bisect. First transformer block whose hidden state moves past a tolerance.
+3. Fix behind `VLLM_BATCH_INVARIANT=1`, the same variable upstream vLLM uses, so a Metal plugin and a CUDA build read one switch.
+4. Propose the mode upstream, in a note aimed at vllm-metal and at the MLX dispatch rules.
+
+```mermaid
+flowchart LR
+  subgraph measure [Measure]
+    prompts[Prompt set and checksum]
+    runner[Runner]
+    prompts --> runner
+    runner --> fake[Fake backend]
+    runner --> mlxlm[mlx-lm backend]
+    runner --> vllmm[vllm-metal backend]
+    runner --> jsonl[JSONL plus manifest]
+  end
+  jsonl --> report[Metrics, Markdown, JSON, plots]
+  mlxlm --> bisect[Layer bisect]
+  subgraph fix [Fix]
+    kernels[Invariant Metal kernels]
+    flag["VLLM_BATCH_INVARIANT=1"]
+    kernels --> flag
+    flag --> mlxlm
+    flag --> vllmm
+  end
+  kernels --> bench[Op microbenchmarks]
+```
+
+## Quickstart
+
+```bash
+uv sync --group dev
+uv run mbi run --backend fake --batch-sizes 1,32 --slots 0,mid,last --limit 8 --out runs/fake.jsonl
+uv run mbi report runs/fake.jsonl --report runs/fake.md --plots runs/fake
+```
+
+On a Mac, after `uv sync --group dev --extra metal`:
+
+```bash
+uv run mbi bench --out results/ops.json
+uv run mbi run --backend mlx-lm \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --batch-sizes 1,2,4,8,16,32,64 \
+  --slots 0,mid,last \
+  --max-tokens 64 \
+  --out runs/qwen.jsonl
+uv run mbi report runs/qwen.jsonl --report runs/qwen.md --json runs/qwen.json --plots runs/qwen
+VLLM_BATCH_INVARIANT=1 uv run mbi run --backend mlx-lm \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --batch-sizes 1,32 --slots 0 --max-tokens 64 \
+  --out runs/qwen-invariant.jsonl
+uv run mbi bisect --backend mlx-lm \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --prompt-index 0 --batch-size 32 --out runs/bisect.json
+```
+
+The vllm-metal engine check, which CI does not run:
+
+```bash
+uv run mbi run --backend vllm-metal \
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --batch-sizes 1,32 --slots 0 --max-tokens 64 \
+  --out runs/vllm.jsonl
+uv run mbi report runs/vllm.jsonl --report runs/vllm.md --plots runs/vllm
+```
+
+`results/README.md` is the sheet for numbers from that machine. Development setup is in `CONTRIBUTING.md`. The measurement contract is `docs/SPEC.md`.
+
+## Methodology
+
+The harness compares a prompt to itself. Batch size 1 is the reference. Larger batches place that prompt at a chosen slot and fill the other slots from the same prompt set. Decoding is greedy. The first token index that differs is the divergence point. Logprob gaps are reported even when the argmax still agrees, because that is the failure mode that shows up one token later.
+
+The operator bench does not go through a model. It builds one matrix or one KV cache, runs the stock MLX op and the invariant op at several row counts, and compares each row's bits to the row run alone.
+
+Layer bisect hooks mlx-lm transformer blocks and compares the last non-padding token. It finds the first block that moved. It does not by itself name the GEMM inside that block; the operator bench is what isolates the GEMM.
+
+## What is verified where
+
+| Claim | Where it is checked |
+| --- | --- |
+| Prompt checksum, metrics, reports, fake divergence, bisect bookkeeping | Ubuntu CI, `pytest` |
+| Invariant kernels match batch size 1 in the float bits, and the bench runs | macOS GitHub runners, `pytest -m metal` and `mbi bench --quick` |
+| A full mlx-lm or vllm-metal generation is batch-invariant on a given model | Not in CI. Run the commands above on a Mac. The vllm-metal engine path has not been executed in this repository's CI. |
+
+Kernel numerics are only as true as the macOS job that compiled them. If that job did not run, the README's release notes say so. Do not treat a skipped metal test as a pass.
+
+## Threats to validity
+
+- **Padding.** mlx-lm prefill wants a rectangular batch. Bisect right-pads and reads the last real token. Pad tokens still occupy the attention kernel unless the model masks them. A divergence that exists only because of padding is not a batch-size divergence. The generation harness does not pad: each string is a real prompt.
+- **Scheduler.** `LLM.generate` on a list does not promise that all N prompts share one GPU step for every decode token. The runner sets `max_num_seqs` at least as large as the batch and turns prefix caching off. A scheduler that still splits the batch will hide a kernel bug or invent a different one. The operator bench never touches the scheduler.
+- **Chip and MLX version.** A dispatch threshold can move between MLX releases and between GPU families. The manifest records both. A bitwise result on an M1 runner is evidence for that chip and that MLX build.
+- **Top-k KL is partial.** It is computed on the ids the backend returned, renormalized. It is not the full-vocabulary KL.
+- **Locked matmul is a different algorithm from `mx.matmul`.** It is batch-invariant with itself. It is not claimed to match MLX's default bits.
+- **The 50% slowdown budget** is an end-to-end target for a model run. The locked dense kernel is a sequential reduction and can miss that budget. The bench prints the cost. `MBI_DENSE_IMPL=tiled` keeps a fixed MLX tile when the strict kernel is too slow; read the RFC before treating tiled mode as split-K-free.
+
+## Roadmap
+
+The flag and the kernels in this repository are the patch we want vllm-metal to absorb. The upstream note covers the design, the rollout behind `VLLM_BATCH_INVARIANT`, and the MLX changes worth asking for (an opt-in quantized matmul that does not switch on M, and a dense matmul that does not split K). Landing those in `ml-explore/mlx` is what makes the mode fast enough to default on for reproducibility work.
+
+## License
+
+MIT. Copyright 2026 Lik Xun Yuan.
