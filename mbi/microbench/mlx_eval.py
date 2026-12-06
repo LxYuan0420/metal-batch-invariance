@@ -159,9 +159,10 @@ def _uniform(mx: object, shape: tuple[int, ...]) -> object:
 
 
 def _quantize(mx: object, weight: object) -> tuple[object, object, object | None]:
-    packed = _call(_attr(mx, "quantize"), weight, 64, 4)
-    if not isinstance(packed, tuple) or len(packed) < 2:
-        raise RuntimeError("mx.quantize did not return weights and scales")
+    packed = _call(_attr(mx, "quantize"), weight, group_size=64, bits=4, mode="affine")
+    if not isinstance(packed, (tuple, list)) or len(packed) < 2:
+        kind = type(packed).__name__
+        raise RuntimeError(f"mx.quantize did not return weights and scales (got {kind})")
     biases = packed[2] if len(packed) > 2 else None
     return packed[0], packed[1], biases
 
