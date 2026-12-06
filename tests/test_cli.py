@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -131,6 +132,35 @@ def test_report_and_compare(tmp_path: Path) -> None:
     compared = tmp_path / "compared.md"
     assert main(["compare", str(other), str(out), "--report", str(compared)]) == 0
     assert compared.is_file()
+
+
+def test_bisect_fake_names_the_configured_layer(tmp_path: Path) -> None:
+    prompts = tmp_path / "prompts.jsonl"
+    prompts.write_text(dumps_prompts(build_prompts(4)), encoding="utf-8")
+    out = tmp_path / "bisect.json"
+    code = main(
+        [
+            "bisect",
+            "--backend",
+            "fake",
+            "--prompts",
+            str(prompts),
+            "--prompt-index",
+            "0",
+            "--batch-size",
+            "4",
+            "--slot",
+            "0",
+            "--diverge-at",
+            "2",
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["first_layer"] == 2
+    assert payload["layer_name"] == "layer.2"
 
 
 def test_bench_exits_when_mlx_is_absent(tmp_path: Path) -> None:

@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from mbi.backends.open import open_backend
-from mbi.batch import parse_batch_sizes
+from mbi.batch import assemble_batch, parse_batch_sizes
+from mbi.bisect import FakeLayerSource, first_diverging_layer
 from mbi.manifest import RunManifest
 from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
 from mbi.plot import write_plots
-from mbi.prompts import repo_prompts_path
+from mbi.prompts import load_prompts, repo_prompts_path
 from mbi.report import render_json, render_markdown
 from mbi.runner import run_to_path
 from mbi.store import read_run
@@ -64,6 +66,16 @@ def _parser() -> argparse.ArgumentParser:
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
+    bisect = sub.add_parser("bisect", help="find the first diverging layer")
+    bisect.add_argument("--backend", default="fake", choices=("fake", "mlx-lm"))
+    bisect.add_argument("--model", default=None)
+    bisect.add_argument("--prompts", type=Path, default=None)
+    bisect.add_argument("--prompt-index", type=int, default=0)
+    bisect.add_argument("--batch-size", type=int, default=4)
+    bisect.add_argument("--slot", type=int, default=0)
+    bisect.add_argument("--diverge-at", type=int, default=1)
+    bisect.add_argument("--tol", type=float, default=1e-5)
+    bisect.add_argument("--out", type=Path, required=True)
     return parser
 
 
@@ -77,6 +89,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_compare(args)
     if command == "bench":
         return _cmd_bench(args)
+    if command == "bisect":
+        return _cmd_bisect(args)
     raise ValueError(f"unknown command {command}")
 
 
@@ -113,6 +127,41 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     write_rows(Path(args.out), rows)
     matched = sum(1 for row in rows if row.bitwise_equal)
     print(f"bitwise {matched}/{len(rows)} -> {args.out}")
+    return 0
+
+
+def _cmd_bisect(args: argparse.Namespace) -> int:
+    prompts_path = repo_prompts_path() if args.prompts is None else Path(args.prompts)
+    prompts = load_prompts(prompts_path)
+    index = int(args.prompt_index)
+    if not 0 <= index < len(prompts):
+        raise ValueError("prompt index is outside the set")
+    batch = assemble_batch(prompts, index, int(args.batch_size), int(args.slot))
+    backend = str(args.backend)
+    if backend == "fake":
+        source = FakeLayerSource(diverge_at=int(args.diverge_at))
+        solo = source.capture([prompts[index].text])[0]
+        grouped = source.capture(list(batch))[int(args.slot)]
+    elif backend == "mlx-lm":
+        raise RuntimeError(
+            "mlx-lm bisect needs a Mac and a model load; the hook is capture_mlx_prefill"
+        )
+    else:
+        raise ValueError(f"unknown backend {backend}")
+    found = first_diverging_layer(solo, grouped, tol=float(args.tol))
+    name = None if found is None else grouped[found].name
+    payload = {
+        "prompt_id": prompts[index].prompt_id,
+        "batch_size": int(args.batch_size),
+        "slot": int(args.slot),
+        "first_layer": found,
+        "layer_name": name,
+        "tol": float(args.tol),
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"first layer {found} -> {out}")
     return 0
 
 
