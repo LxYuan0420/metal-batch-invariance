@@ -8,9 +8,20 @@ requires-python = ">=3.11"
 authors = [{ name = "Lik Xun Yuan", email = "lxyuan0420@gmail.com" }]
 dependencies = []
 
+[dependency-groups]
+dev = ["ruff>=0.8"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["mbi"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["mbi", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
