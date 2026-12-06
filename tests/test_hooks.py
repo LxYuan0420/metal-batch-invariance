@@ -1,5 +1,5 @@
 import pytest
-from mbi.hooks import find_layers, hidden_vector, trace_layers
+from mbi.hooks import find_layers, hidden_vector, pad_tokens, trace_layers
 
 
 class Add:
@@ -34,6 +34,14 @@ def test_trace_restores_when_forward_raises() -> None:
     with pytest.raises(RuntimeError, match="stop"):
         trace_layers(layers, forward)
     assert layers[0]([0.0]) == [1.0]
+
+
+def test_pad_tokens_right_pads_and_keeps_lengths() -> None:
+    padded, lengths = pad_tokens([[1, 2], [3]])
+    assert padded == [[1, 2], [3, 0]]
+    assert lengths == (2, 1)
+    with pytest.raises(ValueError):
+        pad_tokens([])
 
 
 def test_find_layers_walks_common_paths() -> None:

@@ -7,6 +7,7 @@ mlx-lm bisect uses; the tests drive it with ordinary Python objects.
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -39,6 +40,43 @@ def trace_layers(
         for cls, original in originals.items():
             cls.__call__ = original
     return tuple(captured[id(layer)] for layer in layers)
+
+
+def pad_tokens(rows: Sequence[Sequence[int]]) -> tuple[list[list[int]], tuple[int, ...]]:
+    if not rows or any(len(row) == 0 for row in rows):
+        raise ValueError("no token rows")
+    width = max(len(row) for row in rows)
+    padded = [list(row) + [0] * (width - len(row)) for row in rows]
+    return padded, tuple(len(row) for row in rows)
+
+
+def capture_mlx_prefill(
+    model: object,
+    token_rows: Sequence[Sequence[int]],
+    *,
+    slot: int,
+) -> tuple[tuple[float, ...], ...]:
+    """One prefill. The measured row is `slot`; its last real token is kept.
+
+    Requires MLX. Not executed in the Ubuntu tests.
+    """
+    if not callable(model):
+        raise TypeError("model is not callable")
+    if not 0 <= slot < len(token_rows):
+        raise ValueError("slot is outside the token rows")
+    mx = importlib.import_module("mlx.core")
+    padded, lengths = pad_tokens(token_rows)
+    _path, layers = find_layers(model)
+
+    def forward() -> object:
+        return model(mx.array(padded))
+
+    return trace_layers(
+        layers,
+        forward,
+        batch_index=slot,
+        position=lengths[slot] - 1,
+    )
 
 
 def find_layers(model: object) -> tuple[str, list[object]]:

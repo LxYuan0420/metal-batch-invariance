@@ -1,11 +1,21 @@
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from mbi.bisect import LayerActivation, first_diverging_layer
+from mbi.bisect import FakeLayerSource, LayerActivation, first_diverging_layer
 
 
 def _layer(index: int, values: tuple[float, ...]) -> LayerActivation:
     return LayerActivation(f"layer.{index}", index, values)
+
+
+def test_fake_source_moves_one_block_only_inside_a_batch() -> None:
+    source = FakeLayerSource(n_layers=4, diverge_at=2)
+    solo = source.capture(["only"])[0]
+    grouped = source.capture(["only", "other"])[0]
+    assert first_diverging_layer(solo, grouped, tol=0.0) == 2
+    assert source.capture(["a"])[0][2].values == (2.0,)
+    with pytest.raises(ValueError):
+        FakeLayerSource(n_layers=2, diverge_at=5)
 
 
 def test_the_first_layer_past_tolerance_is_reported() -> None:

@@ -32,6 +32,33 @@ def first_diverging_layer(
     return None
 
 
+class FakeLayerSource:
+    """Hidden states that move at one block when the prompt is not alone."""
+
+    def __init__(self, *, n_layers: int = 4, diverge_at: int = 1) -> None:
+        if n_layers < 1:
+            raise ValueError("n_layers must be >= 1")
+        if not 0 <= diverge_at < n_layers:
+            raise ValueError("diverge_at is outside the stack")
+        self.n_layers = n_layers
+        self.diverge_at = diverge_at
+
+    def capture(self, prompts: Sequence[str]) -> tuple[tuple[LayerActivation, ...], ...]:
+        if not prompts:
+            raise ValueError("no prompts")
+        rows: list[tuple[LayerActivation, ...]] = []
+        batched = len(prompts) > 1
+        for _prompt in prompts:
+            layers = []
+            for index in range(self.n_layers):
+                value = float(index)
+                if batched and index == self.diverge_at:
+                    value += 1.0
+                layers.append(LayerActivation(f"layer.{index}", index, (value,)))
+            rows.append(tuple(layers))
+        return tuple(rows)
+
+
 def _max_abs(left: Sequence[float], right: Sequence[float]) -> float:
     if len(left) != len(right):
         return float("inf")
