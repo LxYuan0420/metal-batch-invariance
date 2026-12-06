@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.python-version
+
+# Tools
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.ty/
+.coverage
+.coverage.*
+htmlcov/
+.cache/
+
+# Runs and generated results. The results/ README is the template.
+runs/
+results/**
+!results/README.md
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
