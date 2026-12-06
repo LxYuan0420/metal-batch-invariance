@@ -1,0 +1,21 @@
+"""Where a batch-invariant implementation is allowed to look.
+
+A tile always has the same row count, including the last tile, which is
+zero-padded. A KV split always has the same chunk size. Neither function
+reads the batch size.
+"""
+
+from __future__ import annotations
+
+
+def tile_spans(rows: int, tile: int) -> tuple[tuple[int, int], ...]:
+    if rows < 1 or tile < 1:
+        raise ValueError("rows and tile must be >= 1")
+    padded = rows + (tile - rows % tile) % tile
+    return tuple((start, start + tile) for start in range(0, padded, tile))
+
+
+def kv_chunks(seq_len: int, split: int) -> tuple[tuple[int, int], ...]:
+    if seq_len < 1 or split < 1:
+        raise ValueError("sequence length and split must be >= 1")
+    return tuple((start, min(start + split, seq_len)) for start in range(0, seq_len, split))
