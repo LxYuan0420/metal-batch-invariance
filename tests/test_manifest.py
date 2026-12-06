@@ -9,6 +9,7 @@ from mbi.types import Sampling
 def test_manifest_records_a_fixed_timestamp_and_checksum(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MBI_DENSE_IMPL", "locked")
     monkeypatch.setenv("UNRELATED", "no")
+    monkeypatch.setattr(manifest, "apple_chip", lambda: None)
     record = manifest.collect_manifest(
         backend="fake",
         model=None,
