@@ -8,6 +8,9 @@ requires-python = ">=3.11"
 authors = [{ name = "Lik Xun Yuan", email = "lxyuan0420@gmail.com" }]
 dependencies = []
 
+[project.optional-dependencies]
+metal = ["mlx>=0.25", "mlx-lm>=0.25"]
+
 [project.scripts]
 mbi = "mbi.cli:main"
 

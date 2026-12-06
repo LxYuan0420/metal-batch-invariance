@@ -35,3 +35,15 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ty check
       - run: uv run pytest --cov --cov-report=term-missing
+
+  macos-metal:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen --group dev --extra metal
+      - run: uv run pytest -m metal -q
+      - run: uv run mbi bench --quick --out results/ci-bench.json
