@@ -133,6 +133,12 @@ def test_report_and_compare(tmp_path: Path) -> None:
     assert compared.is_file()
 
 
+def test_bench_exits_when_mlx_is_absent(tmp_path: Path) -> None:
+    code = main(["bench", "--quick", "--out", str(tmp_path / "bench.json")])
+    assert code == 1
+    assert not (tmp_path / "bench.json").exists()
+
+
 def test_real_backends_fail_clearly_without_their_packages(tmp_path: Path) -> None:
     code = main(
         [

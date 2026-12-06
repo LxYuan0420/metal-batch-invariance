@@ -10,6 +10,8 @@ from mbi.backends.open import open_backend
 from mbi.batch import parse_batch_sizes
 from mbi.manifest import RunManifest
 from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
+from mbi.microbench.results import write_rows
+from mbi.microbench.run import run_bench
 from mbi.plot import write_plots
 from mbi.prompts import repo_prompts_path
 from mbi.report import render_json, render_markdown
@@ -58,6 +60,10 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--report", type=Path, required=True)
     compare.add_argument("--json", type=Path, default=None)
     compare.add_argument("--plots", type=Path, default=None)
+    bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
+    bench.add_argument("--quick", action="store_true")
+    bench.add_argument("--repeats", type=int, default=None)
+    bench.add_argument("--out", type=Path, required=True)
     return parser
 
 
@@ -69,6 +75,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_report(args)
     if command == "compare":
         return _cmd_compare(args)
+    if command == "bench":
+        return _cmd_bench(args)
     raise ValueError(f"unknown command {command}")
 
 
@@ -96,6 +104,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     backend.close()
     print(f"wrote {len(records)} generations to {out}")
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    repeats = None if args.repeats is None else int(args.repeats)
+    rows = run_bench(quick=bool(args.quick), repeats=repeats)
+    write_rows(Path(args.out), rows)
+    matched = sum(1 for row in rows if row.bitwise_equal)
+    print(f"bitwise {matched}/{len(rows)} -> {args.out}")
     return 0
 
 
