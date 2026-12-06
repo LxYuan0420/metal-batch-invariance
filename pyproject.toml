@@ -8,6 +8,9 @@ requires-python = ">=3.11"
 authors = [{ name = "Lik Xun Yuan", email = "lxyuan0420@gmail.com" }]
 dependencies = []
 
+[project.scripts]
+mbi = "mbi.cli:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
@@ -43,6 +46,7 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 source = ["mbi"]
+omit = ["mbi/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 90
