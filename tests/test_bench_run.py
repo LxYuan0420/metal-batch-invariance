@@ -1,4 +1,5 @@
 import pytest
+from mbi.metal_probe import metal_status
 from mbi.microbench.run import run_bench
 
 
@@ -11,7 +12,9 @@ def test_bench_refuses_to_invent_numbers_without_mlx() -> None:
 
 @pytest.mark.metal
 def test_quick_bench_compares_each_shape_to_batch_one() -> None:
-    pytest.importorskip("mlx.core")
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
     rows = run_bench(quick=True, repeats=1)
     assert rows
     assert {row.op for row in rows} == {"quantized_matmul", "dense_matmul", "paged_decode"}

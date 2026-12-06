@@ -45,5 +45,32 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - run: uv sync --frozen --group dev --extra metal
-      - run: uv run pytest -m metal -q
-      - run: uv run mbi bench --quick --out results/ci-bench.json
+      - id: probe
+        run: |
+          uv run python - << 'PY'
+          import os
+          from mbi.metal_probe import metal_status
+
+          available, reason = metal_status()
+          summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          state = "available" if available else "unavailable"
+          text = f"## Metal\n\nMetal GPU: {state}. {reason}\n"
+          if not available:
+              text += (
+                  "\nGPU invariance tests were skipped. "
+                  "macos-15 runners are virtualized M1 machines and may not expose a Metal GPU. "
+                  "The job does not fail for that.\n"
+              )
+          if summary:
+              with open(summary, "a", encoding="utf-8") as handle:
+                  handle.write(text)
+          output = os.environ.get("GITHUB_OUTPUT", "")
+          if output:
+              with open(output, "a", encoding="utf-8") as handle:
+                  handle.write(f"available={'true' if available else 'false'}\n")
+          print(text)
+          PY
+      - if: steps.probe.outputs.available == 'true'
+        run: uv run pytest -m metal -q
+      - if: steps.probe.outputs.available == 'true'
+        run: uv run mbi bench --quick --out results/ci-bench.json
