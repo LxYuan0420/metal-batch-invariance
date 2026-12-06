@@ -1110,6 +1110,10 @@ wheels = [
 name = "metal-batch-invariance"
 version = "0.1.0.dev0"
 source = { editable = "." }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
 
 [package.optional-dependencies]
 metal = [
@@ -1132,6 +1136,7 @@ dev = [
 requires-dist = [
     { name = "mlx", marker = "extra == 'metal'", specifier = ">=0.25" },
     { name = "mlx-lm", marker = "extra == 'metal'", specifier = ">=0.25" },
+    { name = "numpy", specifier = ">=2.0" },
 ]
 provides-extras = ["metal"]
 
