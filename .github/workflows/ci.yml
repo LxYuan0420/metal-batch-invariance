@@ -21,11 +21,10 @@ jobs:
       - run: uv run pytest -m "not metal" --cov --cov-report=term-missing
 
   macos:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, macos-15]
+    # macos-14 is requested as a second Apple Silicon image. GitHub cancels
+    # that label before the job starts for this repository, so the suite runs
+    # on macos-15, which is Apple Silicon and does start.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
