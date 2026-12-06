@@ -1,0 +1,215 @@
+"""JSONL at the edge. Callers pass and receive dataclasses."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from mbi.manifest import PackageRevision, RunManifest
+from mbi.types import Completion, Generation, Sampling, TokenLogprob
+
+
+def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":")))
+        handle.write("\n")
+        for record in records:
+            handle.write(json.dumps(_generation_json(record), separators=(",", ":")))
+            handle.write("\n")
+
+
+def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
+    manifest: RunManifest | None = None
+    records: list[Generation] = []
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        raw = json.loads(line)
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}:{line_no} is not an object")
+        kind = raw.get("record_type")
+        if kind == "manifest":
+            if manifest is not None:
+                raise ValueError(f"{path}:{line_no} repeats the manifest")
+            manifest = _manifest_from(raw)
+        elif kind == "generation":
+            records.append(_generation_from(raw))
+        else:
+            raise ValueError(f"{path}:{line_no} has record_type {kind!r}")
+    if manifest is None:
+        raise ValueError(f"{path} has no manifest")
+    return manifest, tuple(records)
+
+
+def _manifest_json(manifest: RunManifest) -> dict[str, object]:
+    return {
+        "record_type": "manifest",
+        "schema_version": manifest.schema_version,
+        "created_at": manifest.created_at,
+        "mbi_version": manifest.mbi_version,
+        "backend": manifest.backend,
+        "model": manifest.model,
+        "quantization": manifest.quantization,
+        "batch_sizes": list(manifest.batch_sizes),
+        "slots": manifest.slots,
+        "limit": manifest.limit,
+        "sampling": {
+            "temperature": manifest.sampling.temperature,
+            "max_tokens": manifest.sampling.max_tokens,
+            "top_logprobs": manifest.sampling.top_logprobs,
+            "seed": manifest.sampling.seed,
+        },
+        "prompt_seed": manifest.prompt_seed,
+        "prompt_count": manifest.prompt_count,
+        "prompts_sha256": manifest.prompts_sha256,
+        "python": manifest.python,
+        "platform": manifest.platform,
+        "system": manifest.system,
+        "machine": manifest.machine,
+        "chip": manifest.chip,
+        "packages": {
+            name: {"version": revision.version, "commit": revision.commit}
+            for name, revision in manifest.packages
+        },
+        "env": dict(manifest.env),
+    }
+
+
+def _generation_json(record: Generation) -> dict[str, object]:
+    return {
+        "record_type": "generation",
+        "prompt_id": record.prompt_id,
+        "prompt_index": record.prompt_index,
+        "slot": record.slot,
+        "batch_size": record.batch_size,
+        "token_ids": list(record.completion.token_ids),
+        "chosen_logprobs": list(record.completion.chosen_logprobs),
+        "top_logprobs": [
+            [{"token_id": item.token_id, "logprob": item.logprob} for item in step]
+            for step in record.completion.top_logprobs
+        ],
+        "text": record.completion.text,
+        "latency_s": record.latency_s,
+        "output_tokens": record.output_tokens,
+        "prompt_tokens": record.prompt_tokens,
+    }
+
+
+def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
+    sampling_raw = _required(raw, "sampling")
+    if not isinstance(sampling_raw, dict):
+        raise ValueError("manifest sampling is not an object")
+    packages_raw = _required(raw, "packages")
+    if not isinstance(packages_raw, dict):
+        raise ValueError("manifest packages is not an object")
+    env_raw = _required(raw, "env")
+    if not isinstance(env_raw, dict):
+        raise ValueError("manifest env is not an object")
+    packages: list[tuple[str, PackageRevision]] = []
+    for name, revision in packages_raw.items():
+        if not isinstance(revision, dict):
+            raise ValueError(f"package {name} is not an object")
+        version = revision.get("version")
+        commit = revision.get("commit")
+        packages.append(
+            (
+                str(name),
+                PackageRevision(
+                    None if version is None else str(version),
+                    None if commit is None else str(commit),
+                ),
+            )
+        )
+    env = tuple((str(key), str(value)) for key, value in env_raw.items())
+    sizes = raw["batch_sizes"]
+    if not isinstance(sizes, list):
+        raise ValueError("batch_sizes is not a list")
+    limit = raw["limit"]
+    return RunManifest(
+        schema_version=_as_int(_required(raw, "schema_version"), "schema_version"),
+        created_at=str(raw["created_at"]),
+        mbi_version=str(raw["mbi_version"]),
+        backend=str(raw["backend"]),
+        model=None if raw["model"] is None else str(raw["model"]),
+        quantization=None if raw["quantization"] is None else str(raw["quantization"]),
+        batch_sizes=tuple(int(size) for size in sizes),
+        slots=str(raw["slots"]),
+        limit=None if limit is None else _as_int(limit, "limit"),
+        sampling=Sampling(
+            temperature=_as_float(sampling_raw["temperature"], "temperature"),
+            max_tokens=_as_int(sampling_raw["max_tokens"], "max_tokens"),
+            top_logprobs=_as_int(sampling_raw["top_logprobs"], "top_logprobs"),
+            seed=_as_int(sampling_raw["seed"], "seed"),
+        ),
+        prompt_seed=_as_int(_required(raw, "prompt_seed"), "prompt_seed"),
+        prompt_count=_as_int(_required(raw, "prompt_count"), "prompt_count"),
+        prompts_sha256=str(raw["prompts_sha256"]),
+        python=str(raw["python"]),
+        platform=str(raw["platform"]),
+        system=str(raw["system"]),
+        machine=str(raw["machine"]),
+        chip=None if raw["chip"] is None else str(raw["chip"]),
+        packages=tuple(packages),
+        env=env,
+    )
+
+
+def _generation_from(raw: Mapping[str, object]) -> Generation:
+    token_ids = tuple(_as_int(token, "token_id") for token in _as_list(raw, "token_ids"))
+    chosen = tuple(_as_float(value, "logprob") for value in _as_list(raw, "chosen_logprobs"))
+    top: list[tuple[TokenLogprob, ...]] = []
+    for step in _as_list(raw, "top_logprobs"):
+        if not isinstance(step, list):
+            raise ValueError("top_logprobs step is not a list")
+        items: list[TokenLogprob] = []
+        for item in step:
+            if not isinstance(item, dict):
+                raise ValueError("top logprob is not an object")
+            items.append(
+                TokenLogprob(
+                    _as_int(item["token_id"], "token_id"),
+                    _as_float(item["logprob"], "logprob"),
+                )
+            )
+        top.append(tuple(items))
+    prompt_tokens = raw.get("prompt_tokens")
+    completion = Completion(token_ids, chosen, tuple(top), str(raw["text"]))
+    return Generation(
+        prompt_id=str(raw["prompt_id"]),
+        prompt_index=_as_int(_required(raw, "prompt_index"), "prompt_index"),
+        slot=_as_int(_required(raw, "slot"), "slot"),
+        batch_size=_as_int(_required(raw, "batch_size"), "batch_size"),
+        completion=completion,
+        latency_s=_as_float(_required(raw, "latency_s"), "latency_s"),
+        output_tokens=_as_int(_required(raw, "output_tokens"), "output_tokens"),
+        prompt_tokens=None if prompt_tokens is None else _as_int(prompt_tokens, "prompt_tokens"),
+    )
+
+
+def _required(raw: Mapping[str, object], key: str) -> object:
+    if key not in raw:
+        raise ValueError(f"missing {key}")
+    return raw[key]
+
+
+def _as_int(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        raise ValueError(f"{name} is not an int")
+    return int(value)
+
+
+def _as_float(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        raise ValueError(f"{name} is not a float")
+    return float(value)
+
+
+def _as_list(raw: Mapping[str, object], key: str) -> list[object]:
+    if key not in raw:
+        raise ValueError(f"missing {key}")
+    value = raw[key]
+    if not isinstance(value, list):
+        raise ValueError(f"{key} is not a list")
+    return value
