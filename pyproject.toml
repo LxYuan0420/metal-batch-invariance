@@ -46,11 +46,17 @@ python-version = "3.11"
 [tool.pytest.ini_options]
 addopts = ["-q", "--strict-markers"]
 testpaths = ["tests"]
+markers = [
+    "metal: requires MLX on Apple Silicon; skipped when MLX cannot be imported",
+]
 
 [tool.coverage.run]
 branch = true
 source = ["mbi"]
-omit = ["mbi/__main__.py"]
+omit = [
+    "mbi/__main__.py",
+    "mbi/microbench/mlx_eval.py",
+]
 
 [tool.coverage.report]
 fail_under = 90
