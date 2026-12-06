@@ -9,7 +9,12 @@ authors = [{ name = "Lik Xun Yuan", email = "lxyuan0420@gmail.com" }]
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff>=0.8", "ty>=0.0.1"]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "ty>=0.0.1",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -28,3 +33,16 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ty.environment]
 python-version = "3.11"
+
+[tool.pytest.ini_options]
+addopts = ["-q", "--strict-markers"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["mbi"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_lines = ["if TYPE_CHECKING:"]
