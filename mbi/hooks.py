@@ -14,6 +14,9 @@ from typing import Any
 def trace_layers(
     layers: Sequence[Any],
     forward: Callable[[], object],
+    *,
+    batch_index: int = 0,
+    position: int = -1,
 ) -> tuple[tuple[float, ...], ...]:
     """Record each layer's output.
 
@@ -29,7 +32,7 @@ def trace_layers(
             continue
         original = cls.__call__
         originals[cls] = original
-        cls.__call__ = _recording(original, targets, captured)
+        cls.__call__ = _recording(original, targets, captured, batch_index, position)
     try:
         forward()
     finally:
@@ -46,29 +49,42 @@ def find_layers(model: object) -> tuple[str, list[object]]:
     raise LookupError("model has no transformer layers")
 
 
-def hidden_vector(value: object) -> tuple[float, ...]:
+def hidden_vector(
+    value: object,
+    *,
+    batch_index: int = 0,
+    position: int = -1,
+) -> tuple[float, ...]:
     if isinstance(value, tuple) and value:
-        return hidden_vector(value[0])
-    if isinstance(value, list) and value and isinstance(value[0], list | float | int):
-        if isinstance(value[0], list):
-            row = value[-1]
-            return tuple(float(item) for item in row)
+        return hidden_vector(value[0], batch_index=batch_index, position=position)
+    if isinstance(value, list) and value and _is_number(value[0]):
         return tuple(float(item) for item in value)
+    if isinstance(value, list) and value and isinstance(value[0], list):
+        if value[0] and isinstance(value[0][0], list):
+            row = value[batch_index][position]
+            return tuple(float(item) for item in row)
+        return tuple(float(item) for item in value[position])
     tolist = getattr(value, "tolist", None)
     if callable(tolist):
-        return hidden_vector(tolist())
+        return hidden_vector(tolist(), batch_index=batch_index, position=position)
     raise TypeError("layer output has no hidden vector")
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _recording(
     original: Callable[..., object],
     targets: set[int],
     captured: dict[int, tuple[float, ...]],
+    batch_index: int,
+    position: int,
 ) -> Callable[..., object]:
     def wrapped(self: object, *args: object, **kwargs: object) -> object:
         out = original(self, *args, **kwargs)
         if id(self) in targets:
-            captured[id(self)] = hidden_vector(out)
+            captured[id(self)] = hidden_vector(out, batch_index=batch_index, position=position)
         return out
 
     return wrapped

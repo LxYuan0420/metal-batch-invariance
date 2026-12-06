@@ -54,6 +54,14 @@ def test_find_layers_walks_common_paths() -> None:
         find_layers(object())
 
 
+def test_hidden_vector_selects_batch_and_position() -> None:
+    hidden = [
+        [[1.0, 2.0], [3.0, 4.0]],
+        [[5.0, 6.0], [7.0, 8.0]],
+    ]
+    assert hidden_vector(hidden, batch_index=1, position=0) == (5.0, 6.0)
+
+
 def test_hidden_vector_takes_the_last_row_of_a_sequence() -> None:
     assert hidden_vector([[1.0, 2.0], [3.0, 4.0]]) == (3.0, 4.0)
     assert hidden_vector(([5.0, 6.0], "cache")) == (5.0, 6.0)
