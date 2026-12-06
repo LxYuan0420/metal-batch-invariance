@@ -1,0 +1,68 @@
+import importlib.util
+from types import SimpleNamespace
+
+import pytest
+from mbi.backends import mlx_lm
+from mbi.backends.mlx_lm import MlxLmBackend, completions_from_batch
+from mbi.types import Sampling
+
+
+def test_batch_rows_keep_chosen_logprobs_only() -> None:
+    rows = completions_from_batch([[7, 8]], [[-0.2, -0.4]], ["ok"])
+    assert rows[0].token_ids == (7, 8)
+    assert rows[0].chosen_logprobs == (-0.2, -0.4)
+    assert rows[0].top_logprobs == ((), ())
+    with pytest.raises(ValueError):
+        completions_from_batch(None, [[-0.1]], ["x"])
+    with pytest.raises(ValueError):
+        completions_from_batch([[1, 2]], [[-0.1]], ["x"])
+
+
+def test_missing_mlx_lm_is_reported() -> None:
+    with pytest.raises(RuntimeError, match="not installed"):
+        MlxLmBackend("toy")
+    with pytest.raises(ValueError):
+        MlxLmBackend("")
+
+
+def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    class Response:
+        def __init__(self) -> None:
+            self.token_ids = [[1]]
+            self.logprobs = [[-0.3]]
+            self.texts = ["a"]
+
+    def batch_generate(*_args: object, **kwargs: object) -> Response:
+        seen["kwargs"] = kwargs
+        return Response()
+
+    class Tokenizer:
+        def encode(self, prompt: str) -> list[int]:
+            seen["prompt"] = prompt
+            return [9]
+
+    def load_pair(model_id: str) -> tuple[object, Tokenizer]:
+        seen["model"] = model_id
+        return object(), Tokenizer()
+
+    module = SimpleNamespace(load=load_pair, batch_generate=batch_generate)
+
+    def import_module(name: str) -> object:
+        assert name == "mlx_lm"
+        return module
+
+    monkeypatch.setattr(mlx_lm.importlib, "import_module", import_module)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
+    backend = MlxLmBackend("repo/model")
+    rows = backend.generate(["hi"], sampling=Sampling(max_tokens=5))
+    assert rows[0].token_ids == (1,)
+    assert seen["model"] == "repo/model"
+    assert seen["prompt"] == "hi"
+    kwargs = seen["kwargs"]
+    assert isinstance(kwargs, dict)
+    assert kwargs["max_tokens"] == 5
+    assert kwargs["return_logprobs"] is True
+    assert kwargs["completion_batch_size"] == 1
+    backend.close()
