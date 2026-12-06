@@ -58,3 +58,74 @@ def test_bad_batch_size_is_a_usage_error(tmp_path: Path) -> None:
         ]
     )
     assert code == 2
+
+
+def test_report_and_compare(tmp_path: Path) -> None:
+    prompts = tmp_path / "prompts.jsonl"
+    prompts.write_text(dumps_prompts(build_prompts(4)), encoding="utf-8")
+    out = tmp_path / "run.jsonl"
+    assert (
+        main(
+            [
+                "run",
+                "--prompts",
+                str(prompts),
+                "--batch-sizes",
+                "1,4",
+                "--slots",
+                "0",
+                "--max-tokens",
+                "3",
+                "--limit",
+                "2",
+                "--diverge-at",
+                "0",
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    report = tmp_path / "report.md"
+    document = tmp_path / "report.json"
+    plots = tmp_path / "plots"
+    assert (
+        main(
+            [
+                "report",
+                str(out),
+                "--report",
+                str(report),
+                "--json",
+                str(document),
+                "--plots",
+                str(plots),
+            ]
+        )
+        == 0
+    )
+    assert "Identical:" in report.read_text(encoding="utf-8")
+    assert document.is_file()
+    assert (plots / "divergence.png").read_bytes().startswith(b"\x89PNG")
+    other = tmp_path / "other.jsonl"
+    assert (
+        main(
+            [
+                "run",
+                "--prompts",
+                str(prompts),
+                "--batch-sizes",
+                "1",
+                "--max-tokens",
+                "3",
+                "--limit",
+                "2",
+                "--out",
+                str(other),
+            ]
+        )
+        == 0
+    )
+    compared = tmp_path / "compared.md"
+    assert main(["compare", str(other), str(out), "--report", str(compared)]) == 0
+    assert compared.is_file()

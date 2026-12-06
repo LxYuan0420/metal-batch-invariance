@@ -8,8 +8,13 @@ from pathlib import Path
 
 from mbi.backends.fake import FakeBackend
 from mbi.batch import parse_batch_sizes
+from mbi.manifest import RunManifest
+from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
+from mbi.plot import write_plots
 from mbi.prompts import repo_prompts_path
+from mbi.report import render_json, render_markdown
 from mbi.runner import run_to_path
+from mbi.store import read_run
 from mbi.types import Sampling
 
 
@@ -17,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        return _cmd_run(args)
+        return _dispatch(args)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -39,7 +44,29 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    report = sub.add_parser("report", help="compare batch sizes inside one run")
+    report.add_argument("run", type=Path)
+    report.add_argument("--report", type=Path, required=True)
+    report.add_argument("--json", type=Path, default=None)
+    report.add_argument("--plots", type=Path, default=None)
+    compare = sub.add_parser("compare", help="compare two run files")
+    compare.add_argument("reference", type=Path)
+    compare.add_argument("candidate", type=Path)
+    compare.add_argument("--report", type=Path, required=True)
+    compare.add_argument("--json", type=Path, default=None)
+    compare.add_argument("--plots", type=Path, default=None)
     return parser
+
+
+def _dispatch(args: argparse.Namespace) -> int:
+    command = str(args.command)
+    if command == "run":
+        return _cmd_run(args)
+    if command == "report":
+        return _cmd_report(args)
+    if command == "compare":
+        return _cmd_compare(args)
+    raise ValueError(f"unknown command {command}")
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -66,3 +93,40 @@ def _cmd_run(args: argparse.Namespace) -> int:
     backend.close()
     print(f"wrote {len(records)} generations to {out}")
     return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    manifest, records = read_run(Path(args.run))
+    pairs = compare_to_reference(records)
+    summary = summarize(pairs)
+    _emit(args, summary, pairs, manifest)
+    return 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    ref_manifest, reference = read_run(Path(args.reference))
+    _cand_manifest, candidate = read_run(Path(args.candidate))
+    pairs = compare_runs(reference, candidate)
+    summary = summarize(pairs)
+    _emit(args, summary, pairs, ref_manifest)
+    return 0
+
+
+def _emit(
+    args: argparse.Namespace,
+    summary: Summary,
+    pairs: tuple[PairMetric, ...],
+    manifest: RunManifest,
+) -> None:
+    report = Path(args.report)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(render_markdown(summary, pairs, manifest=manifest), encoding="utf-8")
+    if args.json is not None:
+        document = Path(args.json)
+        document.parent.mkdir(parents=True, exist_ok=True)
+        document.write_text(render_json(summary, pairs), encoding="utf-8")
+    if args.plots is not None:
+        write_plots(Path(args.plots), pairs)
+    identical = summary.n_identical
+    total = summary.n_pairs
+    print(f"identical {identical}/{total} ({summary.pct_identical:.2f}%)")
