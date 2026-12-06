@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from mbi.backends.fake import FakeBackend
+from mbi.backends.open import open_backend
 from mbi.batch import parse_batch_sizes
 from mbi.manifest import RunManifest
 from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
@@ -26,13 +26,16 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mbi")
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="sweep batch size and write JSONL")
-    run.add_argument("--backend", default="fake", choices=("fake",))
+    run.add_argument("--backend", default="fake", choices=("fake", "mlx-lm", "vllm-metal"))
     run.add_argument("--model", default=None)
     run.add_argument("--quantization", default=None)
     run.add_argument("--prompts", type=Path, default=None)
@@ -78,7 +81,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         seed=int(args.seed),
     )
     diverge_at = None if args.diverge_at is None else int(args.diverge_at)
-    backend = FakeBackend(diverge_at=diverge_at)
+    model = None if args.model is None else str(args.model)
+    backend = open_backend(str(args.backend), model=model, diverge_at=diverge_at)
     _manifest, records = run_to_path(
         backend,
         prompts_path=prompts,

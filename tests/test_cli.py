@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+from mbi.backends.open import open_backend
 from mbi.cli import main
 from mbi.prompts import build_prompts, dumps_prompts
 from mbi.store import read_run
@@ -129,3 +131,23 @@ def test_report_and_compare(tmp_path: Path) -> None:
     compared = tmp_path / "compared.md"
     assert main(["compare", str(other), str(out), "--report", str(compared)]) == 0
     assert compared.is_file()
+
+
+def test_real_backends_fail_clearly_without_their_packages(tmp_path: Path) -> None:
+    code = main(
+        [
+            "run",
+            "--backend",
+            "mlx-lm",
+            "--model",
+            "repo/model",
+            "--out",
+            str(tmp_path / "out.jsonl"),
+        ]
+    )
+    assert code == 1
+    assert open_backend("fake", model=None, diverge_at=None).name == "fake"
+    with pytest.raises(ValueError, match="requires --model"):
+        open_backend("vllm-metal", model=None, diverge_at=None)
+    with pytest.raises(ValueError, match="unknown backend"):
+        open_backend("nope", model="x", diverge_at=None)
