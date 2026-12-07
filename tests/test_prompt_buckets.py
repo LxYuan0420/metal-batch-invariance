@@ -44,3 +44,27 @@ def test_bucket_expands_when_space_prefixed_repetitions_merge() -> None:
     assert len(tokenizer.encode("aaaa")) == 4
     assert len(tokenizer.encode("aaaa aaaa")) == 5
     assert len(tokenizer.encode(_clip_tokens("aaaa", 512, tokenizer))) == 512
+
+
+def test_slow_tokenizer_decode_preserves_budget_including_specials() -> None:
+    class WordTokenizer:
+        is_fast = False
+
+        def encode(self, text: str, *, add_special_tokens: bool = True) -> list[str]:
+            words = text.split()
+            return ["<s>", *words] if add_special_tokens else words
+
+        def __call__(
+            self, text: str, *, add_special_tokens: bool, return_offsets_mapping: bool
+        ) -> dict[str, list[str]]:
+            assert not return_offsets_mapping
+            return {"input_ids": self.encode(text, add_special_tokens=add_special_tokens)}
+
+        def decode(self, tokens: list[str], *, clean_up_tokenization_spaces: bool) -> str:
+            return " ".join(tokens)
+
+    tokenizer = WordTokenizer()
+    rows = build_bucket_prompts(512, 3, tokenizer=tokenizer)
+    assert all(len(tokenizer.encode(row.text)) == 512 for row in rows)
+    with pytest.raises(ValueError, match="special tokens"):
+        build_bucket_prompts(1, 2, tokenizer=tokenizer)

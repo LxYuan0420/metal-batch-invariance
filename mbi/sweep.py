@@ -109,7 +109,7 @@ def load_spec(path: Path) -> SweepSpec:
     if any(s not in ("mid", "last") and not (s.isascii() and s.isdecimal()) for s in slots):
         raise ValueError("slots must contain numeric positions, mid or last")
     for size in sizes:
-        if any(s.isdecimal() and int(s) >= size for s in slots):
+        if size > 1 and any(s.isdecimal() and int(s) >= size for s in slots):
             raise ValueError(f"numeric slot out of range for batch size {size}")
     models_table = table.get("models")
     if not isinstance(models_table, dict) or not models_table:
@@ -196,6 +196,7 @@ def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
     sampling = Sampling(max_tokens=spec.max_tokens)
     index = []
     measured = 0
+    runtime: RunManifest | None = None
     with TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
         variants = groupby(spec.cells(), key=attrgetter("model", "quantization", "checkpoint"))
@@ -218,20 +219,30 @@ def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
                     prompt_file = prompt_dir / f"{prompt_hash}.jsonl"
                     (stage / "prompts").write_bytes(data)
                     (stage / "prompts").replace(prompt_file)
-                    base = collect_manifest(
-                        backend=spec.backend,
-                        model=model,
-                        quantization=quant,
-                        batch_sizes=(1,),
-                        slots="0",
-                        limit=None,
-                        sampling=sampling,
-                        prompt_count=len(prompts),
-                        prompts_sha256=prompt_hash,
-                    )
+                    if runtime is None:
+                        # Engine startup can set env vars and expose package commit metadata.
+                        # Use the same pre-generation runtime for every cell in this invocation.
+                        runtime = collect_manifest(
+                            backend=spec.backend,
+                            model=model,
+                            quantization=quant,
+                            batch_sizes=(1,),
+                            slots="0",
+                            limit=None,
+                            sampling=sampling,
+                            prompt_count=len(prompts),
+                            prompts_sha256=prompt_hash,
+                        )
                     for cell in cells:
                         sizes = (1,) if cell.batch_size == 1 else (1, cell.batch_size)
-                        manifest = replace(base, batch_sizes=sizes, slots=str(cell.slot))
+                        manifest = replace(
+                            runtime,
+                            model=model,
+                            quantization=quant,
+                            prompts_sha256=prompt_hash,
+                            batch_sizes=sizes,
+                            slots=str(cell.slot),
+                        )
                         digest = manifest_hash(cell, manifest)
                         target = out / f"{digest}.jsonl"
                         index.append({"cell": asdict(cell), "manifest_hash": digest})

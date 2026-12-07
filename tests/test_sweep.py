@@ -135,3 +135,28 @@ def test_report_rejects_incomplete_or_invalid_index(tmp_path: Path) -> None:
     for data in ([], {"cells": [None]}):
         index.write_text(json.dumps(data))
         assert main(["sweep-report", str(tmp_path)]) == 2
+
+
+def test_resume_uses_runtime_snapshot_before_first_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = load_spec(CONFIG / "quick.toml")
+    generate = FakeBackend.generate
+    with monkeypatch.context() as run:
+
+        def initialize_engine(
+            self: FakeBackend, prompts: list[str], *, sampling: Sampling
+        ) -> tuple[Completion, ...]:
+            run.setenv("VLLM_WORKER_MULTIPROC_METHOD", "launcher-test-value")
+            return generate(self, prompts, sampling=sampling)
+
+        run.setattr(FakeBackend, "generate", initialize_engine)
+        assert matrix.execute(spec, tmp_path) == (8, 0)
+    assert matrix.execute(spec, tmp_path) == (0, 8)
+
+
+def test_singleton_baseline_normalizes_numeric_slots(tmp_path: Path) -> None:
+    path = tmp_path / "numeric.toml"
+    path.write_text((CONFIG / "quick.toml").read_text().replace('"mid", "last"', '"2"'))
+    spec = load_spec(path)
+    assert {(c.batch_size, c.slot) for c in spec.cells()} == {(1, 0), (4, 0), (4, 2)}
