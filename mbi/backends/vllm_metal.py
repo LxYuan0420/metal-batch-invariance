@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 from mbi.types import Completion, Sampling, TokenLogprob
 
@@ -17,9 +17,7 @@ from mbi.types import Completion, Sampling, TokenLogprob
 class VllmMetalBackend:
     """Build vllm.LLM on the first generate call.
 
-    max_num_seqs is raised to the prompt count so the rows can share a step.
     Prefix caching is requested off so a shared prefix does not change the kernel.
-    This class has not been executed against a real vllm-metal engine.
     """
 
     name = "vllm-metal"
@@ -39,7 +37,9 @@ class VllmMetalBackend:
         self._llm: object | None = None
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        engine = self._engine(max(self.max_num_seqs, len(prompts)))
+        if len(prompts) > self.max_num_seqs:
+            raise ValueError(f"batch size {len(prompts)} exceeds max_num_seqs={self.max_num_seqs}")
+        engine = self._engine()
         params = _sampling_params(sampling)
         outputs = _invoke_generate(engine, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)
@@ -47,13 +47,13 @@ class VllmMetalBackend:
     def close(self) -> None:
         self._llm = None
 
-    def _engine(self, max_num_seqs: int) -> object:
+    def _engine(self) -> object:
         if self._llm is not None:
             return self._llm
         llm_cls, _params_cls = _vllm_symbols()
         self._llm = llm_cls(
             model=self.model,
-            max_num_seqs=max_num_seqs,
+            max_num_seqs=self.max_num_seqs,
             enable_prefix_caching=False,
         )
         return self._llm
@@ -68,14 +68,16 @@ def completion_from_output(output: object) -> Completion:
     steps = _logprob_steps(choice)
     chosen: list[float] = []
     top: list[tuple[TokenLogprob, ...]] = []
-    for index, token_id in enumerate(token_ids):
-        mapping = steps[index] if index < len(steps) else {}
+    if len(steps) != len(token_ids):
+        raise ValueError(f"vLLM returned {len(steps)} logprob steps for {len(token_ids)} tokens")
+    for index, (token_id, mapping) in enumerate(zip(token_ids, steps, strict=True)):
+        if not isinstance(mapping, Mapping) or token_id not in mapping:
+            raise ValueError(f"missing chosen logprob for token {token_id} at step {index}")
         items = tuple(
             TokenLogprob(_as_int(tid), _logprob_of(entry))
             for tid, entry in sorted(mapping.items(), key=_token_key)
         )
-        picked = mapping.get(token_id)
-        chosen.append(_logprob_of(picked) if picked is not None else 0.0)
+        chosen.append(_logprob_of(mapping[token_id]))
         top.append(items)
     text = getattr(choice, "text", "")
     return Completion(token_ids, tuple(chosen), tuple(top), str(text))
@@ -88,21 +90,13 @@ def _token_ids(choice: object) -> list[int] | tuple[int, ...]:
     raise ValueError("vLLM completion has no token_ids")
 
 
-def _logprob_steps(choice: object) -> list[dict[int, object]]:
+def _logprob_steps(choice: object) -> Sequence[object]:
     raw = getattr(choice, "logprobs", None)
     if raw is None:
         return []
-    if not isinstance(raw, list):
-        raise ValueError("vLLM logprobs are not a list")
-    steps: list[dict[int, object]] = []
-    for step in raw:
-        if step is None:
-            steps.append({})
-            continue
-        if not isinstance(step, dict):
-            raise ValueError("vLLM logprob step is not a map")
-        steps.append(step)
-    return steps
+    if not isinstance(raw, Sequence):
+        raise ValueError("vLLM logprobs are not a sequence")
+    return raw
 
 
 def _token_key(item: tuple[int, object]) -> int:

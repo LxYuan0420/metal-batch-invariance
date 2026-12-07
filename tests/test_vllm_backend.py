@@ -15,7 +15,7 @@ class _Choice:
     def __init__(self) -> None:
         self.token_ids = [3, 4]
         self.text = "ok"
-        self.logprobs = [{3: _Entry(-0.1), 9: _Entry(-1.0)}, None]
+        self.logprobs = ({3: _Entry(-0.1), 9: _Entry(-1.0)}, {4: _Entry(-0.25)})
 
 
 class _Output:
@@ -27,14 +27,32 @@ def test_completion_reads_the_sampled_logprob() -> None:
     row = completion_from_output(_Output())
     assert row.token_ids == (3, 4)
     assert row.chosen_logprobs[0] == pytest.approx(-0.1)
-    assert row.chosen_logprobs[1] == 0.0
+    assert row.chosen_logprobs[1] == -0.25
     assert row.top_logprobs[0][0].token_id == 3
     assert row.text == "ok"
     with pytest.raises(ValueError):
         completion_from_output(object())
 
 
-def test_missing_vllm_is_reported() -> None:
+@pytest.mark.parametrize(
+    ("logprobs", "error"),
+    [
+        (None, "0 logprob steps for 2 tokens"),
+        ([{3: _Entry(-0.1)}], "1 logprob steps for 2 tokens"),
+        ([{3: _Entry(-0.1)}, None], "chosen logprob for token 4 at step 1"),
+        ([{3: _Entry(-0.1)}, {9: _Entry(-0.5)}], "chosen logprob for token 4 at step 1"),
+    ],
+)
+def test_missing_chosen_measurement_fails(logprobs: object, error: str) -> None:
+    from types import SimpleNamespace
+
+    choice = SimpleNamespace(token_ids=[3, 4], logprobs=logprobs)
+    with pytest.raises(ValueError, match=error):
+        completion_from_output(SimpleNamespace(outputs=[choice]))
+
+
+def test_missing_vllm_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
     with pytest.raises(RuntimeError, match="not installed"):
         VllmMetalBackend("toy")
     with pytest.raises(ValueError):
@@ -79,5 +97,8 @@ def test_generate_requests_greedy_logprobs(monkeypatch: pytest.MonkeyPatch) -> N
     assert isinstance(engine, dict)
     assert engine["enable_prefix_caching"] is False
     assert engine["max_num_seqs"] == 8
+    with pytest.raises(ValueError, match="batch size 9 exceeds max_num_seqs=8"):
+        backend.generate(["hello"] * 9, sampling=Sampling())
+    assert seen["prompts"] == ["hello"]
     backend.close()
     assert backend._llm is None
