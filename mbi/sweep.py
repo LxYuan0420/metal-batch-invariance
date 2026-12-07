@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
+import hashlib
+import importlib
+import json
 import tomllib
 from collections.abc import Iterator
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import asdict, dataclass, replace
+from itertools import groupby
+from operator import attrgetter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TypeVar
 
+from mbi.backends.base import ReportsEngine
+from mbi.backends.open import open_backend
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import slots_for
+from mbi.manifest import RunManifest, collect_manifest
+from mbi.prompts import build_bucket_prompts, dumps_prompts
+from mbi.runner import sweep
+from mbi.store import read_run, write_run
+from mbi.types import Generation, Sampling
 
 _T = TypeVar("_T")
 
@@ -27,6 +42,7 @@ class Cell:
     length: int
     batch_size: int
     slot: int
+    max_num_seqs: int | None
 
 
 @dataclass(frozen=True)
@@ -40,6 +56,14 @@ class SweepSpec:
     max_tokens: int
     prompt_count: int
 
+    @property
+    def max_num_seqs(self) -> int | None:
+        return (
+            max(DEFAULT_MAX_NUM_SEQS, max(self.batch_sizes))
+            if self.backend == "vllm-metal"
+            else None
+        )
+
     def cells(self) -> Iterator[Cell]:
         """Expand the axes once per physical slot. At batch one every slot resolves to zero."""
         for model in self.models:
@@ -47,7 +71,9 @@ class SweepSpec:
                 for length in self.length_buckets:
                     for size in self.batch_sizes:
                         for slot in slots_for(",".join(self.slots), size):
-                            yield Cell(model.name, quant, checkpoint, length, size, slot)
+                            yield Cell(
+                                model.name, quant, checkpoint, length, size, slot, self.max_num_seqs
+                            )
 
 
 def _axis(table: dict[str, object], key: str, kind: type[_T]) -> tuple[_T, ...]:
@@ -109,3 +135,102 @@ def load_spec(path: Path) -> SweepSpec:
         _positive(table.get("max_tokens"), "max_tokens"),
         count,
     )
+
+
+def manifest_hash(cell: Cell, manifest: RunManifest) -> str:
+    """Fingerprint the cell, inputs and runtime; time and engine observations vary per run."""
+    inputs = asdict(replace(manifest, created_at="", engine=None))
+    encoded = json.dumps([asdict(cell), inputs], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def complete_cell(manifest: RunManifest, rows: tuple[Generation, ...], cell: Cell) -> bool:
+    """Require one reference and one candidate per prompt (only a reference at B=1)."""
+    shapes = {(1, 0), (cell.batch_size, cell.slot)}
+    expected = {(index, *shape) for index in range(manifest.prompt_count) for shape in shapes}
+    return (
+        len(rows) == len(expected)
+        and {(r.prompt_index, r.batch_size, r.slot) for r in rows} == expected
+    )
+
+
+def _can_resume(path: Path, cell: Cell, digest: str) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        manifest, rows = read_run(path)
+    except (ValueError, KeyError, TypeError):
+        # A truncated run can be repaired from its inputs.
+        return False
+    return manifest_hash(cell, manifest) == digest and complete_cell(manifest, rows, cell)
+
+
+def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
+    """Publish complete JSONLs atomically. Return the numbers measured and reused."""
+    out.mkdir(parents=True, exist_ok=True)
+    prompt_dir = out / "prompts"
+    prompt_dir.mkdir(exist_ok=True)
+    sampling = Sampling(max_tokens=spec.max_tokens)
+    index = []
+    measured = 0
+    with TemporaryDirectory(dir=out) as tmp:
+        stage = Path(tmp)
+        variants = groupby(spec.cells(), key=attrgetter("model", "quantization", "checkpoint"))
+        for (_, quant, checkpoint), variant_cells in variants:
+            model = None if spec.backend == "fake" else checkpoint
+            with closing(
+                open_backend(
+                    spec.backend, model=model, diverge_at=None, max_num_seqs=spec.max_num_seqs
+                )
+            ) as backend:
+                tokenizer = (
+                    importlib.import_module("transformers").AutoTokenizer.from_pretrained(model)
+                    if model is not None
+                    else None
+                )
+                for length, cells in groupby(variant_cells, key=attrgetter("length")):
+                    prompts = build_bucket_prompts(length, spec.prompt_count, tokenizer=tokenizer)
+                    data = dumps_prompts(prompts).encode()
+                    prompt_hash = hashlib.sha256(data).hexdigest()
+                    prompt_file = prompt_dir / f"{prompt_hash}.jsonl"
+                    (stage / "prompts").write_bytes(data)
+                    (stage / "prompts").replace(prompt_file)
+                    base = collect_manifest(
+                        backend=spec.backend,
+                        model=model,
+                        quantization=quant,
+                        batch_sizes=(1,),
+                        slots="0",
+                        limit=None,
+                        sampling=sampling,
+                        prompt_count=len(prompts),
+                        prompts_sha256=prompt_hash,
+                    )
+                    for cell in cells:
+                        sizes = (1,) if cell.batch_size == 1 else (1, cell.batch_size)
+                        manifest = replace(base, batch_sizes=sizes, slots=str(cell.slot))
+                        digest = manifest_hash(cell, manifest)
+                        target = out / f"{digest}.jsonl"
+                        index.append({"cell": asdict(cell), "manifest_hash": digest})
+                        if _can_resume(target, cell, digest):
+                            continue
+                        rows = sweep(
+                            backend,
+                            prompts,
+                            batch_sizes=sizes,
+                            slot_spec=manifest.slots,
+                            sampling=sampling,
+                        )
+                        if isinstance(backend, ReportsEngine):
+                            manifest = replace(
+                                manifest, engine=backend.engine_manifest(rows, sampling)
+                            )
+                        rows = tuple(replace(row, prompt_tokens=length) for row in rows)
+                        write_run(stage / "cell", manifest, rows)
+                        (stage / "cell").replace(target)
+                        measured += 1
+        (stage / "index").write_text(
+            json.dumps({"cells": index}, indent=2) + "\n", encoding="utf-8"
+        )
+        (stage / "index").replace(out / "index.json")
+    return measured, len(index) - measured

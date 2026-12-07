@@ -19,6 +19,8 @@ from mbi.prompts import load_prompts, repo_prompts_path
 from mbi.report import render_json, render_markdown
 from mbi.runner import run_to_path
 from mbi.store import read_run
+from mbi.sweep import execute, load_spec
+from mbi.sweep_report import write_sweep_report
 from mbi.types import Sampling
 
 
@@ -52,6 +54,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    matrix = sub.add_parser("sweep", help="run or resume a TOML measurement matrix")
+    matrix.add_argument("config", type=Path)
+    matrix.add_argument("--out", type=Path, required=True)
+    heatmap = sub.add_parser("sweep-report", help="summarize completed measurement cells")
+    heatmap.add_argument("directory", type=Path)
     report = sub.add_parser("report", help="compare batch sizes inside one run")
     report.add_argument("run", type=Path)
     report.add_argument("--report", type=Path, required=True)
@@ -84,6 +91,14 @@ def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
     if command == "run":
         return _cmd_run(args)
+    if command == "sweep":
+        measured, reused = execute(load_spec(args.config), args.out)
+        print(f"{measured} cells measured, {reused} reused in {args.out}")
+        return 0
+    if command == "sweep-report":
+        count = write_sweep_report(args.directory)
+        print(f"wrote reports for {count} cells in {args.directory}")
+        return 0
     if command == "report":
         return _cmd_report(args)
     if command == "compare":
