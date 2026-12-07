@@ -36,8 +36,22 @@ Measured on Apple M2 Max (`mlx 0.32.5`, `mlx-lm 0.32.2`) with `pytest -m metal t
 
 ## Contract for invariant sampling mode
 
-An invariant sampling path (tracked for M3) must enforce:
+The invariant MLX-LM path implements the following greedy sampling contract.
 
 1. **Single `float32` cast before sampling.** Widen logits to `float32` once before `argmax` and before `log_softmax`, using the same path whether or not logprobs are requested.
 2. **Per-row `float32` log-softmax.** Reduce each row independently in `float32` and keep logprobs in `float32` rather than rounding the normalizer back to `bfloat16` or `float16`.
-3. **Deterministic tie-breaking.** Break `argmax` ties by lowest token ID, and break any top-K logprob ties by lowest token ID.
+3. **Deterministic tie-breaking.** Select the lowest token ID among equal maximum raw logits. Even distinct logits can round to equal fp32 logprobs during normalization. MLX-LM returns the chosen logprob only. A backend that exposes top-K alternatives also needs an explicit ordering for equal scores.
+
+## Running invariant sampling
+
+```sh
+VLLM_BATCH_INVARIANT=1 mbi run --backend mlx-lm --model MODEL \
+  --batch-sizes 1,8,32 --slots mid --limit 2 --out runs/invariant.jsonl
+mbi replay runs/invariant.jsonl --out runs/replay.jsonl
+```
+
+The run manifest records `mlx_lm.greedy_sampling` in `invariant.swapped_ops`. The MLX-LM adapter uses a row logits processor to capture the raw winner and center the fp32 row on its maximum. Its shared sampler returns those IDs in batch order. MLX-LM applies rowwise log-softmax to the centered inputs and records the chosen fp32 values. This also preserves per-row winners when a sequence finishes early.
+
+Call `mbi.invariant.sampling.greedy_sample(logits)` for the same computation on a two-dimensional MLX array. Use `result.token_ids` and `result.chosen_logprobs` to read the two batch-length arrays. Each row needs a finite maximum. Negative infinity can mask other entries. One finite choice yields exactly positive zero as its logprob.
+
+The Metal tests compare chosen-logprob bits at every batch size from 1 through 64 for identical input rows, across fp16, bf16, and fp32. Model layers can still produce different input logits for different batch shapes. The vLLM-Metal engine has a separate sampling path.

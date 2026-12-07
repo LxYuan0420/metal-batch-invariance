@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- MLX-LM runs in invariant mode select greedy tokens from raw fp32 logits and record centered, rowwise fp32 chosen logprobs. Run manifests identify the active sampler for replay.
+
 - `mbi.invariant` can install registered operation replacements for a process or a scoped measurement. Schema 1.3 records the effective mode and the installed operations so replay can verify them and sweeps can resume the right cells.
 
 - Run manifests use `MAJOR.MINOR` schema versioning (`1.1`, backward-compatible with `1.0`), and `mbi replay` re-executes a saved run while verifying prompt checksums and warning on package drift.
