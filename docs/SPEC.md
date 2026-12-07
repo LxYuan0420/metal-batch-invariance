@@ -34,7 +34,7 @@ MLX-LM runs store chosen-token logprobs, an empty top-k list, and the manifest n
 
 ## Records
 
-Each run writes one JSONL file.
+Each run writes one JSONL file. The versioned schema and `mbi replay` contract are documented in `docs/reference/run-schema.md`.
 
 - First line: `record_type = manifest`. Model, quantization string, batch sizes, slots, sampling, prompt checksum, package versions, git SHAs when a direct-URL or editable checkout exposes them, OS, machine, Apple chip brand when `sysctl` can read it, and every environment variable whose name starts with `VLLM_`, `MLX_`, or `MBI_`.
 - Following lines: one generation record per `(prompt, batch size, slot)`, with token ids, chosen-token logprobs, optional top-k logprobs, text, and timing.

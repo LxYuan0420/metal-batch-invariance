@@ -1,0 +1,102 @@
+# Run JSONL schema
+
+Every `mbi run` and `mbi replay` writes one UTF-8 JSONL file atomically (write to a sibling temporary file, then replace):
+
+- Line 1: one `manifest` record describing the inputs, environment, and resolved backend settings.
+- Lines 2+: one `generation` record per measured `(prompt, batch_size, slot)` triple.
+
+Writers reject non-finite floats (`NaN`, `Infinity`, `-Infinity`). If serialization fails, any existing file at the destination path is left intact.
+
+## Schema versioning
+
+The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.1"`.
+
+Reader rules in `mbi/store.py`:
+
+- **Legacy integer `1` and `"1.0"`:** accepted as minor `0` of major `1` (normalized to `"1.0"`). Missing optional fields (`notes`, `engine`, `fake`) default cleanly (`notes` defaults to `["partial_kl=unavailable"]` for `mlx-lm`, else `[]`; `engine` and `fake` default to `null`).
+- **Current `"1.1"`:** accepted.
+- **Unknown major version (for example `2`, `"2.0"`):** rejected with `ValueError`.
+- **Newer minor version on major `1` (for example `"1.2"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
+- **Malformed values (`bool`, `float`, `0`, negative, non-numeric strings):** rejected with `ValueError`.
+
+## Manifest record (`record_type = "manifest"`)
+
+| Field | Type | Since | Description |
+| --- | --- | --- | --- |
+| `record_type` | `"manifest"` | 1.0 | Discriminator for line 1. |
+| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.1"` for new runs). |
+| `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
+| `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
+| `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`). |
+| `model` | `string \| null` | 1.0 | Model identifier or local checkpoint path. |
+| `quantization` | `string \| null` | 1.0 | Optional quantization label passed on the CLI. |
+| `batch_sizes` | `list[int]` | 1.0 | Positive batch sizes swept, in execution order. |
+| `slots` | `string` | 1.0 | Slot specification (for example `"0,mid,last"`). |
+| `limit` | `int \| null` | 1.0 | Optional cap on target prompts from the prompt file. |
+| `sampling` | `object` | 1.0 | Greedy decoding parameters (`temperature`, `max_tokens`, `top_logprobs`, `seed`). |
+| `prompt_seed` | `int` | 1.0 | LCG seed for the canonical prompt generator. |
+| `prompt_count` | `int` | 1.0 | Number of target prompts measured. |
+| `prompts_sha256` | `string` | 1.0 | SHA-256 hex digest of the prompt JSONL bytes. |
+| `python` | `string` | 1.0 | Python version string. |
+| `platform` | `string` | 1.0 | Full platform string. |
+| `system` | `string` | 1.0 | OS name (`Darwin`, `Linux`, ...). |
+| `machine` | `string` | 1.0 | CPU architecture (`arm64`, `x86_64`, ...). |
+| `chip` | `string \| null` | 1.0 | Apple chip brand string from `sysctl`, or `null`. |
+| `packages` | `map[str, object]` | 1.0 | Tracked package versions and git commits (`{"version": str \| null, "commit": str \| null}`). |
+| `env` | `map[str, str]` | 1.0 | Process env vars starting with `VLLM_`, `MLX_`, or `MBI_` (`VLLM_API_KEY` redacted). |
+| `notes` | `list[str]` | 1.0 | Run-level capability notes (for example `["partial_kl=unavailable"]`). |
+| `engine` | `object` (optional) | 1.0 | Resolved vLLM engine settings (present on `vllm-metal` runs only). |
+| `fake` | `object` (optional) | 1.1 | Synthetic divergence settings (`diverge_at`, `diverge_from_batch`, `slot_flip`) on `fake` runs. |
+
+### `engine` object (`vllm-metal` runs)
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `model` | `string` | Resolved model identifier from vLLM's `model_config`. |
+| `dtype` | `string` | Resolved model dtype string. |
+| `max_model_len` | `int` | Resolved maximum sequence length. |
+| `max_num_seqs` | `int` | Model-runner sequence capacity. |
+| `max_num_active_seqs` | `int` | Effective scheduler RUNNING admission limit. |
+| `max_num_batched_tokens` | `int` | Model-runner token capacity per step. |
+| `max_num_scheduled_tokens` | `int` | Effective scheduler token budget per step. |
+| `logprobs_mode` | `string` | Effective vLLM logprob mode (for example `"raw_logprobs"`). |
+| `enable_chunked_prefill` | `bool` | Whether chunked prefill was active. |
+| `enable_prefix_caching` | `bool` | Resolved prefix-caching flag (must be `false`). |
+| `notes` | `list[str]` | Engine-level observations such as top-logprobs shortfalls. |
+
+### `fake` object (`fake` runs)
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `diverge_at` | `int \| null` | Token index flipped when batch size reaches `diverge_from_batch`, or `null`. |
+| `diverge_from_batch` | `int` | Minimum batch size (`>= 2`) at which synthetic divergence triggers. |
+| `slot_flip` | `int \| null` | Specific batch slot flipped, or `null` for all slots. |
+
+Legacy `1.0` `fake` manifests predate this object; replaying them uses the original default settings. Replay emits a warning when those settings produce different token IDs from the legacy recording.
+
+## Generation record (`record_type = "generation"`)
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `record_type` | `"generation"` | Discriminator for generation lines. |
+| `prompt_id` | `string` | Prompt identifier (for example `"p000"`). |
+| `prompt_index` | `int` | Zero-based index inside the prompt file. |
+| `slot` | `int` | Zero-based row slot occupied inside the batch. |
+| `batch_size` | `int` | Total number of prompts submitted in the call. |
+| `token_ids` | `list[int]` | Generated token IDs for the target row. |
+| `chosen_logprobs` | `list[float]` | Chosen-token log-probabilities, same length as `token_ids`. |
+| `top_logprobs` | `list[list[object]]` | Empty (`[]`) or one list per step of `{"token_id": int, "logprob": float}`. |
+| `text` | `string` | Decoded completion text. |
+| `latency_s` | `float` | Wall-clock seconds for the batched `generate` call. |
+| `output_tokens` | `int` | Length of `token_ids`. |
+| `prompt_tokens` | `int \| null` | Optional prompt token count. |
+
+## Replaying a run
+
+`mbi replay RUN.jsonl --out NEW.jsonl [--prompts PATH]` rebuilds `backend`, `model`, `quantization`, `sampling`, `batch_sizes`, `slots`, `limit`, `fake` settings (for `fake`), and `max_num_seqs` (for `vllm-metal`) from line 1 of `RUN.jsonl`:
+
+1. Rejects `RUN.jsonl` and `--out` pointing to the same file (including relative aliases, symlinks, and hard links).
+2. Validates `schema_version` before parsing the rest of the manifest.
+3. Resolves the prompt file in order: `--prompts PATH` if given, else `<run-dir>/prompts/<prompts_sha256>.jsonl` when `prompts_sha256` is a 64-char hex digest and the file stays inside `<run-dir>/prompts/`, else `data/prompts.jsonl`. Verifies the SHA-256 digest before running.
+4. Compares recorded `packages` against currently installed packages and warns on every drifted package (`VersionDriftWarning` in Python, `stderr` line in the CLI) without suppressing backend warnings.
+5. Writes a fresh JSONL file atomically with current timestamps, installed package metadata, and `schema_version = "1.1"`.
