@@ -30,7 +30,9 @@ uv run pre-commit install
 
 ## Tests
 
-Anything that imports MLX or talks to the GPU is marked `pytest.mark.metal` and is skipped when MLX is not importable. Ubuntu CI runs the unmarked tests. The macOS CI jobs run the metal marker.
+GPU tests use `pytest.mark.metal`. A local run skips them when Metal is unavailable. Set `MBI_REQUIRE_METAL=1` to make a missing device fail the run.
+
+The default branch requires the GitHub Actions checks `ubuntu` and `macos-metal`. The CPU jobs on Ubuntu and macOS run lint, type checks, and the test suite without Metal extras. The `macos-metal` job installs the Metal extras on a macOS 15 ARM runner, requires a working GPU, runs the marked tests, and executes the quick benchmark. Each successful GPU job uploads `metal-results` with the JUnit XML and benchmark JSON. The job summary counts bitwise-equal shapes for each operator. Use physical hardware for performance measurements.
 
 Do not weaken a bitwise check to a tolerance to make a kernel pass. A batch-invariant kernel matches batch size 1 in the float bits. Tolerances belong to comparisons against a different algorithm (for example the NumPy reference in float64 versus the Metal kernel in float32).
 
