@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from mbi.manifest import EngineManifest
+from mbi.manifest import EngineManifest, FakeManifest
 from mbi.types import Completion, Generation, Sampling
 
 
@@ -40,3 +40,9 @@ class PreparesSweep(Protocol):
 class ReportsEngine(Protocol):
     def engine_manifest(self, records: Sequence[Generation], sampling: Sampling) -> EngineManifest:
         """Describe the initialized engine and any gaps in this sweep's measurements."""
+
+
+@runtime_checkable
+class ReportsFake(Protocol):
+    def fake_manifest(self) -> FakeManifest:
+        """Describe synthetic divergence settings for replay."""

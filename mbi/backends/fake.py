@@ -8,6 +8,7 @@ the metrics are built to see. Nothing here uses a clock or a GPU.
 from __future__ import annotations
 
 from mbi.backends.base import batch_size
+from mbi.manifest import FakeManifest
 from mbi.types import Completion, Sampling, TokenLogprob
 
 
@@ -37,6 +38,14 @@ class FakeBackend:
 
     def close(self) -> None:
         return None
+
+    def fake_manifest(self) -> FakeManifest:
+        """Return the divergence settings required to replay this backend."""
+        return FakeManifest(
+            diverge_at=self.diverge_at,
+            diverge_from_batch=self.diverge_from_batch,
+            slot_flip=self.slot_flip,
+        )
 
     def _flip_at(self, batch: int, index: int) -> int | None:
         if self.diverge_at is None or batch < self.diverge_from_batch:

@@ -9,12 +9,22 @@ from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmMetalBackend
 
 
 def open_backend(
-    name: str, *, model: str | None, diverge_at: int | None, max_num_seqs: int | None = None
+    name: str,
+    *,
+    model: str | None,
+    diverge_at: int | None,
+    max_num_seqs: int | None = None,
+    diverge_from_batch: int = 2,
+    slot_flip: int | None = None,
 ) -> Backend:
     if max_num_seqs is not None and name != "vllm-metal":
         raise ValueError("--max-num-seqs requires --backend vllm-metal")
     if name == "fake":
-        return FakeBackend(diverge_at=diverge_at)
+        return FakeBackend(
+            diverge_at=diverge_at,
+            diverge_from_batch=diverge_from_batch,
+            slot_flip=slot_flip,
+        )
     if model is None or model == "":
         raise ValueError(f"{name} requires --model")
     if name == "vllm-metal":

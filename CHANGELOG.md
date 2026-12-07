@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run manifests use `MAJOR.MINOR` schema versioning (`1.1`, backward-compatible with `1.0`), and `mbi replay` re-executes a saved run while verifying prompt checksums and warning on package drift.
+
 - MLX-LM sweeps preserve prompt tokenization across batch sizes, validate shared decode admission, and report when partial KL is unavailable.
 
 - The vLLM measurement harness records effective engine settings and package revisions. It rejects oversized batches and missing chosen-token logprobs, and reports top-logprob shortfalls.

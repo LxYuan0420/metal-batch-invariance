@@ -1,0 +1,168 @@
+import json
+from pathlib import Path
+
+import pytest
+from mbi.cli import main
+from mbi.manifest import SCHEMA_VERSION, FakeManifest, collect_manifest, parse_schema_version
+from mbi.store import read_run, write_run
+from mbi.types import Completion, Generation, Sampling
+
+FIXTURES = Path(__file__).parent / "fixtures"
+V1_0 = FIXTURES / "fake-v1-0.jsonl"
+V1_1 = FIXTURES / "fake-v1-1.jsonl"
+
+
+def _rewrite_manifest(source: Path, dest: Path, **updates: object) -> None:
+    lines = source.read_text(encoding="utf-8").splitlines()
+    header = json.loads(lines[0])
+    header.update(updates)
+    dest.write_text("\n".join([json.dumps(header), *lines[1:]]) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (1, (1, 0)),
+        ("1.0", (1, 0)),
+        ("1.1", (1, 1)),
+        (2, (2, 0)),
+        ("2.3", (2, 3)),
+    ],
+)
+def test_parse_schema_version_accepts_legacy_int_and_major_minor(
+    raw: object, expected: tuple[int, int]
+) -> None:
+    assert parse_schema_version(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [0, -1, True, False, 1.1, None, "", "1", "0.1", "v1.0", "1.2.3", "1.-1", " 1.0"],
+)
+def test_parse_schema_version_rejects_malformed_values(bad: object) -> None:
+    with pytest.raises(ValueError, match="invalid schema_version"):
+        parse_schema_version(bad)
+
+
+def test_reads_golden_v1_0_and_v1_1_fixtures_and_reports(tmp_path: Path) -> None:
+    m0, r0 = read_run(V1_0)
+    assert m0.schema_version == "1.0"
+    assert m0.backend == "fake"
+    assert m0.notes == ()
+    assert m0.engine is None
+    assert m0.fake is None
+    assert len(r0) == 6
+
+    m1, r1 = read_run(V1_1)
+    assert m1.schema_version == SCHEMA_VERSION
+    assert m1.model == "toy-fake"
+    assert m1.quantization == "4bit"
+    assert m1.fake == FakeManifest(diverge_at=1, diverge_from_batch=2, slot_flip=None)
+    assert len(r1) == 12
+
+    for name, fixture, expected_pct in (("v1_0", V1_0, 100.0), ("v1_1", V1_1, 0.0)):
+        report = tmp_path / f"{name}.md"
+        doc = tmp_path / f"{name}.json"
+        assert main(["report", str(fixture), "--report", str(report), "--json", str(doc)]) == 0
+        assert "Identical:" in report.read_text(encoding="utf-8")
+        payload = json.loads(doc.read_text(encoding="utf-8"))
+        assert payload["summary"]["n_pairs"] > 0
+        assert payload["summary"]["pct_identical"] == expected_pct
+
+
+def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:
+    target = tmp_path / "explicit-1-0.jsonl"
+    _rewrite_manifest(V1_0, target, schema_version="1.0")
+    manifest, records = read_run(target)
+    assert manifest.schema_version == "1.0"
+    assert len(records) == 6
+
+
+@pytest.mark.parametrize(
+    ("version", "pattern"),
+    [
+        (2, "major version 2 is not supported"),
+        ("2.0", "major version 2 is not supported"),
+        ("1.2", "minor version 2 is newer than supported"),
+        ("0.9", "invalid schema_version"),
+        (True, "invalid schema_version"),
+    ],
+)
+def test_rejects_unsupported_schema_versions(tmp_path: Path, version: object, pattern: str) -> None:
+    target = tmp_path / "bad-version.jsonl"
+    _rewrite_manifest(V1_1, target, schema_version=version)
+    with pytest.raises(ValueError, match=pattern):
+        read_run(target)
+
+
+def test_atomic_write_preserves_existing_file_on_serialization_failure(tmp_path: Path) -> None:
+    manifest = collect_manifest(
+        backend="fake",
+        model=None,
+        quantization=None,
+        batch_sizes=(1,),
+        slots="0",
+        limit=1,
+        sampling=Sampling(max_tokens=1, top_logprobs=1),
+        prompt_count=1,
+        prompts_sha256="abc",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    bad = Generation(
+        prompt_id="p000",
+        prompt_index=0,
+        slot=0,
+        batch_size=1,
+        completion=Completion((1,), (float("nan"),), (), "1"),
+        latency_s=0.0,
+        output_tokens=1,
+    )
+    existing = tmp_path / "keep.jsonl"
+    sentinel = V1_1.read_text(encoding="utf-8")
+    existing.write_text(sentinel, encoding="utf-8")
+    with pytest.raises(ValueError):
+        write_run(existing, manifest, (bad,))
+    assert existing.read_text(encoding="utf-8") == sentinel
+    assert list(tmp_path.iterdir()) == [existing]
+
+
+def test_store_rejects_corrupt_records_and_fake_manifest_fields(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no manifest"):
+        read_run(empty)
+
+    repeated = tmp_path / "repeated.jsonl"
+    first = V1_1.read_text(encoding="utf-8").splitlines()[0]
+    repeated.write_text(f"{first}\n{first}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="repeats the manifest"):
+        read_run(repeated)
+
+    bad_notes = tmp_path / "bad-notes.jsonl"
+    _rewrite_manifest(V1_1, bad_notes, notes=[123])
+    with pytest.raises(ValueError, match="manifest notes must be a list of strings"):
+        read_run(bad_notes)
+
+    bad_engine = tmp_path / "bad-engine.jsonl"
+    _rewrite_manifest(V1_1, bad_engine, engine="not-an-object")
+    with pytest.raises(ValueError, match="manifest engine is not an object"):
+        read_run(bad_engine)
+
+    for payload, pattern in (
+        ("not-an-object", "manifest fake is not an object"),
+        ({"diverge_at": "1", "diverge_from_batch": 2, "slot_flip": None}, "diverge_at"),
+        ({"diverge_at": True, "diverge_from_batch": 2, "slot_flip": None}, "diverge_at"),
+        ({"diverge_at": 1, "diverge_from_batch": 1, "slot_flip": None}, "diverge_from_batch"),
+        ({"diverge_at": 1, "diverge_from_batch": 2, "slot_flip": 0.5}, "slot_flip"),
+    ):
+        bad_fake = tmp_path / "bad-fake.jsonl"
+        _rewrite_manifest(V1_1, bad_fake, fake=payload)
+        with pytest.raises(ValueError, match=pattern):
+            read_run(bad_fake)
+
+
+def test_negative_fake_divergence_setting_round_trips_through_cli(tmp_path: Path) -> None:
+    out = tmp_path / "run.jsonl"
+    assert main(["run", "--diverge-at", "-1", "--limit", "1", "--out", str(out)]) == 0
+    manifest, _ = read_run(out)
+    assert manifest.fake is not None and manifest.fake.diverge_at == -1

@@ -21,6 +21,30 @@ _PACKAGES = ("metal-batch-invariance", "numpy", "mlx", "mlx-lm", "vllm", "vllm-m
 _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
+SCHEMA_MAJOR = 1
+SCHEMA_MINOR = 1
+SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
+
+
+def parse_schema_version(value: object) -> tuple[int, int]:
+    """Parse a manifest schema version into ``(major, minor)``.
+
+    Accepts legacy positive integer ``N`` as ``(N, 0)`` and ``"MAJOR.MINOR"``
+    strings with non-negative integer components and ``major >= 1``.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"invalid schema_version {value!r}")
+    if isinstance(value, int):
+        if value < 1:
+            raise ValueError(f"invalid schema_version {value!r}")
+        return (value, 0)
+    if isinstance(value, str):
+        parts = value.split(".")
+        if len(parts) == 2 and all(part.isascii() and part.isdigit() for part in parts):
+            major, minor = int(parts[0]), int(parts[1])
+            if major >= 1:
+                return (major, minor)
+    raise ValueError(f"invalid schema_version {value!r}")
 
 
 @dataclass(frozen=True)
@@ -47,8 +71,17 @@ class EngineManifest:
 
 
 @dataclass(frozen=True)
+class FakeManifest:
+    """Synthetic divergence settings needed to replay a fake-backend run."""
+
+    diverge_at: int | None = None
+    diverge_from_batch: int = 2
+    slot_flip: int | None = None
+
+
+@dataclass(frozen=True)
 class RunManifest:
-    schema_version: int
+    schema_version: str
     created_at: str
     mbi_version: str
     backend: str
@@ -70,6 +103,7 @@ class RunManifest:
     env: tuple[tuple[str, str], ...]
     engine: EngineManifest | None = None
     notes: tuple[str, ...] = ()
+    fake: FakeManifest | None = None
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -91,6 +125,7 @@ def collect_manifest(
     prompts_sha256: str,
     created_at: str | None = None,
     engine: EngineManifest | None = None,
+    fake: FakeManifest | None = None,
 ) -> RunManifest:
     if not batch_sizes or any(size < 1 for size in batch_sizes):
         raise ValueError("batch sizes must be positive")
@@ -98,7 +133,7 @@ def collect_manifest(
         raise ValueError("prompts checksum is empty")
     stamp = _timestamp(created_at)
     return RunManifest(
-        schema_version=1,
+        schema_version=SCHEMA_VERSION,
         created_at=stamp,
         mbi_version=__version__,
         backend=backend,
@@ -116,10 +151,11 @@ def collect_manifest(
         system=platform.system(),
         machine=platform.machine(),
         chip=apple_chip(),
-        packages=tuple(sorted(_packages().items())),
+        packages=tuple(sorted(installed_packages().items())),
         env=tuple(sorted(relevant_env().items())),
         engine=engine,
         notes=(PARTIAL_KL_UNAVAILABLE,) if backend == "mlx-lm" else (),
+        fake=fake,
     )
 
 
@@ -152,7 +188,8 @@ def apple_chip() -> str | None:
     return brand or None
 
 
-def _packages() -> dict[str, PackageRevision]:
+def installed_packages() -> dict[str, PackageRevision]:
+    """Return installed versions and commits for tracked packages."""
     found: dict[str, PackageRevision] = {}
     for name in _PACKAGES:
         commit = _commit(name) if name in _COMMIT_PACKAGES else None
