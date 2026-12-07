@@ -12,7 +12,14 @@ from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
 from mbi.bisect import FakeLayerSource, first_diverging_layer
 from mbi.manifest import RunManifest
-from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
+from mbi.metrics import (
+    PairMetric,
+    Summary,
+    compare_runs,
+    compare_to_reference,
+    format_rate_ci,
+    summarize,
+)
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
 from mbi.prompts import load_prompts, repo_prompts_path
@@ -22,7 +29,7 @@ from mbi.runner import run_to_path
 from mbi.store import read_run
 from mbi.sweep import execute, load_spec
 from mbi.sweep_report import write_sweep_report
-from mbi.types import Sampling
+from mbi.types import Generation, Sampling
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -217,7 +224,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     manifest, records = read_run(Path(args.run))
     pairs = compare_to_reference(records)
     summary = summarize(pairs)
-    _emit(args, summary, pairs, manifest)
+    _emit(args, summary, pairs, manifest, controls={"run": records})
     return 0
 
 
@@ -226,7 +233,14 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     cand_manifest, candidate = read_run(Path(args.candidate))
     pairs = compare_runs(reference, candidate)
     summary = summarize(pairs)
-    _emit(args, summary, pairs, ref_manifest, cand_manifest)
+    _emit(
+        args,
+        summary,
+        pairs,
+        ref_manifest,
+        cand_manifest,
+        controls={"reference": reference, "candidate": candidate},
+    )
     return 0
 
 
@@ -236,21 +250,33 @@ def _emit(
     pairs: tuple[PairMetric, ...],
     manifest: RunManifest,
     candidate_manifest: RunManifest | None = None,
+    *,
+    controls: dict[str, tuple[Generation, ...]],
 ) -> None:
     report = Path(args.report)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(
-        render_markdown(summary, pairs, manifest=manifest, candidate_manifest=candidate_manifest),
+        render_markdown(
+            summary,
+            pairs,
+            manifest=manifest,
+            candidate_manifest=candidate_manifest,
+            controls=controls,
+        ),
         encoding="utf-8",
     )
     if args.json is not None:
         document = Path(args.json)
         document.parent.mkdir(parents=True, exist_ok=True)
-        document.write_text(render_json(summary, pairs), encoding="utf-8")
+        document.write_text(render_json(summary, pairs, controls=controls), encoding="utf-8")
     if args.plots is not None:
         from mbi.plot import write_plots
 
         write_plots(Path(args.plots), pairs)
     identical = summary.n_identical
     total = summary.n_pairs
-    print(f"identical {identical}/{total} ({summary.pct_identical:.2f}%)")
+    print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
+    if summary.pooled_repeats_prompts:
+        print(
+            f"Pairs reuse {summary.n_unique_prompts} prompts. See {report} for per-cell intervals."
+        )

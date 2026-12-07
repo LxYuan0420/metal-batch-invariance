@@ -1,12 +1,13 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from mbi.backends.fake import FakeBackend
-from mbi.metrics import compare_to_reference, summarize
+from mbi.metrics import PairMetric, compare_to_reference, summarize
 from mbi.prompts import build_prompts
 from mbi.report import render_json, render_markdown, write_report
 from mbi.runner import sweep
-from mbi.types import Sampling
+from mbi.types import RepeatControl, Sampling
 
 
 def test_report_is_a_function_of_the_pairs(tmp_path: Path) -> None:
@@ -24,12 +25,113 @@ def test_report_is_a_function_of_the_pairs(tmp_path: Path) -> None:
     assert text == render_markdown(summary, pairs)
     assert "First divergence" in text
     assert "| 2 | 1 |" in text
+    assert "95% CI" in text
+    assert "small sample (n < 100)" in text
+    assert "## Repeat control" not in text
     payload = json.loads(render_json(summary, pairs))
     assert payload["summary"]["n_identical"] == 0
+    assert payload["summary"]["ci_low"] == 0.0
+    assert payload["cells"][0]["small_sample"] is True
+    assert payload["repeat_control"] == []
     assert payload["pairs"][0]["first_divergence"] == 2
     markdown, document = write_report(tmp_path, summary, pairs)
     assert markdown.read_text(encoding="utf-8") == text
     assert document.suffix == ".json"
+
+
+def test_report_formats_97_of_100_ci_and_omits_small_sample_warning() -> None:
+    pairs = tuple(
+        PairMetric(
+            prompt_id=f"p{i:03d}",
+            slot=0,
+            batch_size_ref=1,
+            batch_size_cand=32,
+            identical=i < 97,
+            first_divergence=None if i < 97 else 5,
+            max_abs_logprob=0.0 if i < 97 else 0.1,
+            mean_abs_logprob=0.0 if i < 97 else 0.05,
+            partial_kl=0.0,
+            latency_s_ref=0.1,
+            latency_s_cand=0.2,
+            output_tokens_ref=8,
+            output_tokens_cand=8,
+        )
+        for i in range(100)
+    )
+    summary = summarize(pairs)
+    text = render_markdown(summary, pairs)
+    assert "97/100 (95% CI 91.5-99.0)" in text
+    assert "small sample (n < 100)" not in text
+    assert "prompts repeat across cells" not in text
+    payload = json.loads(render_json(summary, pairs))
+    assert payload["warnings"] == []
+    assert payload["summary"]["n_unique_prompts"] == 100
+    assert payload["summary"]["pooled_repeats_prompts"] is False
+
+
+def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path: Path) -> None:
+    records = sweep(
+        FakeBackend(),
+        build_prompts(4),
+        batch_sizes=(1, 4),
+        slot_spec="0,last",
+        sampling=Sampling(max_tokens=3),
+        limit=2,
+    )
+    ref_controls = tuple(
+        replace(rec, repeat_control=RepeatControl(matches=3, trials=3)) for rec in records
+    )
+    cand_controls = tuple(
+        replace(
+            rec,
+            repeat_control=RepeatControl(matches=2 if rec.batch_size == 4 else 3, trials=3),
+        )
+        for rec in records
+    )
+    pairs = compare_to_reference(records)
+    summary = summarize(pairs)
+    controls = {"reference": ref_controls, "candidate": cand_controls}
+    md = render_markdown(summary, pairs, controls=controls)
+    assert "4 counted pairs across 2 unique prompts" in md
+    assert "## Cells" in md
+    assert "## Repeat control" in md
+    assert "| reference | 1 | 0 | 6/6 (95% CI" in md
+    assert "| candidate | 4 | 0 | 4/6 (95% CI" in md
+    assert "non-deterministic repeat" in md
+    assert "repeat control below 100%" in md
+
+    payload = json.loads(render_json(summary, pairs, controls=controls))
+    assert payload["summary"]["n_pairs"] == 4
+    assert payload["summary"]["n_unique_prompts"] == 2
+    assert payload["summary"]["pooled_repeats_prompts"] is True
+    assert len(payload["cells"]) == 2
+    assert [
+        (r["run"], r["batch_size"], r["slot"], r["matches"], r["trials"])
+        for r in payload["repeat_control"]
+    ] == [
+        ("reference", 1, 0, 6, 6),
+        ("reference", 4, 0, 6, 6),
+        ("reference", 4, 3, 6, 6),
+        ("candidate", 1, 0, 6, 6),
+        ("candidate", 4, 0, 4, 6),
+        ("candidate", 4, 3, 4, 6),
+    ]
+    assert any("repeat control below 100%" in msg for msg in payload["warnings"])
+
+    markdown, document = write_report(tmp_path, summary, pairs, controls={"run": ref_controls})
+    assert "## Repeat control" in markdown.read_text(encoding="utf-8")
+    assert json.loads(document.read_text(encoding="utf-8"))["repeat_control"]
+
+
+def test_empty_report_renders_cleanly() -> None:
+    empty = summarize(())
+    md = render_markdown(empty, ())
+    assert "- Pairs: 0" in md
+    assert "- Identical: 0/0 (0.00%)" in md
+    payload = json.loads(render_json(empty, ()))
+    assert payload["cells"] == []
+    assert payload["repeat_control"] == []
+    assert payload["warnings"] == []
 
 
 def test_real_mlx_fixture_explains_partial_kl_for_report_and_compare(tmp_path: Path) -> None:
