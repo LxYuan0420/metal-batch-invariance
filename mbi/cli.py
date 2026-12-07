@@ -186,10 +186,10 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 def _cmd_compare(args: argparse.Namespace) -> int:
     ref_manifest, reference = read_run(Path(args.reference))
-    _cand_manifest, candidate = read_run(Path(args.candidate))
+    cand_manifest, candidate = read_run(Path(args.candidate))
     pairs = compare_runs(reference, candidate)
     summary = summarize(pairs)
-    _emit(args, summary, pairs, ref_manifest)
+    _emit(args, summary, pairs, ref_manifest, cand_manifest)
     return 0
 
 
@@ -198,10 +198,14 @@ def _emit(
     summary: Summary,
     pairs: tuple[PairMetric, ...],
     manifest: RunManifest,
+    candidate_manifest: RunManifest | None = None,
 ) -> None:
     report = Path(args.report)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(render_markdown(summary, pairs, manifest=manifest), encoding="utf-8")
+    report.write_text(
+        render_markdown(summary, pairs, manifest=manifest, candidate_manifest=candidate_manifest),
+        encoding="utf-8",
+    )
     if args.json is not None:
         document = Path(args.json)
         document.parent.mkdir(parents=True, exist_ok=True)

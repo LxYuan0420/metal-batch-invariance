@@ -11,14 +11,17 @@ def test_batch_rows_keep_chosen_logprobs_only() -> None:
     rows = completions_from_batch([[7, 8]], [[-0.2, -0.4]], ["ok"])
     assert rows[0].token_ids == (7, 8)
     assert rows[0].chosen_logprobs == (-0.2, -0.4)
-    assert rows[0].top_logprobs == ((), ())
+    assert rows[0].top_logprobs == ()
     with pytest.raises(ValueError):
         completions_from_batch(None, [[-0.1]], ["x"])
     with pytest.raises(ValueError):
         completions_from_batch([[1, 2]], [[-0.1]], ["x"])
+    with pytest.raises(ValueError, match="non-finite"):
+        completions_from_batch([[1]], [[float("nan")]], ["x"])
 
 
-def test_missing_mlx_lm_is_reported() -> None:
+def test_missing_mlx_lm_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
     with pytest.raises(RuntimeError, match="not installed"):
         MlxLmBackend("toy")
     with pytest.raises(ValueError):
@@ -39,8 +42,13 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
         return Response()
 
     class Tokenizer:
-        def encode(self, prompt: str) -> list[int]:
+        bos_token = "<s>"
+
+        def encode(self, prompt: str, *, add_special_tokens: bool) -> list[int]:
             seen["prompt"] = prompt
+            seen["special"] = add_special_tokens
+            if prompt == "longer":
+                return [9, 9]
             return [9]
 
     def load_pair(model_id: str) -> tuple[object, Tokenizer]:
@@ -50,19 +58,34 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
     module = SimpleNamespace(load=load_pair, batch_generate=batch_generate)
 
     def import_module(name: str) -> object:
+        if name == "mlx.core":
+            return SimpleNamespace(clear_cache=lambda: clears.append(True))
         assert name == "mlx_lm"
         return module
 
     monkeypatch.setattr(mlx_lm.importlib, "import_module", import_module)
     monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
+    clears: list[bool] = []
     backend = MlxLmBackend("repo/model")
+    backend.close()
+    assert not clears
+    with pytest.raises(ValueError, match="at least one prompt"):
+        backend.generate([], sampling=Sampling())
+    backend.prepare(1, Sampling())
+    with pytest.raises(ValueError, match="cannot start decoding in one batch"):
+        backend.generate(["hi", "longer"], sampling=Sampling())
     rows = backend.generate(["hi"], sampling=Sampling(max_tokens=5))
     assert rows[0].token_ids == (1,)
     assert seen["model"] == "repo/model"
     assert seen["prompt"] == "hi"
+    assert seen["special"] is True
     kwargs = seen["kwargs"]
     assert isinstance(kwargs, dict)
     assert kwargs["max_tokens"] == 5
     assert kwargs["return_logprobs"] is True
     assert kwargs["completion_batch_size"] == 1
+    backend.generate(["<s>hi"], sampling=Sampling())
+    assert seen["special"] is False
     backend.close()
+    backend.close()
+    assert clears == [True]

@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TypeVar, cast
 
-from mbi.manifest import EngineManifest, PackageRevision, RunManifest
+from mbi.manifest import PARTIAL_KL_UNAVAILABLE, EngineManifest, PackageRevision, RunManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
@@ -78,6 +78,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
             for name, revision in manifest.packages
         },
         "env": dict(manifest.env),
+        "notes": list(manifest.notes),
         **({"engine": asdict(manifest.engine)} if manifest.engine is not None else {}),
     }
 
@@ -132,6 +133,10 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
     if not isinstance(sizes, list):
         raise ValueError("batch_sizes is not a list")
     limit = raw["limit"]
+    # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
+    notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
+    if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
+        raise ValueError("manifest notes must be a list of strings")
     return RunManifest(
         schema_version=_as_int(_required(raw, "schema_version"), "schema_version"),
         created_at=str(raw["created_at"]),
@@ -159,6 +164,7 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         packages=tuple(packages),
         env=env,
         engine=_engine_from(raw.get("engine")),
+        notes=tuple(notes),
     )
 
 
