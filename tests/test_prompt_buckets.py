@@ -27,3 +27,20 @@ def test_bucket_measures_real_tokenizer_with_bos(tiny_llama: Path) -> None:
             assert len(tokens) == length
     with pytest.raises(ValueError, match="special tokens"):
         build_bucket_prompts(1, 2, tokenizer=tokenizer)
+
+
+@pytest.mark.metal
+def test_bucket_expands_when_space_prefixed_repetitions_merge() -> None:
+    from mbi.prompts import _clip_tokens
+
+    tokenizers = pytest.importorskip("tokenizers")
+    transformers = pytest.importorskip("transformers")
+    pieces = ["a", " ", " a", " aa", " aaa", " aaaa"]
+    merges = [(left, "a") for left in pieces[1:-1]]
+    codec = tokenizers.Tokenizer(
+        tokenizers.models.BPE({s: i for i, s in enumerate(pieces)}, merges)
+    )
+    tokenizer = transformers.PreTrainedTokenizerFast(tokenizer_object=codec)
+    assert len(tokenizer.encode("aaaa")) == 4
+    assert len(tokenizer.encode("aaaa aaaa")) == 5
+    assert len(tokenizer.encode(_clip_tokens("aaaa", 512, tokenizer))) == 512

@@ -182,10 +182,18 @@ def _clip_tokens(stem: str, target: int, tokenizer: Any) -> str:
     payload = target - (len(tokenizer.encode(stem)) - len(raw))
     if not raw or payload < 1:
         raise ValueError(f"cannot fit prompt text and special tokens in a {target}-token bucket")
-    source = " ".join([stem] * (payload // len(raw) + 2))
-    encoded = tokenizer(source, add_special_tokens=False, return_offsets_mapping=tokenizer.is_fast)
-    if len(encoded["input_ids"]) < payload:
-        raise ValueError(f"tokenizer produced too few tokens for a {target}-token bucket")
+    # A space-prefixed repetition may use fewer BPE tokens than the first stem.
+    repeats = payload // len(raw) + 2
+    while True:
+        source = " ".join([stem] * repeats)
+        encoded = tokenizer(
+            source, add_special_tokens=False, return_offsets_mapping=tokenizer.is_fast
+        )
+        if len(encoded["input_ids"]) >= payload:
+            break
+        if repeats >= payload + 1:
+            raise ValueError(f"tokenizer produced too few tokens for a {target}-token bucket")
+        repeats = min(repeats * 2, payload + 1)
     if tokenizer.is_fast:
         end = encoded["offset_mapping"][payload - 1][1]
         text = source[:end]
