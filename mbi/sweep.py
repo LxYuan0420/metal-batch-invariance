@@ -139,7 +139,30 @@ def load_spec(path: Path) -> SweepSpec:
 
 def manifest_hash(cell: Cell, manifest: RunManifest) -> str:
     """Fingerprint the cell, inputs and runtime; time and engine observations vary per run."""
-    inputs = asdict(replace(manifest, created_at="", engine=None))
+    # A reader can normalize a schema version or add optional observation fields.
+    # Only measurement inputs and the runtime identify previously measured cells.
+    fields = (
+        "mbi_version",
+        "backend",
+        "model",
+        "quantization",
+        "batch_sizes",
+        "slots",
+        "limit",
+        "sampling",
+        "prompt_seed",
+        "prompt_count",
+        "prompts_sha256",
+        "python",
+        "platform",
+        "system",
+        "machine",
+        "chip",
+        "packages",
+        "env",
+    )
+    recorded = asdict(manifest)
+    inputs = {key: recorded[key] for key in fields}
     encoded = json.dumps([asdict(cell), inputs], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode()).hexdigest()
 
