@@ -1,0 +1,10 @@
+backend = "fake"
+quantizations = ["stock"]
+batch_sizes = [1, 4]
+slots = ["0", "mid", "last"]
+length_buckets = [16, 128]
+max_tokens = 4
+prompt_count = 3
+
+[models.synthetic]
+stock = "fake"

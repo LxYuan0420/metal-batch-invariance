@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from mbi.types import Prompt, PromptCategory
 
@@ -155,3 +156,49 @@ def repo_data_dir() -> Path:
 
 def repo_prompts_path() -> Path:
     return repo_data_dir() / "prompts.jsonl"
+
+
+def build_bucket_prompts(
+    target_tokens: int, count: int, *, tokenizer: Any = None
+) -> tuple[Prompt, ...]:
+    """Build exact-length prompts. The fake backend uses whitespace as its token unit."""
+    if target_tokens < 1:
+        raise ValueError("target_tokens must be positive")
+    prompts = []
+    for prompt in build_prompts(count):
+        # Different leading words keep short buckets distinct as well.
+        stem = f"{_WORDS[prompt.index % len(_WORDS)]} {prompt.text}"
+        if tokenizer is None:
+            words = stem.split()
+            text = " ".join((words * (target_tokens // len(words) + 1))[:target_tokens])
+        else:
+            text = _clip_tokens(stem, target_tokens, tokenizer)
+        prompts.append(Prompt(prompt.prompt_id, prompt.index, prompt.category, text))
+    return tuple(prompts)
+
+
+def _clip_tokens(stem: str, target: int, tokenizer: Any) -> str:
+    raw = tokenizer.encode(stem, add_special_tokens=False)
+    payload = target - (len(tokenizer.encode(stem)) - len(raw))
+    if not raw or payload < 1:
+        raise ValueError(f"cannot fit prompt text and special tokens in a {target}-token bucket")
+    # A space-prefixed repetition may use fewer BPE tokens than the first stem.
+    repeats = payload // len(raw) + 2
+    while True:
+        source = " ".join([stem] * repeats)
+        encoded = tokenizer(
+            source, add_special_tokens=False, return_offsets_mapping=tokenizer.is_fast
+        )
+        if len(encoded["input_ids"]) >= payload:
+            break
+        if repeats >= payload + 1:
+            raise ValueError(f"tokenizer produced too few tokens for a {target}-token bucket")
+        repeats = min(repeats * 2, payload + 1)
+    if tokenizer.is_fast:
+        end = encoded["offset_mapping"][payload - 1][1]
+        text = source[:end]
+    else:
+        text = tokenizer.decode(encoded["input_ids"][:payload], clean_up_tokenization_spaces=False)
+    if len(tokenizer.encode(text)) != target:
+        raise ValueError(f"prompt text does not round-trip to exactly {target} tokens")
+    return text

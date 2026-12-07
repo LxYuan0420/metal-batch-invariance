@@ -1,0 +1,12 @@
+backend = "vllm-metal"
+quantizations = ["bf16", "8bit", "4bit"]
+batch_sizes = [1, 2, 4, 8, 16, 32, 64]
+slots = ["0", "mid", "last"]
+length_buckets = [128, 511, 512, 513, 1024, 2048]
+max_tokens = 64
+prompt_count = 10
+
+[models."Qwen2.5-0.5B-Instruct"]
+bf16 = "Qwen/Qwen2.5-0.5B-Instruct"
+8bit = "mlx-community/Qwen2.5-0.5B-Instruct-8bit"
+4bit = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"

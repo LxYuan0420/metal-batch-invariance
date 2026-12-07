@@ -101,6 +101,19 @@ python -m mbi report runs/vllm.jsonl --report runs/vllm.md
 
 `results/README.md` is the sheet for numbers from that machine. Development setup is in `CONTRIBUTING.md`. The measurement contract is `docs/SPEC.md`.
 
+## Configurable sweeps
+
+```sh
+uv run python -m mbi sweep configs/quick.toml --out runs/quick
+uv run python -m mbi sweep-report runs/quick
+```
+
+The quick config runs the fake backend. The full config uses separate bf16, 8-bit and 4-bit Qwen checkpoints with vllm-metal. Edit the model table to select checkpoint IDs or local snapshot paths. Use a pinned snapshot for each checkpoint when comparing results over time.
+
+Each JSONL contains the target batch and its batch-one reference. Slots that resolve to the same row share a cell. The report counts a batch-one reference as identical to itself. Real checkpoints use their tokenizer, including special tokens, to measure prompt length. The fake backend counts whitespace-delimited words. The generated prompt files are in the output directory under `prompts/`.
+
+Run the same command after an interruption to reuse complete cells with matching input and runtime manifests. The sweep publishes `index.json` once all cells are ready. The report writes `sweep-report.md` and `sweep-report.json` with the sequence agreement rate and largest absolute chosen-token logprob difference for each cell.
+
 ## Methodology
 
 The harness compares a prompt to itself. Batch size 1 is the reference. Larger batches place that prompt at a chosen slot and fill the other slots from the same prompt set. Decoding is greedy. The first token index that differs is the divergence point. Logprob gaps are reported even when the argmax still agrees, because that is the failure mode that shows up one token later.

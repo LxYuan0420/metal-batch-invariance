@@ -20,6 +20,12 @@ jobs:
       - run: uv run ty check
       - run: uv run pytest --cov --cov-report=term-missing
 
+      - name: Run the quick sweep and report
+        timeout-minutes: 1
+        run: |
+          uv run python -m mbi sweep configs/quick.toml --out runs/quick
+          uv run python -m mbi sweep-report runs/quick
+
   macos:
     # macos-14 is cancelled by GitHub before the job starts for this
     # repository. macos-15 is the Apple Silicon runner that does start.
