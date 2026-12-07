@@ -160,3 +160,21 @@ def test_singleton_baseline_normalizes_numeric_slots(tmp_path: Path) -> None:
     path.write_text((CONFIG / "quick.toml").read_text().replace('"mid", "last"', '"2"'))
     spec = load_spec(path)
     assert {(c.batch_size, c.slot) for c in spec.cells()} == {(1, 0), (4, 0), (4, 2)}
+
+
+def test_moved_sweep_cell_replays_from_its_saved_prompt_corpus(tmp_path: Path) -> None:
+    source_dir = tmp_path / "sweep"
+    assert main(["sweep", str(CONFIG / "quick.toml"), "--out", str(source_dir)]) == 0
+    moved = source_dir.rename(tmp_path / "moved")
+    index = json.loads((moved / "index.json").read_text())
+    entry = next(item for item in index["cells"] if item["cell"]["slot"] == 2)
+    source = moved / (entry["manifest_hash"] + ".jsonl")
+    out = tmp_path / "replayed.jsonl"
+    assert main(["replay", str(source), "--out", str(out)]) == 0
+    original, rows = matrix.read_run(source)
+    replayed, repeated = matrix.read_run(out)
+    assert replayed.prompts_sha256 == original.prompts_sha256
+    assert original.fake is not None and original.fake == replayed.fake
+    assert [(r.prompt_id, r.batch_size, r.slot, r.completion) for r in repeated] == [
+        (r.prompt_id, r.batch_size, r.slot, r.completion) for r in rows
+    ]

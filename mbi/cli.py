@@ -16,6 +16,7 @@ from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference,
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
 from mbi.prompts import load_prompts, repo_prompts_path
+from mbi.replay import replay_run
 from mbi.report import render_json, render_markdown
 from mbi.runner import run_to_path
 from mbi.store import read_run
@@ -54,6 +55,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=None)
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    replay = sub.add_parser("replay", help="replay a run from its manifest")
+    replay.add_argument("run", type=Path)
+    replay.add_argument("--out", type=Path, required=True)
+    replay.add_argument("--prompts", type=Path)
     matrix = sub.add_parser("sweep", help="run or resume a TOML measurement matrix")
     matrix.add_argument("config", type=Path)
     matrix.add_argument("--out", type=Path, required=True)
@@ -91,6 +96,15 @@ def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
     if command == "run":
         return _cmd_run(args)
+    if command == "replay":
+        result = replay_run(
+            args.run,
+            out=args.out,
+            prompts_path=args.prompts,
+            report_drift=lambda message: print(f"warning: {message}", file=sys.stderr),
+        )
+        print(f"replayed {len(result.records)} generations to {args.out}")
+        return 0
     if command == "sweep":
         measured, reused = execute(load_spec(args.config), args.out)
         print(f"{measured} cells measured, {reused} reused in {args.out}")
