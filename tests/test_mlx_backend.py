@@ -2,7 +2,8 @@ import importlib.util
 from types import SimpleNamespace
 
 import pytest
-from mbi.backends import mlx_lm
+from mbi import invariant
+from mbi.backends import mlx_lm, mlx_sampling
 from mbi.backends.mlx_lm import MlxLmBackend, completions_from_batch
 from mbi.types import Sampling
 
@@ -87,3 +88,24 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
     backend.close()
     backend.close()
     assert clears == [True]
+
+
+def test_sampling_replacement_tracks_open_backends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
+    original = mlx_sampling.batch_options
+    first = MlxLmBackend("one")
+    try:
+        assert mlx_sampling.batch_options is original
+        with invariant.use_invariant():
+            second = MlxLmBackend("two")
+            try:
+                assert invariant.snapshot() == (True, (mlx_sampling.OPERATION,))
+                first.close()
+                assert mlx_sampling.batch_options is not original
+                assert invariant.supports(mlx_sampling.OPERATION, (8, 257), "bfloat16")
+            finally:
+                second.close()
+            assert mlx_sampling.batch_options is original
+            assert invariant.snapshot() == (True, ())
+    finally:
+        first.close()
