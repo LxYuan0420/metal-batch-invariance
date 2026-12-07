@@ -20,7 +20,7 @@ from mbi.manifest import (
     RunManifest,
     parse_schema_version,
 )
-from mbi.types import Completion, Generation, Sampling, TokenLogprob
+from mbi.types import Completion, Generation, RepeatControl, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
 
@@ -62,6 +62,11 @@ def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
             raise ValueError(f"{path}:{line_no} has record_type {kind!r}")
     if manifest is None:
         raise ValueError(f"{path} has no manifest")
+    if any(
+        (row.repeat_control.trials if row.repeat_control else 0) != manifest.repeat_control
+        for row in records
+    ):
+        raise ValueError("generation repeat trials differ from the manifest repeat_control")
     return manifest, tuple(records)
 
 
@@ -77,6 +82,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
         "batch_sizes": list(manifest.batch_sizes),
         "slots": manifest.slots,
         "limit": manifest.limit,
+        "repeat_control": manifest.repeat_control,
         "sampling": {
             "temperature": manifest.sampling.temperature,
             "max_tokens": manifest.sampling.max_tokens,
@@ -119,6 +125,7 @@ def _generation_json(record: Generation) -> dict[str, object]:
         "latency_s": record.latency_s,
         "output_tokens": record.output_tokens,
         "prompt_tokens": record.prompt_tokens,
+        **({"repeat_control": asdict(record.repeat_control)} if record.repeat_control else {}),
     }
 
 
@@ -186,6 +193,7 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         engine=_engine_from(raw.get("engine")),
         notes=tuple(notes),
         fake=_fake_from(raw.get("fake")),
+        repeat_control=_repeat_count(raw.get("repeat_control", 0)),
     )
 
 
@@ -289,6 +297,7 @@ def _generation_from(raw: Mapping[str, object]) -> Generation:
         latency_s=_as_float(_required(raw, "latency_s"), "latency_s"),
         output_tokens=_as_int(_required(raw, "output_tokens"), "output_tokens"),
         prompt_tokens=None if prompt_tokens is None else _as_int(prompt_tokens, "prompt_tokens"),
+        repeat_control=_repeat_from(raw.get("repeat_control")),
     )
 
 
@@ -317,3 +326,17 @@ def _as_list(raw: Mapping[str, object], key: str) -> list[object]:
     if not isinstance(value, list):
         raise ValueError(f"{key} is not a list")
     return value
+
+
+def _repeat_count(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError("repeat control count must be a nonnegative integer")
+    return value
+
+
+def _repeat_from(raw: object) -> RepeatControl | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("generation repeat_control must contain matches and trials")
+    return RepeatControl(_repeat_count(raw.get("matches")), _repeat_count(raw.get("trials")))

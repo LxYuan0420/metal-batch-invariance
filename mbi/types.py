@@ -72,6 +72,18 @@ class Completion:
 
 
 @dataclass(frozen=True)
+class RepeatControl:
+    """Additional identical-batch calls that matched the original generation bitwise."""
+
+    matches: int
+    trials: int
+
+    def __post_init__(self) -> None:
+        if self.trials < 1 or not 0 <= self.matches <= self.trials:
+            raise ValueError("repeat control requires 0 <= matches <= trials and trials >= 1")
+
+
+@dataclass(frozen=True)
 class Generation:
     """One target prompt measured inside one batch."""
 
@@ -83,6 +95,7 @@ class Generation:
     latency_s: float
     output_tokens: int
     prompt_tokens: int | None = None
+    repeat_control: RepeatControl | None = None
 
     def __post_init__(self) -> None:
         if self.batch_size < 1:
