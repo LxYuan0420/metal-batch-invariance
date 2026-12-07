@@ -9,14 +9,14 @@ Writers reject non-finite floats (`NaN`, `Infinity`, `-Infinity`). If serializat
 
 ## Schema versioning
 
-The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.2"`.
+The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.3"`.
 
 Reader rules in `mbi/store.py`:
 
 - **Legacy integer `1` and `"1.0"`:** accepted as minor `0` of major `1` (normalized to `"1.0"`). Missing optional fields (`notes`, `engine`, `fake`) default cleanly (`notes` defaults to `["partial_kl=unavailable"]` for `mlx-lm`, else `[]`; `engine` and `fake` default to `null`).
-- **Versions `"1.1"` and `"1.2"`** are accepted.
+- **Versions `"1.1"` through `"1.3"`** are accepted.
 - **Unknown major version (for example `2`, `"2.0"`):** rejected with `ValueError`.
-- **Newer minor version on major `1` (for example `"1.3"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
+- **Newer minor version on major `1` (for example `"1.4"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
 - **Malformed values (`bool`, `float`, `0`, negative, non-numeric strings):** rejected with `ValueError`.
 
 ## Manifest record (`record_type = "manifest"`)
@@ -24,7 +24,7 @@ Reader rules in `mbi/store.py`:
 | Field | Type | Since | Description |
 | --- | --- | --- | --- |
 | `record_type` | `"manifest"` | 1.0 | Discriminator for line 1. |
-| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.2"` for new runs). |
+| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.3"` for new runs). |
 | `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
 | `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
 | `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`). |
@@ -47,6 +47,7 @@ Reader rules in `mbi/store.py`:
 | `notes` | `list[str]` | 1.0 | Run-level capability notes (for example `["partial_kl=unavailable"]`). |
 | `engine` | `object` (optional) | 1.0 | Resolved vLLM engine settings (present on `vllm-metal` runs only). |
 | `repeat_control` | `int` | 1.2 | Additional fixed-batch calls per measurement. Defaults to zero in earlier files. |
+| `invariant` | `object` | 1.3 | Effective process mode (`enabled`) and sorted names of installed replacements (`swapped_ops`). Earlier runs use stock mode. |
 | `fake` | `object` (optional) | 1.1 | Synthetic divergence settings (`diverge_at`, `diverge_from_batch`, `slot_flip`) on `fake` runs. |
 
 ### `engine` object (`vllm-metal` runs)
@@ -102,4 +103,5 @@ When enabled, each generation also stores a `repeat_control` object with integer
 2. Validates `schema_version` before parsing the rest of the manifest.
 3. Resolves the prompt file in order: `--prompts PATH` if given, else `<run-dir>/prompts/<prompts_sha256>.jsonl` when `prompts_sha256` is a 64-char hex digest and the file stays inside `<run-dir>/prompts/`, else `data/prompts.jsonl`. Verifies the SHA-256 digest before running.
 4. Compares recorded `packages` against currently installed packages and warns on every drifted package (`VersionDriftWarning` in Python, `stderr` line in the CLI) without suppressing backend warnings.
-5. Writes a fresh JSONL file atomically with current timestamps, installed package metadata, and the current schema version.
+5. Restores the recorded invariant mode and checks the installed operation names before generating. A missing or extra replacement fails replay. Earlier schema versions replay in stock mode.
+6. Writes a fresh JSONL file atomically with current timestamps, installed package metadata, and the current schema version.
