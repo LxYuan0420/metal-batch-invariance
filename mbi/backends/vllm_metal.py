@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -42,11 +43,15 @@ class VllmMetalBackend:
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         engine = self._engine()
-        capacity = min(
-            self.max_num_seqs, engine.llm_engine.vllm_config.scheduler_config.max_num_seqs
-        )
+        scheduler = engine.llm_engine.vllm_config.scheduler_config
+        capacity = min(self.max_num_seqs, scheduler.max_num_seqs)
         if len(prompts) > capacity:
             raise ValueError(f"batch size {len(prompts)} exceeds max_num_seqs={capacity}")
+        active, tokens = _admission_limits(scheduler)
+        if len(prompts) > active:
+            raise ValueError(f"batch size {len(prompts)} exceeds max_num_active_seqs={active}")
+        if len(prompts) > tokens:
+            raise ValueError(f"batch size {len(prompts)} exceeds max_num_scheduled_tokens={tokens}")
         params = _sampling_params(sampling)
         outputs = _invoke_generate(engine, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)
@@ -58,6 +63,7 @@ class VllmMetalBackend:
         """Capture resolved engine settings and count short top-k steps in saved target rows."""
         config = self._engine().llm_engine.vllm_config
         scheduler = config.scheduler_config
+        active, tokens = _admission_limits(scheduler)
         short = sum(
             len(step) < sampling.top_logprobs
             for row in records
@@ -68,7 +74,10 @@ class VllmMetalBackend:
             dtype=str(config.model_config.dtype),
             max_model_len=config.model_config.max_model_len,
             max_num_seqs=scheduler.max_num_seqs,
+            max_num_active_seqs=active,
             max_num_batched_tokens=scheduler.max_num_batched_tokens,
+            max_num_scheduled_tokens=tokens,
+            logprobs_mode=config.model_config.logprobs_mode,
             enable_chunked_prefill=scheduler.enable_chunked_prefill,
             enable_prefix_caching=config.cache_config.enable_prefix_caching,
             notes=(
@@ -94,6 +103,17 @@ class VllmMetalBackend:
         return engine
 
 
+def _admission_limits(scheduler: Any) -> tuple[int, int]:
+    # vLLM 0.30 has no active-sequence override. An unset override inherits
+    # the corresponding model-runner budget on both old and new engines.
+    active = getattr(scheduler, "max_num_active_seqs", None)
+    tokens = getattr(scheduler, "max_num_scheduled_tokens", None)
+    return (
+        scheduler.max_num_seqs if active is None else active,
+        scheduler.max_num_batched_tokens if tokens is None else tokens,
+    )
+
+
 def completion_from_output(output: object) -> Completion:
     choices = getattr(output, "outputs", None)
     if not isinstance(choices, list) or not choices:
@@ -108,12 +128,17 @@ def completion_from_output(output: object) -> Completion:
     for index, (token_id, mapping) in enumerate(zip(token_ids, steps, strict=True)):
         if not isinstance(mapping, Mapping) or token_id not in mapping:
             raise ValueError(f"missing chosen logprob for token {token_id} at step {index}")
-        items = tuple(
-            TokenLogprob(_as_int(tid), _logprob_of(entry))
-            for tid, entry in sorted(mapping.items(), key=_token_key)
-        )
-        chosen.append(_logprob_of(mapping[token_id]))
-        top.append(items)
+        items: list[TokenLogprob] = []
+        for tid, entry in sorted(mapping.items(), key=_token_key):
+            logprob = _logprob_of(entry)
+            if logprob == -math.inf and tid != token_id:
+                continue  # The Metal sampler pads unavailable alternatives with -inf.
+            if not math.isfinite(logprob):
+                raise ValueError(f"non-finite logprob for token {tid} at step {index}")
+            items.append(TokenLogprob(_as_int(tid), logprob))
+            if tid == token_id:
+                chosen.append(logprob)
+        top.append(tuple(items))
     text = getattr(choice, "text", "")
     return Completion(token_ids, tuple(chosen), tuple(top), str(text))
 

@@ -36,7 +36,10 @@ class EngineManifest:
     dtype: str
     max_model_len: int
     max_num_seqs: int
+    max_num_active_seqs: int
     max_num_batched_tokens: int
+    max_num_scheduled_tokens: int
+    logprobs_mode: str
     enable_chunked_prefill: bool
     enable_prefix_caching: bool
     notes: tuple[str, ...]
