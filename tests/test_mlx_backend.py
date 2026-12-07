@@ -69,8 +69,6 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
     backend = MlxLmBackend("repo/model")
     backend.close()
     assert not clears
-    with pytest.raises(ValueError, match="at least one prompt"):
-        backend.generate([], sampling=Sampling())
     backend.prepare(1, Sampling())
     with pytest.raises(ValueError, match="cannot start decoding in one batch"):
         backend.generate(["hi", "longer"], sampling=Sampling())

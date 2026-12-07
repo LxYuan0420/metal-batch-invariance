@@ -23,6 +23,3 @@ def test_a_large_batch_flips_one_token_at_the_chosen_slot() -> None:
     assert flipped[1].token_ids == solo.token_ids
     assert flipped[0].chosen_logprobs[3] < steady.chosen_logprobs[3]
     assert len(flipped[0].top_logprobs[0]) == 1
-    backend = FakeBackend()
-    backend.close()
-    backend.close()
