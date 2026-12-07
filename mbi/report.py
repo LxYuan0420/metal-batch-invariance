@@ -6,7 +6,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from mbi.manifest import RunManifest
+from mbi.manifest import PARTIAL_KL_UNAVAILABLE, RunManifest
 from mbi.metrics import PairMetric, Summary
 
 
@@ -15,6 +15,7 @@ def render_markdown(
     pairs: Sequence[PairMetric],
     *,
     manifest: RunManifest | None = None,
+    candidate_manifest: RunManifest | None = None,
 ) -> str:
     lines = ["# Batch invariance report", ""]
     if manifest is not None:
@@ -29,7 +30,14 @@ def render_markdown(
     lines.append(f"- Identical: {summary.n_identical} ({summary.pct_identical:.2f}%)")
     lines.append(f"- Median first divergence: {_fmt(summary.median_first_divergence)}")
     lines.append(f"- Max abs logprob: {_fmt(summary.max_abs_logprob)}")
-    lines.append(f"- Mean partial KL: {_fmt(summary.mean_partial_kl)}")
+    unavailable = any(
+        item is not None and PARTIAL_KL_UNAVAILABLE in item.notes
+        for item in (manifest, candidate_manifest)
+    )
+    partial_kl = (
+        "n/a (backend does not return top-k)" if unavailable else _fmt(summary.mean_partial_kl)
+    )
+    lines.append(f"- Mean partial KL: {partial_kl}")
     lines.append(f"- Tokens/s reference: {_fmt(summary.tokens_per_s_ref)}")
     lines.append(f"- Tokens/s candidate: {_fmt(summary.tokens_per_s_cand)}")
     lines.append(f"- Slowdown: {_fmt(summary.slowdown)}")

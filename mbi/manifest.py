@@ -20,6 +20,7 @@ from mbi.types import Sampling
 _PACKAGES = ("metal-batch-invariance", "numpy", "mlx", "mlx-lm", "vllm", "vllm-metal")
 _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
+PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ class RunManifest:
     packages: tuple[tuple[str, PackageRevision], ...]
     env: tuple[tuple[str, str], ...]
     engine: EngineManifest | None = None
+    notes: tuple[str, ...] = ()
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -117,6 +119,7 @@ def collect_manifest(
         packages=tuple(sorted(_packages().items())),
         env=tuple(sorted(relevant_env().items())),
         engine=engine,
+        notes=(PARTIAL_KL_UNAVAILABLE,) if backend == "mlx-lm" else (),
     )
 
 
