@@ -47,11 +47,6 @@ def parse_schema_version(value: object) -> tuple[int, int]:
     raise ValueError(f"invalid schema_version {value!r}")
 
 
-def format_schema_version(major: int, minor: int) -> str:
-    """Format a validated ``(major, minor)`` pair as ``"MAJOR.MINOR"``."""
-    return f"{major}.{minor}"
-
-
 @dataclass(frozen=True)
 class PackageRevision:
     version: str | None
@@ -73,6 +68,15 @@ class EngineManifest:
     enable_chunked_prefill: bool
     enable_prefix_caching: bool
     notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FakeManifest:
+    """Synthetic divergence settings needed to replay a fake-backend run."""
+
+    diverge_at: int | None = None
+    diverge_from_batch: int = 2
+    slot_flip: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,7 @@ class RunManifest:
     env: tuple[tuple[str, str], ...]
     engine: EngineManifest | None = None
     notes: tuple[str, ...] = ()
+    fake: FakeManifest | None = None
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -120,6 +125,7 @@ def collect_manifest(
     prompts_sha256: str,
     created_at: str | None = None,
     engine: EngineManifest | None = None,
+    fake: FakeManifest | None = None,
 ) -> RunManifest:
     if not batch_sizes or any(size < 1 for size in batch_sizes):
         raise ValueError("batch sizes must be positive")
@@ -145,10 +151,11 @@ def collect_manifest(
         system=platform.system(),
         machine=platform.machine(),
         chip=apple_chip(),
-        packages=tuple(sorted(_packages().items())),
+        packages=tuple(sorted(installed_packages().items())),
         env=tuple(sorted(relevant_env().items())),
         engine=engine,
         notes=(PARTIAL_KL_UNAVAILABLE,) if backend == "mlx-lm" else (),
+        fake=fake,
     )
 
 
@@ -183,10 +190,6 @@ def apple_chip() -> str | None:
 
 def installed_packages() -> dict[str, PackageRevision]:
     """Return installed versions and commits for tracked packages."""
-    return _packages()
-
-
-def _packages() -> dict[str, PackageRevision]:
     found: dict[str, PackageRevision] = {}
     for name in _PACKAGES:
         commit = _commit(name) if name in _COMMIT_PACKAGES else None

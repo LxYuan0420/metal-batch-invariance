@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TypeVar, cast
 
 from mbi.manifest import (
@@ -14,9 +15,9 @@ from mbi.manifest import (
     SCHEMA_MINOR,
     SCHEMA_VERSION,
     EngineManifest,
+    FakeManifest,
     PackageRevision,
     RunManifest,
-    format_schema_version,
     parse_schema_version,
 )
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
@@ -26,14 +27,19 @@ _Scalar = TypeVar("_Scalar", str, int, bool)
 
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False))
-        handle.write("\n")
-        for record in records:
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        temp_path = Path(tmp) / "run.jsonl"
+        with temp_path.open("w", encoding="utf-8") as handle:
             handle.write(
-                json.dumps(_generation_json(record), separators=(",", ":"), allow_nan=False)
+                json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False)
             )
             handle.write("\n")
+            for record in records:
+                handle.write(
+                    json.dumps(_generation_json(record), separators=(",", ":"), allow_nan=False)
+                )
+                handle.write("\n")
+        temp_path.replace(path)
 
 
 def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
@@ -92,6 +98,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
         "env": dict(manifest.env),
         "notes": list(manifest.notes),
         **({"engine": asdict(manifest.engine)} if manifest.engine is not None else {}),
+        **({"fake": asdict(manifest.fake)} if manifest.fake is not None else {}),
     }
 
 
@@ -145,7 +152,7 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
     sizes = raw["batch_sizes"]
     if not isinstance(sizes, list):
         raise ValueError("batch_sizes is not a list")
-    limit = raw.get("limit")
+    limit = _required(raw, "limit")
     # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
     notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
     if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
@@ -178,6 +185,7 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         env=env,
         engine=_engine_from(raw.get("engine")),
         notes=tuple(notes),
+        fake=_fake_from(raw.get("fake")),
     )
 
 
@@ -193,7 +201,7 @@ def _validated_schema_version(raw: object) -> str:
             f"unsupported manifest schema_version {raw!r}: "
             f"minor version {minor} is newer than supported {SCHEMA_VERSION}"
         )
-    return format_schema_version(major, minor)
+    return f"{major}.{minor}"
 
 
 def _engine_from(raw: object) -> EngineManifest | None:
@@ -224,6 +232,32 @@ def _engine_field(raw: Mapping[str, object], key: str, kind: type[_Scalar]) -> _
     if type(value) is not kind:
         raise ValueError(f"manifest engine {key} must be {kind.__name__}")
     return cast(_Scalar, value)
+
+
+def _fake_from(raw: object) -> FakeManifest | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("manifest fake is not an object")
+    diverge_at = _optional_int(raw, "diverge_at")
+    diverge_from_batch = _required(raw, "diverge_from_batch")
+    if type(diverge_from_batch) is not int or diverge_from_batch < 2:
+        raise ValueError("manifest fake diverge_from_batch must be an int >= 2")
+    slot_flip = _optional_int(raw, "slot_flip")
+    return FakeManifest(
+        diverge_at=diverge_at,
+        diverge_from_batch=diverge_from_batch,
+        slot_flip=slot_flip,
+    )
+
+
+def _optional_int(raw: Mapping[str, object], key: str) -> int | None:
+    value = raw.get(key)
+    if value is None:
+        return None
+    if type(value) is not int:
+        raise ValueError(f"manifest fake {key} must be an int or null")
+    return value
 
 
 def _generation_from(raw: Mapping[str, object]) -> Generation:

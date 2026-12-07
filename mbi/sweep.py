@@ -15,13 +15,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TypeVar
 
-from mbi.backends.base import ReportsEngine
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import build_bucket_prompts, dumps_prompts
-from mbi.runner import sweep
+from mbi.runner import sweep, with_backend_settings
 from mbi.store import read_run, write_run
 from mbi.types import Generation, Sampling
 
@@ -255,10 +254,7 @@ def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
                             slot_spec=manifest.slots,
                             sampling=sampling,
                         )
-                        if isinstance(backend, ReportsEngine):
-                            manifest = replace(
-                                manifest, engine=backend.engine_manifest(rows, sampling)
-                            )
+                        manifest = with_backend_settings(manifest, backend, rows)
                         rows = tuple(replace(row, prompt_tokens=length) for row in rows)
                         write_run(stage / "cell", manifest, rows)
                         (stage / "cell").replace(target)

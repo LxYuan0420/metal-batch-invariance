@@ -138,3 +138,10 @@ def test_store_rejects_non_finite_writes_and_corrupt_records(tmp_path: Path) -> 
     _rewrite_manifest(V1_1, bad_engine, engine="not-an-object")
     with pytest.raises(ValueError, match="manifest engine is not an object"):
         read_run(bad_engine)
+
+
+def test_negative_fake_divergence_setting_round_trips_through_cli(tmp_path: Path) -> None:
+    out = tmp_path / "run.jsonl"
+    assert main(["run", "--diverge-at", "-1", "--limit", "1", "--out", str(out)]) == 0
+    manifest, _ = read_run(out)
+    assert manifest.fake is not None and manifest.fake.diverge_at == -1

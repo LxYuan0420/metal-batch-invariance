@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from mbi.backends.base import Backend, PreparesSweep, ReportsEngine
+from mbi.backends.base import Backend, PreparesSweep, ReportsEngine, ReportsFake
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
@@ -90,9 +91,20 @@ def run_to_path(
         prompt_count=counted,
         prompts_sha256=file_sha256(prompts_path),
         created_at=created_at,
-        engine=backend.engine_manifest(records, sampling)
-        if isinstance(backend, ReportsEngine)
-        else None,
     )
+    manifest = with_backend_settings(manifest, backend, records)
     write_run(out, manifest, records)
     return manifest, records
+
+
+def with_backend_settings(
+    manifest: RunManifest, backend: Backend, records: Sequence[Generation]
+) -> RunManifest:
+    """Record resolved generation settings after the backend has run."""
+    return replace(
+        manifest,
+        engine=backend.engine_manifest(records, manifest.sampling)
+        if isinstance(backend, ReportsEngine)
+        else None,
+        fake=backend.fake_manifest() if isinstance(backend, ReportsFake) else None,
+    )
