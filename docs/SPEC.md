@@ -24,7 +24,7 @@ For each prompt under test and each requested batch size N:
 - N > 1: build a batch of N strings. The prompt sits at a fixed slot. The other rows are filler prompts from the same set, chosen by walking forward from the target and skipping the target itself. Filler order is a pure function of the prompt index.
 - Default batch sweep: `1, 2, 4, 8, 16, 32, 64`.
 - Default slots for N > 1: `0`, `N // 2`, and `N - 1`. Batch size 1 has only slot 0.
-- Prefix caching is requested off on the vLLM path so a shared prefix does not silently change the kernel. The manifest records the flag that was actually passed.
+- The vLLM adapter requests prefix caching off and checks the resolved setting at startup. Every submitted batch must fit the engine's sequence capacity. The scheduler can still split work across GPU steps.
 
 One `generate` call is one batch. The record kept for the target row stores that call's latency. Throughput is generated tokens in the call divided by latency.
 
@@ -34,6 +34,8 @@ Each run writes one JSONL file.
 
 - First line: `record_type = manifest`. Model, quantization string, batch sizes, slots, sampling, prompt checksum, package versions, git SHAs when a direct-URL or editable checkout exposes them, OS, machine, Apple chip brand when `sysctl` can read it, and every environment variable whose name starts with `VLLM_`, `MLX_`, or `MBI_`.
 - Following lines: one generation record per `(prompt, batch size, slot)`, with token ids, chosen-token logprobs, optional top-k logprobs, text, and timing.
+
+For vLLM runs, the manifest's `engine` object records the resolved model, dtype, context length, sequence and token budgets, chunked prefill, and prefix caching. Its `notes` count saved target-token steps with fewer top logprobs than requested. Reports display these notes. A missing chosen-token logprob invalidates the run. The environment snapshot covers the harness process and redacts the value of `VLLM_API_KEY`.
 
 ## Comparison
 

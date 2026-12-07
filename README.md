@@ -89,14 +89,14 @@ uv run mbi bisect --backend mlx-lm \
   --prompt-index 0 --batch-size 32 --out runs/bisect.json
 ```
 
-The vllm-metal engine check, which CI does not run:
+For a vllm-metal engine check, run these commands from the repo root in a Python environment with the Metal plugin installed.
 
 ```bash
-uv run mbi run --backend vllm-metal \
+python -m mbi run --backend vllm-metal \
   --model Qwen/Qwen2.5-0.5B-Instruct \
   --batch-sizes 1,32 --slots 0 --max-tokens 64 \
   --out runs/vllm.jsonl
-uv run mbi report runs/vllm.jsonl --report runs/vllm.md --plots runs/vllm
+python -m mbi report runs/vllm.jsonl --report runs/vllm.md
 ```
 
 `results/README.md` is the sheet for numbers from that machine. Development setup is in `CONTRIBUTING.md`. The measurement contract is `docs/SPEC.md`.
@@ -122,7 +122,7 @@ Kernel numerics are only as true as the macOS job that compiled them. If that jo
 ## Threats to validity
 
 - **Padding.** mlx-lm prefill wants a rectangular batch. Bisect right-pads and reads the last real token. Pad tokens still occupy the attention kernel unless the model masks them. A divergence that exists only because of padding is not a batch-size divergence. The generation harness does not pad: each string is a real prompt.
-- **Scheduler.** `LLM.generate` on a list does not promise that all N prompts share one GPU step for every decode token. The runner sets `max_num_seqs` at least as large as the batch and turns prefix caching off. A scheduler that still splits the batch will hide a kernel bug or invent a different one. The operator bench never touches the scheduler.
+- **Scheduler.** The CLI sizes one engine for the largest requested batch, with a default capacity of at least 64 sequences. Use `--max-num-seqs` to set an explicit limit. A batch above that limit fails. Each batch goes into one `LLM.generate` call. The scheduler can still split rows across GPU steps. The manifest records the resolved sequence and token limits, chunked prefill, and prefix caching.
 - **Chip and MLX version.** A dispatch threshold can move between MLX releases and between GPU families. The manifest records both. A bitwise result on an M1 runner is evidence for that chip and that MLX build.
 - **Top-k KL is partial.** It is computed on the ids the backend returned, renormalized. It is not the full-vocabulary KL.
 - **Locked matmul is a different algorithm from `mx.matmul`.** It is batch-invariant with itself. It is not claimed to match MLX's default bits.
