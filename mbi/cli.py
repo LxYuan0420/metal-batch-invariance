@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
+from mbi import invariant
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
@@ -36,7 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        return _dispatch(args)
+        use_env = args.command in ("run", "sweep", "bench", "bisect") and invariant.env_requested()
+        with invariant.use_invariant() if use_env else nullcontext():
+            return _dispatch(args)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2

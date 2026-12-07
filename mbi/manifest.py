@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from mbi import __version__
+from mbi import __version__, invariant
 from mbi.prompts import PROMPT_SEED
 from mbi.types import Sampling
 
@@ -22,7 +22,7 @@ _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
 SCHEMA_MAJOR = 1
-SCHEMA_MINOR = 2
+SCHEMA_MINOR = 3
 SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
 
 
@@ -80,6 +80,14 @@ class FakeManifest:
 
 
 @dataclass(frozen=True)
+class InvariantManifest:
+    """Process mode and operation bindings installed at measurement time."""
+
+    enabled: bool = False
+    swapped_ops: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class RunManifest:
     schema_version: str
     created_at: str
@@ -105,6 +113,7 @@ class RunManifest:
     notes: tuple[str, ...] = ()
     fake: FakeManifest | None = None
     repeat_control: int = 0
+    invariant: InvariantManifest = InvariantManifest()
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -159,6 +168,7 @@ def collect_manifest(
         notes=(PARTIAL_KL_UNAVAILABLE,) if backend == "mlx-lm" else (),
         fake=fake,
         repeat_control=repeat_control,
+        invariant=InvariantManifest(*invariant.snapshot()),
     )
 
 

@@ -162,6 +162,8 @@ def manifest_hash(cell: Cell, manifest: RunManifest) -> str:
     )
     recorded = asdict(manifest)
     inputs = {key: recorded[key] for key in fields}
+    if manifest.invariant.enabled:
+        inputs["invariant"] = recorded["invariant"]
     encoded = json.dumps([asdict(cell), inputs], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode()).hexdigest()
 

@@ -1,0 +1,21 @@
+# Invariant operation registry
+
+Use `VLLM_BATCH_INVARIANT=1 mbi run ...` to enable registered replacements for a measurement. The CLI accepts `1`, `true`, and `yes`, ignoring case and surrounding spaces. The same flag applies to `sweep`, `bench`, and `bisect`. Replay takes its mode from the source file.
+
+In Python, register each implementation on the module attribute that callers actually use. For example, a kernel package can register its quantized matmul on `mlx.core`:
+
+```python
+import mlx.core as mx
+from mbi import invariant
+
+invariant.register("qmm", mx, "quantized_matmul", invariant_qmm, supports=supports_qmm)
+with invariant.use_invariant():
+    if invariant.supports("qmm", weight.shape, str(weight.dtype), "4bit"):
+        result = mx.quantized_matmul(x, weight, scales, biases, bits=4)
+```
+
+The kernel package supplies `invariant_qmm` and `supports_qmm(shape, dtype, quant)`. The replacement owns dispatch for its supported inputs. Look up the function through the patched module. A reference imported directly before enabling still points to the original.
+
+The registry is process-wide. Configure it before starting shared inference. Embedded applications can use `enable()` and `disable()` for explicit ownership, or `use_invariant()` around a block. Replacements stay installed until the last scope exits and explicit ownership has been released. `snapshot()` returns the effective flag and the sorted names of installed replacements.
+
+Runs record that snapshot in their manifest. An enabled mode with an empty `swapped_ops` list means the run installed zero replacements. Each kernel needs its own numerical verification.
