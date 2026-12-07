@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import time
+from array import array
 from collections.abc import Sequence
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 from mbi.backends.base import Backend, PreparesSweep, ReportsEngine, ReportsFake
@@ -12,7 +14,7 @@ from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
 from mbi.store import write_run
-from mbi.types import Generation, Prompt, Sampling
+from mbi.types import Completion, Generation, Prompt, RepeatControl, Sampling
 
 
 def sweep(
@@ -23,7 +25,10 @@ def sweep(
     slot_spec: str,
     sampling: Sampling,
     limit: int | None = None,
+    repeat_control: int = 0,
 ) -> tuple[Generation, ...]:
+    if repeat_control < 0:
+        raise ValueError("repeat_control must be nonnegative")
     targets = tuple(prompts if limit is None else prompts[:limit])
     if not targets:
         raise ValueError("no prompts to run")
@@ -34,13 +39,18 @@ def sweep(
         for prompt in targets:
             for slot in slots_for(slot_spec, batch_size):
                 batch = assemble_batch(prompts, prompt.index, batch_size, slot)
+                inputs = list(batch)
                 started = time.perf_counter()
-                completions = backend.generate(list(batch), sampling=sampling)
+                completions = _generate(backend, inputs, sampling)
                 latency = time.perf_counter() - started
-                if len(completions) != len(batch):
-                    raise RuntimeError(
-                        f"{backend.name} returned {len(completions)} rows for {len(batch)} prompts"
+                control = None
+                if repeat_control:
+                    original = _batch_key(completions)
+                    matches = sum(
+                        _batch_key(_generate(backend, inputs, sampling)) == original
+                        for _ in range(repeat_control)
                     )
+                    control = RepeatControl(matches, repeat_control)
                 chosen = completions[slot]
                 records.append(
                     Generation(
@@ -52,9 +62,32 @@ def sweep(
                         latency_s=latency,
                         output_tokens=len(chosen.token_ids),
                         prompt_tokens=None,
+                        repeat_control=control,
                     )
                 )
     return tuple(records)
+
+
+def _generate(backend: Backend, prompts: list[str], sampling: Sampling) -> tuple[Completion, ...]:
+    rows = backend.generate(prompts, sampling=sampling)
+    if len(rows) != len(prompts):
+        raise RuntimeError(f"{backend.name} returned {len(rows)} rows for {len(prompts)} prompts")
+    return rows
+
+
+def _batch_key(rows: tuple[Completion, ...]) -> tuple[tuple[Completion, bytes], ...]:
+    # Completion equality checks row order, text, IDs and top-k groupings. Native
+    # double bytes also distinguish signed zero in the normalized Python logprobs.
+    return tuple(
+        (
+            row,
+            array(
+                "d",
+                chain(row.chosen_logprobs, (t.logprob for step in row.top_logprobs for t in step)),
+            ).tobytes(),
+        )
+        for row in rows
+    )
 
 
 def run_to_path(
@@ -69,6 +102,7 @@ def run_to_path(
     sampling: Sampling,
     limit: int | None,
     created_at: str | None = None,
+    repeat_control: int = 0,
 ) -> tuple[RunManifest, tuple[Generation, ...]]:
     prompts = load_prompts(prompts_path)
     records = sweep(
@@ -78,6 +112,7 @@ def run_to_path(
         slot_spec=slot_spec,
         sampling=sampling,
         limit=limit,
+        repeat_control=repeat_control,
     )
     counted = len(prompts if limit is None else prompts[:limit])
     manifest = collect_manifest(
@@ -91,6 +126,7 @@ def run_to_path(
         prompt_count=counted,
         prompts_sha256=file_sha256(prompts_path),
         created_at=created_at,
+        repeat_control=repeat_control,
     )
     manifest = with_backend_settings(manifest, backend, records)
     write_run(out, manifest, records)

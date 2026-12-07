@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from mbi.types import Generation, TokenLogprob
 
 _LOG_FLOOR = -80.0
+WILSON_Z_95 = 1.959963984540054
+SMALL_SAMPLE_THRESHOLD = 100
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,38 @@ class PairMetric:
 
 
 @dataclass(frozen=True)
+class CellMetric:
+    """Identical-sequence summary and Wilson 95% interval for one physical cell."""
+
+    batch_size_ref: int
+    batch_size_cand: int
+    slot: int
+    n_pairs: int
+    n_identical: int
+    n_unique_prompts: int
+    pct_identical: float
+    ci_low: float | None
+    ci_high: float | None
+    small_sample: bool
+    max_abs_logprob: float | None
+    mean_partial_kl: float | None
+
+
+@dataclass(frozen=True)
+class RepeatControlSummary:
+    """Whole-batch repeatability control aggregated for one run and `(batch_size, slot)`."""
+
+    run: str
+    batch_size: int
+    slot: int
+    matches: int
+    trials: int
+    rate: float
+    ci_low: float
+    ci_high: float
+
+
+@dataclass(frozen=True)
 class Summary:
     n_pairs: int
     n_identical: int
@@ -47,6 +81,51 @@ class Summary:
     mean_latency_s_ref: float | None
     mean_latency_s_cand: float | None
     slowdown: float | None
+    n_unique_prompts: int = 0
+    ci_low: float | None = None
+    ci_high: float | None = None
+    pooled_repeats_prompts: bool = False
+    cells: tuple[CellMetric, ...] = ()
+    small_sample_cells: int = 0
+
+
+def wilson_interval(
+    successes: int,
+    trials: int,
+    *,
+    z: float = WILSON_Z_95,
+) -> tuple[float, float]:
+    """Return the Wilson score interval ``(low, high)`` in ``[0.0, 1.0]``.
+
+    Args:
+        successes: Integer count of matching trials, ``0 <= successes <= trials``.
+        trials: Positive integer number of trials.
+        z: Normal critical value (default 95% two-sided, ``1.959963984540054``).
+    """
+    if type(successes) is not int or type(trials) is not int:
+        raise ValueError("successes and trials must be integers")
+    if trials < 1:
+        raise ValueError("trials must be >= 1")
+    if not 0 <= successes <= trials:
+        raise ValueError("successes must be in [0, trials]")
+    if isinstance(z, bool) or not math.isfinite(z) or z <= 0:
+        raise ValueError("z must be a positive finite float")
+    p = successes / trials
+    z2 = z * z
+    denom = 1.0 + z2 / trials
+    center = (p + z2 / (2.0 * trials)) / denom
+    margin = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * trials)) / trials)) / denom
+    low = 0.0 if successes == 0 else max(0.0, center - margin)
+    high = 1.0 if successes == trials else min(1.0, center + margin)
+    return low, high
+
+
+def format_rate_ci(successes: int, trials: int) -> str:
+    """Format ``k/n (95% CI lo-hi)`` with 95% Wilson bounds as one-decimal percentages."""
+    if trials == 0:
+        return "0/0 (n/a)"
+    low, high = wilson_interval(successes, trials, z=WILSON_Z_95)
+    return f"{successes}/{trials} (95% CI {low * 100.0:.1f}-{high * 100.0:.1f})"
 
 
 def first_divergence(left: Sequence[int], right: Sequence[int]) -> int | None:
@@ -165,10 +244,79 @@ def compare_runs(
     return tuple(pairs)
 
 
+def summarize_cells(pairs: Sequence[PairMetric]) -> tuple[CellMetric, ...]:
+    """Group pairs by physical cell ``(batch_size_cand, slot, batch_size_ref)``."""
+    grouped: dict[tuple[int, int, int], list[PairMetric]] = {}
+    for pair in pairs:
+        key = (pair.batch_size_cand, pair.slot, pair.batch_size_ref)
+        grouped.setdefault(key, []).append(pair)
+    cells: list[CellMetric] = []
+    for (batch_cand, slot, batch_ref), group in sorted(grouped.items()):
+        n_pairs = len(group)
+        n_identical = sum(1 for pair in group if pair.identical)
+        n_unique = len({pair.prompt_id for pair in group})
+        ci_low, ci_high = wilson_interval(n_identical, n_pairs)
+        gaps = [pair.max_abs_logprob for pair in group if pair.max_abs_logprob is not None]
+        kls = [pair.partial_kl for pair in group if pair.partial_kl is not None]
+        cells.append(
+            CellMetric(
+                batch_size_ref=batch_ref,
+                batch_size_cand=batch_cand,
+                slot=slot,
+                n_pairs=n_pairs,
+                n_identical=n_identical,
+                n_unique_prompts=n_unique,
+                pct_identical=100.0 * n_identical / n_pairs,
+                ci_low=ci_low,
+                ci_high=ci_high,
+                small_sample=n_unique < SMALL_SAMPLE_THRESHOLD or n_pairs < SMALL_SAMPLE_THRESHOLD,
+                max_abs_logprob=None if not gaps else max(gaps),
+                mean_partial_kl=None if not kls else sum(kls) / len(kls),
+            )
+        )
+    return tuple(cells)
+
+
+def summarize_repeat_controls(
+    controls: Mapping[str, Sequence[Generation]] | None,
+) -> tuple[RepeatControlSummary, ...]:
+    """Aggregate whole-batch repeat control matches and trials per run and shape."""
+    if not controls:
+        return ()
+    summaries: list[RepeatControlSummary] = []
+    for run_name, records in controls.items():
+        totals: dict[tuple[int, int], list[int]] = {}
+        for record in records:
+            ctrl = record.repeat_control
+            if ctrl is None:
+                continue
+            bucket = totals.setdefault((record.batch_size, record.slot), [0, 0])
+            bucket[0] += ctrl.matches
+            bucket[1] += ctrl.trials
+        for (batch_size, slot), (matches, trials) in sorted(totals.items()):
+            ci_low, ci_high = wilson_interval(matches, trials)
+            summaries.append(
+                RepeatControlSummary(
+                    run=run_name,
+                    batch_size=batch_size,
+                    slot=slot,
+                    matches=matches,
+                    trials=trials,
+                    rate=matches / trials,
+                    ci_low=ci_low,
+                    ci_high=ci_high,
+                )
+            )
+    return tuple(summaries)
+
+
 def summarize(pairs: Sequence[PairMetric]) -> Summary:
     n_pairs = len(pairs)
     n_identical = sum(1 for pair in pairs if pair.identical)
+    n_unique = len({pair.prompt_id for pair in pairs})
     pct = 0.0 if n_pairs == 0 else 100.0 * n_identical / n_pairs
+    ci_low, ci_high = (None, None) if n_pairs == 0 else wilson_interval(n_identical, n_pairs)
+    cells = summarize_cells(pairs)
     hist: dict[int, int] = {}
     for pair in pairs:
         if pair.first_divergence is None:
@@ -199,6 +347,12 @@ def summarize(pairs: Sequence[PairMetric]) -> Summary:
         mean_latency_s_ref=ref_latency,
         mean_latency_s_cand=cand_latency,
         slowdown=slowdown,
+        n_unique_prompts=n_unique,
+        ci_low=ci_low,
+        ci_high=ci_high,
+        pooled_repeats_prompts=n_pairs > n_unique,
+        cells=cells,
+        small_sample_cells=sum(1 for cell in cells if cell.small_sample),
     )
 
 

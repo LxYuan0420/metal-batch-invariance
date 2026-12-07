@@ -109,6 +109,7 @@ def replay_run(
             sampling=source_manifest.sampling,
             limit=source_manifest.limit,
             created_at=created_at,
+            repeat_control=source_manifest.repeat_control,
         )
     finally:
         backend.close()

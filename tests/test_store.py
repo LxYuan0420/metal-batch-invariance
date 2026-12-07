@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from mbi.cli import main
-from mbi.manifest import SCHEMA_VERSION, FakeManifest, collect_manifest, parse_schema_version
+from mbi.manifest import FakeManifest, collect_manifest, parse_schema_version
 from mbi.store import read_run, write_run
 from mbi.types import Completion, Generation, Sampling
 
@@ -54,7 +54,7 @@ def test_reads_golden_v1_0_and_v1_1_fixtures_and_reports(tmp_path: Path) -> None
     assert len(r0) == 6
 
     m1, r1 = read_run(V1_1)
-    assert m1.schema_version == SCHEMA_VERSION
+    assert m1.schema_version == "1.1"
     assert m1.model == "toy-fake"
     assert m1.quantization == "4bit"
     assert m1.fake == FakeManifest(diverge_at=1, diverge_from_batch=2, slot_flip=None)
@@ -83,7 +83,7 @@ def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:
     [
         (2, "major version 2 is not supported"),
         ("2.0", "major version 2 is not supported"),
-        ("1.2", "minor version 2 is newer than supported"),
+        ("1.3", "minor version 3 is newer than supported"),
         ("0.9", "invalid schema_version"),
         (True, "invalid schema_version"),
     ],
@@ -166,3 +166,10 @@ def test_negative_fake_divergence_setting_round_trips_through_cli(tmp_path: Path
     assert main(["run", "--diverge-at", "-1", "--limit", "1", "--out", str(out)]) == 0
     manifest, _ = read_run(out)
     assert manifest.fake is not None and manifest.fake.diverge_at == -1
+
+
+def test_reader_rejects_missing_repeat_observations(tmp_path: Path) -> None:
+    source = tmp_path / "incomplete.jsonl"
+    _rewrite_manifest(V1_1, source, schema_version="1.2", repeat_control=2)
+    with pytest.raises(ValueError, match="repeat trials differ"):
+        read_run(source)

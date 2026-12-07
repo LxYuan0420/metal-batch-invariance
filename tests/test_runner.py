@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -14,18 +15,20 @@ def test_sweep_tokens_do_not_depend_on_the_clock(tmp_path: Path) -> None:
     path.write_text(dumps_prompts(prompts), encoding="utf-8")
     sampling = Sampling(max_tokens=4)
     backend = FakeBackend(diverge_at=1, slot_flip=0)
-    kwargs = {
-        "prompts_path": path,
-        "model": None,
-        "quantization": None,
-        "batch_sizes": (1, 4),
-        "slot_spec": "0,last",
-        "sampling": sampling,
-        "limit": 2,
-        "created_at": "2026-01-01T00:00:00Z",
-    }
-    first_manifest, first = run_to_path(backend, out=tmp_path / "a.jsonl", **kwargs)
-    second_manifest, second = run_to_path(backend, out=tmp_path / "b.jsonl", **kwargs)
+    run = partial(
+        run_to_path,
+        backend,
+        prompts_path=path,
+        model=None,
+        quantization=None,
+        batch_sizes=(1, 4),
+        slot_spec="0,last",
+        sampling=sampling,
+        limit=2,
+        created_at="2026-01-01T00:00:00Z",
+    )
+    first_manifest, first = run(out=tmp_path / "a.jsonl")
+    second_manifest, second = run(out=tmp_path / "b.jsonl")
     assert [item.completion.token_ids for item in first] == [
         item.completion.token_ids for item in second
     ]
