@@ -10,6 +10,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from mbi import __version__
 from mbi.prompts import PROMPT_SEED
@@ -24,6 +26,20 @@ _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 class PackageRevision:
     version: str | None
     commit: str | None
+
+
+@dataclass(frozen=True)
+class EngineManifest:
+    """Resolved vLLM settings and observations for the recorded target rows."""
+
+    model: str
+    dtype: str
+    max_model_len: int
+    max_num_seqs: int
+    max_num_batched_tokens: int
+    enable_chunked_prefill: bool
+    enable_prefix_caching: bool
+    notes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -48,6 +64,7 @@ class RunManifest:
     chip: str | None
     packages: tuple[tuple[str, PackageRevision], ...]
     env: tuple[tuple[str, str], ...]
+    engine: EngineManifest | None = None
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -68,6 +85,7 @@ def collect_manifest(
     prompt_count: int,
     prompts_sha256: str,
     created_at: str | None = None,
+    engine: EngineManifest | None = None,
 ) -> RunManifest:
     if not batch_sizes or any(size < 1 for size in batch_sizes):
         raise ValueError("batch sizes must be positive")
@@ -95,6 +113,7 @@ def collect_manifest(
         chip=apple_chip(),
         packages=tuple(sorted(_packages().items())),
         env=tuple(sorted(relevant_env().items())),
+        engine=engine,
     )
 
 
@@ -105,7 +124,11 @@ def _timestamp(created_at: str | None) -> str:
 
 
 def relevant_env() -> dict[str, str]:
-    return {key: os.environ[key] for key in sorted(os.environ) if key.startswith(_ENV_PREFIXES)}
+    return {
+        key: "<redacted>" if key == "VLLM_API_KEY" else value
+        for key, value in sorted(os.environ.items())
+        if key.startswith(_ENV_PREFIXES)
+    }
 
 
 def apple_chip() -> str | None:
@@ -145,7 +168,7 @@ def _commit(name: str) -> str | None:
         return None
     raw = dist.read_text("direct_url.json")
     if not raw:
-        return None
+        return _wheel_commit(name)
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
@@ -153,9 +176,39 @@ def _commit(name: str) -> str | None:
     if not isinstance(payload, dict):
         return None
     vcs = payload.get("vcs_info")
-    if not isinstance(vcs, dict):
-        return None
-    commit = vcs.get("commit_id")
-    if isinstance(commit, str) and commit:
+    if isinstance(vcs, dict) and isinstance(commit := vcs.get("commit_id"), str) and commit:
         return commit
+    directory = payload.get("dir_info")
+    if isinstance(directory, dict) and directory.get("editable") is True:
+        return _editable_commit(payload.get("url"))
+    return _wheel_commit(name)
+
+
+def _editable_commit(url: object) -> str | None:
+    if not isinstance(url, str):
+        return None
+    location = urlsplit(url)
+    root = Path(unquote(location.path))
+    if location.scheme != "file" or location.netloc not in ("", "localhost"):
+        return None
+    if not root.is_absolute() or not (root / ".git").exists():
+        return None
+    try:
+        return subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _wheel_commit(name: str) -> str | None:
+    # vLLM loads its generated build metadata on import. Reading the loaded module
+    # keeps manifest collection on other backends free of engine imports.
+    if name == "vllm":
+        revision = getattr(sys.modules.get("vllm._version"), "__commit_id__", None)
+        if isinstance(revision, str) and revision:
+            return revision.removeprefix("g")
     return None

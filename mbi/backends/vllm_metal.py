@@ -10,8 +10,12 @@ from __future__ import annotations
 import importlib
 import importlib.util
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
-from mbi.types import Completion, Sampling, TokenLogprob
+from mbi.manifest import EngineManifest
+from mbi.types import Completion, Generation, Sampling, TokenLogprob
+
+DEFAULT_MAX_NUM_SEQS = 64  # Largest batch in the standard sweep.
 
 
 class VllmMetalBackend:
@@ -22,7 +26,7 @@ class VllmMetalBackend:
 
     name = "vllm-metal"
 
-    def __init__(self, model: str, *, max_num_seqs: int = 64) -> None:
+    def __init__(self, model: str, *, max_num_seqs: int = DEFAULT_MAX_NUM_SEQS) -> None:
         if not model:
             raise ValueError("vllm-metal requires a model id")
         if max_num_seqs < 1:
@@ -34,12 +38,15 @@ class VllmMetalBackend:
             )
         self.model = model
         self.max_num_seqs = max_num_seqs
-        self._llm: object | None = None
+        self._llm: Any = None  # The optional engine is imported only on this backend.
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        if len(prompts) > self.max_num_seqs:
-            raise ValueError(f"batch size {len(prompts)} exceeds max_num_seqs={self.max_num_seqs}")
         engine = self._engine()
+        capacity = min(
+            self.max_num_seqs, engine.llm_engine.vllm_config.scheduler_config.max_num_seqs
+        )
+        if len(prompts) > capacity:
+            raise ValueError(f"batch size {len(prompts)} exceeds max_num_seqs={capacity}")
         params = _sampling_params(sampling)
         outputs = _invoke_generate(engine, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)
@@ -47,16 +54,44 @@ class VllmMetalBackend:
     def close(self) -> None:
         self._llm = None
 
-    def _engine(self) -> object:
+    def engine_manifest(self, records: Sequence[Generation], sampling: Sampling) -> EngineManifest:
+        """Capture resolved engine settings and count short top-k steps in saved target rows."""
+        config = self._engine().llm_engine.vllm_config
+        scheduler = config.scheduler_config
+        short = sum(
+            len(step) < sampling.top_logprobs
+            for row in records
+            for step in row.completion.top_logprobs
+        )
+        return EngineManifest(
+            model=config.model_config.model,
+            dtype=str(config.model_config.dtype),
+            max_model_len=config.model_config.max_model_len,
+            max_num_seqs=scheduler.max_num_seqs,
+            max_num_batched_tokens=scheduler.max_num_batched_tokens,
+            enable_chunked_prefill=scheduler.enable_chunked_prefill,
+            enable_prefix_caching=config.cache_config.enable_prefix_caching,
+            notes=(
+                f"{short} target token steps returned fewer than {sampling.top_logprobs} "
+                "requested top logprobs.",
+            )
+            if short
+            else (),
+        )
+
+    def _engine(self) -> Any:
         if self._llm is not None:
             return self._llm
         llm_cls, _params_cls = _vllm_symbols()
-        self._llm = llm_cls(
+        engine = llm_cls(
             model=self.model,
             max_num_seqs=self.max_num_seqs,
             enable_prefix_caching=False,
         )
-        return self._llm
+        if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
+            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
+        self._llm = engine
+        return engine
 
 
 def completion_from_output(output: object) -> Completion:
@@ -119,7 +154,7 @@ def _as_float(value: object) -> float:
     return float(value)
 
 
-def _vllm_symbols() -> tuple[Callable[..., object], Callable[..., object]]:
+def _vllm_symbols() -> tuple[Callable[..., Any], Callable[..., object]]:
     module = importlib.import_module("vllm")
     llm_cls = getattr(module, "LLM", None)
     params_cls = getattr(module, "SamplingParams", None)
