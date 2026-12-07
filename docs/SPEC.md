@@ -28,6 +28,10 @@ For each prompt under test and each requested batch size N:
 
 One `generate` call is one batch. The record kept for the target row stores that call's latency. The vLLM engine starts before the first timed call. Throughput is generated tokens in the call divided by latency.
 
+The mlx-lm backend encodes each prompt separately. It adds special tokens unless the prompt already starts with the tokenizer's BOS token. The locked mlx-lm release right-pads unequal prefill rows, adjusts their KV caches, and passes the last real prompt token from every row into the first decode forward. The adapter rejects batches whose rows need different numbers of prefill steps because mlx-lm would start their decode at different times. After decode starts, EOS removes only the finished row.
+
+MLX-LM runs store chosen-token logprobs, an empty top-k list, and the manifest note `partial_kl=unavailable`. The Markdown report explains the missing partial KL.
+
 ## Records
 
 Each run writes one JSONL file.

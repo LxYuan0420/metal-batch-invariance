@@ -16,6 +16,8 @@ def test_batch_rows_keep_chosen_logprobs_only() -> None:
         completions_from_batch(None, [[-0.1]], ["x"])
     with pytest.raises(ValueError):
         completions_from_batch([[1, 2]], [[-0.1]], ["x"])
+    with pytest.raises(ValueError, match="non-finite"):
+        completions_from_batch([[1]], [[float("nan")]], ["x"])
 
 
 def test_missing_mlx_lm_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -45,6 +47,8 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
         def encode(self, prompt: str, *, add_special_tokens: bool) -> list[int]:
             seen["prompt"] = prompt
             seen["special"] = add_special_tokens
+            if prompt == "longer":
+                return [9, 9]
             return [9]
 
     def load_pair(model_id: str) -> tuple[object, Tokenizer]:
@@ -68,6 +72,8 @@ def test_generate_asks_for_a_full_batch(monkeypatch: pytest.MonkeyPatch) -> None
     with pytest.raises(ValueError, match="at least one prompt"):
         backend.generate([], sampling=Sampling())
     backend.prepare(1, Sampling())
+    with pytest.raises(ValueError, match="cannot start decoding in one batch"):
+        backend.generate(["hi", "longer"], sampling=Sampling())
     rows = backend.generate(["hi"], sampling=Sampling(max_tokens=5))
     assert rows[0].token_ids == (1,)
     assert seen["model"] == "repo/model"

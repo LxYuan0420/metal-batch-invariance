@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import math
 
 from mbi.types import Completion, Sampling
+
+_PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
 
 
 class MlxLmBackend:
@@ -31,6 +34,14 @@ class MlxLmBackend:
             raise ValueError("mlx-lm requires at least one prompt")
         model, tokenizer = self._loaded()
         encoded = [_encode(tokenizer, prompt) for prompt in prompts]
+        # BatchGenerator begins decoding a row as soon as its prefill completes.
+        # Its last prompt token is processed separately on the first decode forward.
+        prefill_steps = {len(range(0, len(ids) - 1, _PREFILL_STEP_SIZE)) for ids in encoded}
+        if len(prefill_steps) > 1:
+            raise ValueError(
+                "mlx-lm prompts need different numbers of prefill steps; "
+                "these rows cannot start decoding in one batch"
+            )
         response = _batch_generate(model, tokenizer, encoded, sampling)
         return completions_from_batch(
             getattr(response, "token_ids", None),
@@ -99,7 +110,10 @@ def _rows_of_floats(value: object, name: str) -> list[tuple[float, ...]]:
     for row in value:
         if not isinstance(row, list):
             raise ValueError(f"mlx-lm {name} row is not a list")
-        rows.append(tuple(float(item) for item in row))
+        values = tuple(float(item) for item in row)
+        if not all(math.isfinite(item) for item in values):
+            raise ValueError(f"mlx-lm returned a non-finite value in {name}")
+        rows.append(values)
     return rows
 
 
@@ -117,6 +131,8 @@ def _encode(tokenizer: object, prompt: str) -> list[int]:
     raw = encode(prompt, add_special_tokens=bos is None or not prompt.startswith(bos))
     if not isinstance(raw, list):
         raise RuntimeError("tokenizer.encode did not return a list")
+    if not raw:
+        raise ValueError("mlx-lm cannot generate from an empty tokenized prompt")
     return [int(token) for token in raw]
 
 
@@ -140,4 +156,5 @@ def _batch_generate(
         return_logprobs=True,
         completion_batch_size=len(prompts),
         prefill_batch_size=len(prompts),
+        prefill_step_size=_PREFILL_STEP_SIZE,
     )
