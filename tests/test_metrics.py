@@ -1,19 +1,26 @@
 import math
+from dataclasses import replace
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import (
+    SMALL_SAMPLE_THRESHOLD,
     compare_runs,
     compare_to_reference,
     first_divergence,
+    format_rate_ci,
     logprob_gaps,
     partial_kl,
     summarize,
+    summarize_cells,
+    summarize_repeat_controls,
+    wilson_interval,
 )
 from mbi.prompts import build_prompts
 from mbi.runner import sweep
-from mbi.types import Sampling, TokenLogprob
+from mbi.types import RepeatControl, Sampling, TokenLogprob
 
 
 def test_identical_distributions_have_zero_kl() -> None:
@@ -43,27 +50,142 @@ def test_divergence_index_is_the_first_mismatch(left: list[int], right: list[int
     assert first_divergence(right, left) == index
 
 
-def test_summary_counts_a_known_flip() -> None:
+def test_wilson_interval_known_points_endpoints_and_validation() -> None:
+    assert format_rate_ci(97, 100) == "97/100 (95% CI 91.5-99.0)"
+    assert format_rate_ci(0, 0) == "0/0 (n/a)"
+    lo0, hi0 = wilson_interval(0, 100)
+    assert lo0 == 0.0
+    assert hi0 == pytest.approx(0.03699, abs=1e-4)
+    lo1, hi1 = wilson_interval(100, 100)
+    assert hi1 == 1.0
+    assert lo1 == pytest.approx(1.0 - hi0, abs=1e-12)
+    with pytest.raises(ValueError, match="trials"):
+        wilson_interval(0, 0)
+    with pytest.raises(ValueError, match="successes"):
+        wilson_interval(-1, 5)
+    with pytest.raises(ValueError, match="successes"):
+        wilson_interval(6, 5)
+    with pytest.raises(ValueError, match="integers"):
+        wilson_interval(True, 5)
+    with pytest.raises(ValueError, match="z"):
+        wilson_interval(1, 5, z=0.0)
+    with pytest.raises(ValueError, match="z"):
+        wilson_interval(1, 5, z=float("nan"))
+
+
+@settings(max_examples=200, derandomize=True)
+@given(
+    trials=st.integers(min_value=1, max_value=10_000),
+    data=st.data(),
+)
+def test_wilson_interval_bounds_containment_and_symmetry(trials: int, data: st.DataObject) -> None:
+    successes = data.draw(st.integers(min_value=0, max_value=trials))
+    low, high = wilson_interval(successes, trials)
+    rate = successes / trials
+    assert 0.0 <= low <= rate <= high <= 1.0
+    if successes == 0:
+        assert low == 0.0
+    if successes == trials:
+        assert high == 1.0
+    comp_low, comp_high = wilson_interval(trials - successes, trials)
+    assert low == pytest.approx(1.0 - comp_high, abs=1e-12)
+    assert high == pytest.approx(1.0 - comp_low, abs=1e-12)
+
+
+@settings(max_examples=200, derandomize=True)
+@given(
+    trials=st.integers(min_value=1, max_value=2_000),
+    scale=st.integers(min_value=2, max_value=10),
+    data=st.data(),
+)
+def test_wilson_interval_shrinks_as_sample_size_grows(
+    trials: int, scale: int, data: st.DataObject
+) -> None:
+    successes = data.draw(st.integers(min_value=0, max_value=trials))
+    lo_small, hi_small = wilson_interval(successes, trials)
+    lo_large, hi_large = wilson_interval(successes * scale, trials * scale)
+    assert (hi_large - lo_large) < (hi_small - lo_small)
+
+
+@settings(max_examples=200, derandomize=True)
+@given(
+    trials=st.integers(min_value=1, max_value=2_000),
+    data=st.data(),
+)
+def test_wilson_interval_is_strictly_monotone_in_successes(
+    trials: int, data: st.DataObject
+) -> None:
+    successes = data.draw(st.integers(min_value=0, max_value=trials - 1))
+    lo_a, hi_a = wilson_interval(successes, trials)
+    lo_b, hi_b = wilson_interval(successes + 1, trials)
+    assert lo_a < lo_b
+    assert hi_a < hi_b
+
+
+def test_summary_counts_a_known_flip_and_cell_stats() -> None:
     prompts = build_prompts(4)
     sampling = Sampling(max_tokens=5)
     records = sweep(
         FakeBackend(diverge_at=2),
         prompts,
         batch_sizes=(1, 4),
-        slot_spec="0",
+        slot_spec="0,last",
         sampling=sampling,
         limit=2,
     )
     pairs = compare_to_reference(records)
     summary = summarize(pairs)
-    assert summary.n_pairs == 2
+    assert summary.n_pairs == 4
+    assert summary.n_unique_prompts == 2
+    assert summary.pooled_repeats_prompts is True
     assert summary.n_identical == 0
     assert summary.pct_identical == 0.0
-    assert summary.divergence_hist == ((2, 2),)
+    assert summary.ci_low == 0.0
+    assert summary.ci_high is not None and summary.ci_high > 0.0
+    assert summary.divergence_hist == ((2, 4),)
     assert summary.median_first_divergence == 2
     assert summary.max_abs_logprob == 0.5
     assert summary.mean_partial_kl is not None
     assert summary.mean_partial_kl > 0
+    assert len(summary.cells) == 2
+    assert summary.small_sample_cells == 2
+    assert all(cell.small_sample for cell in summary.cells)
+    assert [(cell.batch_size_cand, cell.slot) for cell in summarize_cells(pairs)] == [
+        (4, 0),
+        (4, 3),
+    ]
+
+
+def test_repeat_control_aggregation_by_run_and_shape() -> None:
+    prompts = build_prompts(4)
+    records = sweep(
+        FakeBackend(),
+        prompts,
+        batch_sizes=(1, 4),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=2),
+        limit=2,
+    )
+    assert summarize_repeat_controls(None) == ()
+    assert summarize_repeat_controls({"run": records}) == ()
+
+    tagged = [
+        replace(
+            rec,
+            repeat_control=RepeatControl(
+                matches=2 if rec.batch_size == 1 else 1,
+                trials=2,
+            ),
+        )
+        for rec in records
+    ]
+    rows = summarize_repeat_controls({"run": tagged})
+    assert [(row.run, row.batch_size, row.slot, row.matches, row.trials) for row in rows] == [
+        ("run", 1, 0, 4, 4),
+        ("run", 4, 0, 2, 4),
+    ]
+    assert rows[0].ci_high == 1.0
+    assert rows[1].rate == 0.5
 
 
 def test_compare_runs_falls_back_to_slot_zero() -> None:
@@ -90,14 +212,36 @@ def test_compare_runs_falls_back_to_slot_zero() -> None:
     assert pairs[0].identical is False
     same = summarize(compare_runs(reference, reference))
     assert same.n_identical == 1
+    assert same.n_unique_prompts == 1
+    assert same.pooled_repeats_prompts is False
     assert same.divergence_hist == ()
     assert logprob_gaps((), ()) == (None, None)
     skipped = compare_to_reference(candidate)
     assert skipped == ()
 
 
-def test_empty_summary() -> None:
+def test_empty_summary_and_large_cell_has_no_small_sample_flag() -> None:
     summary = summarize(())
     assert summary.n_pairs == 0
+    assert summary.n_unique_prompts == 0
     assert summary.pct_identical == 0.0
+    assert summary.ci_low is None and summary.ci_high is None
+    assert summary.cells == ()
+    assert summary.small_sample_cells == 0
     assert summary.slowdown is None
+
+    prompts = build_prompts(SMALL_SAMPLE_THRESHOLD)
+    records = sweep(
+        FakeBackend(),
+        prompts,
+        batch_sizes=(1, 2),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=1, top_logprobs=1),
+        limit=SMALL_SAMPLE_THRESHOLD,
+    )
+    large = summarize(compare_to_reference(records))
+    assert large.n_pairs == SMALL_SAMPLE_THRESHOLD
+    assert large.n_unique_prompts == SMALL_SAMPLE_THRESHOLD
+    assert large.pooled_repeats_prompts is False
+    assert large.small_sample_cells == 0
+    assert large.cells[0].small_sample is False
