@@ -12,6 +12,7 @@ import importlib
 import importlib.util
 import math
 
+from mbi.backends import mlx_sampling
 from mbi.backends.base import batch_size
 from mbi.types import Completion, Sampling
 
@@ -29,6 +30,7 @@ class MlxLmBackend:
         self.model_id = model
         self._model: object | None = None
         self._tokenizer: object | None = None
+        self._sampling_binding = mlx_sampling.bind(self)
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         batch_size(prompts)
@@ -50,6 +52,7 @@ class MlxLmBackend:
         )
 
     def close(self) -> None:
+        self._sampling_binding()
         if self._model is None:
             return
         self._model = None
@@ -61,6 +64,8 @@ class MlxLmBackend:
         self._loaded()
 
     def _loaded(self) -> tuple[object, object]:
+        if not self._sampling_binding.alive:
+            self._sampling_binding = mlx_sampling.bind(self)
         if self._model is not None and self._tokenizer is not None:
             return self._model, self._tokenizer
         module = importlib.import_module("mlx_lm")
@@ -157,4 +162,5 @@ def _batch_generate(
         completion_batch_size=len(prompts),
         prefill_batch_size=len(prompts),
         prefill_step_size=_PREFILL_STEP_SIZE,
+        **mlx_sampling.batch_options(),
     )
