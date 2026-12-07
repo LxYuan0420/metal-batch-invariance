@@ -12,6 +12,7 @@ import importlib
 import importlib.util
 import math
 
+from mbi.backends.base import batch_size
 from mbi.types import Completion, Sampling
 
 _PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
@@ -30,8 +31,7 @@ class MlxLmBackend:
         self._tokenizer: object | None = None
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        if not prompts:
-            raise ValueError("mlx-lm requires at least one prompt")
+        batch_size(prompts)
         model, tokenizer = self._loaded()
         encoded = [_encode(tokenizer, prompt) for prompt in prompts]
         # BatchGenerator begins decoding a row as soon as its prefill completes.

@@ -47,10 +47,11 @@ The harness, the kernels, and the reports are the product. Keep a change reviewa
 | Path | Ubuntu CI | macOS CI | A laptop that is not a Mac |
 | --- | --- | --- | --- |
 | Prompt checksums, metrics, reports, fake backend, bisect scaffolding | yes | yes | yes |
+| Shared generation contract (`tests/test_backend_contract.py`) | fake | fake and mlx-lm | fake |
 | MLX kernels, op bench, mlx-lm layer hook against a real model | no | kernels and bench | no |
 | `vllm.LLM.generate` through vllm-metal | no | no | no |
 
-The vLLM engine path is written against the current `LLM` and `SamplingParams` APIs and is not executed in CI. Treat a failure there as untested until it has been run on a Mac with vllm-metal installed.
+On an Apple Silicon Mac with vllm-metal installed, run `python -m pytest tests/test_backend_contract.py -v -rs` in that engine's environment. The suite creates a tiny local checkpoint, so the two real backends can load the same weights without downloading a model. Each missing optional backend is reported as a skip.
 
 ## Results
 

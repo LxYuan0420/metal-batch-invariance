@@ -13,11 +13,18 @@ from mbi.manifest import EngineManifest
 from mbi.types import Completion, Generation, Sampling
 
 
+def batch_size(prompts: list[str]) -> int:
+    """Return the number of generation rows, rejecting an empty request."""
+    if not prompts:
+        raise ValueError("generation requires at least one prompt")
+    return len(prompts)
+
+
 class Backend(Protocol):
     name: str
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        """Generate one completion per prompt."""
+        """Generate one completion per prompt in input order. Reject an empty list."""
 
     def close(self) -> None:
         """Release a loaded model. Must be safe to call twice."""

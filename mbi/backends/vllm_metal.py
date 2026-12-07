@@ -13,6 +13,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from mbi.backends.base import batch_size
 from mbi.manifest import EngineManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
@@ -57,7 +58,7 @@ class VllmMetalBackend:
             )
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        self.prepare(len(prompts), sampling)
+        self.prepare(batch_size(prompts), sampling)
         params = _sampling_params(sampling)
         outputs = _invoke_generate(self._llm, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)

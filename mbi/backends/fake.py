@@ -7,6 +7,7 @@ the metrics are built to see. Nothing here uses a clock or a GPU.
 
 from __future__ import annotations
 
+from mbi.backends.base import batch_size
 from mbi.types import Completion, Sampling, TokenLogprob
 
 
@@ -27,7 +28,7 @@ class FakeBackend:
         self.slot_flip = slot_flip
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        batch = len(prompts)
+        batch = batch_size(prompts)
         rows = [
             _complete(prompt, sampling, flip_at=self._flip_at(batch, index))
             for index, prompt in enumerate(prompts)
