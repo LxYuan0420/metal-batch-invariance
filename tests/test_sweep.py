@@ -99,7 +99,7 @@ def test_interrupted_sweep_reuses_only_complete_matching_cells(
     manifest_read, _ = matrix.read_run(completed)
     cell = next(spec.cells())
     assert matrix.manifest_hash(cell, manifest_read) == matrix.manifest_hash(
-        cell, replace(manifest_read, schema_version=2, notes=("new reader observation",))
+        cell, replace(manifest_read, schema_version="2.0", notes=("new reader observation",))
     )
     rows = completed.read_text().splitlines()
     # A run with a valid manifest but a missing final generation is incomplete.

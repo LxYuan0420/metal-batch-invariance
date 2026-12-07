@@ -8,7 +8,17 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TypeVar, cast
 
-from mbi.manifest import PARTIAL_KL_UNAVAILABLE, EngineManifest, PackageRevision, RunManifest
+from mbi.manifest import (
+    PARTIAL_KL_UNAVAILABLE,
+    SCHEMA_MAJOR,
+    SCHEMA_MINOR,
+    SCHEMA_VERSION,
+    EngineManifest,
+    PackageRevision,
+    RunManifest,
+    format_schema_version,
+    parse_schema_version,
+)
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
@@ -17,10 +27,12 @@ _Scalar = TypeVar("_Scalar", str, int, bool)
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":")))
+        handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False))
         handle.write("\n")
         for record in records:
-            handle.write(json.dumps(_generation_json(record), separators=(",", ":")))
+            handle.write(
+                json.dumps(_generation_json(record), separators=(",", ":"), allow_nan=False)
+            )
             handle.write("\n")
 
 
@@ -104,6 +116,7 @@ def _generation_json(record: Generation) -> dict[str, object]:
 
 
 def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
+    schema_version = _validated_schema_version(_required(raw, "schema_version"))
     sampling_raw = _required(raw, "sampling")
     if not isinstance(sampling_raw, dict):
         raise ValueError("manifest sampling is not an object")
@@ -132,13 +145,13 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
     sizes = raw["batch_sizes"]
     if not isinstance(sizes, list):
         raise ValueError("batch_sizes is not a list")
-    limit = raw["limit"]
+    limit = raw.get("limit")
     # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
     notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
     if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
         raise ValueError("manifest notes must be a list of strings")
     return RunManifest(
-        schema_version=_as_int(_required(raw, "schema_version"), "schema_version"),
+        schema_version=schema_version,
         created_at=str(raw["created_at"]),
         mbi_version=str(raw["mbi_version"]),
         backend=str(raw["backend"]),
@@ -166,6 +179,21 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         engine=_engine_from(raw.get("engine")),
         notes=tuple(notes),
     )
+
+
+def _validated_schema_version(raw: object) -> str:
+    major, minor = parse_schema_version(raw)
+    if major != SCHEMA_MAJOR:
+        raise ValueError(
+            f"unsupported manifest schema_version {raw!r}: "
+            f"major version {major} is not supported (expected {SCHEMA_MAJOR}.x)"
+        )
+    if minor > SCHEMA_MINOR:
+        raise ValueError(
+            f"unsupported manifest schema_version {raw!r}: "
+            f"minor version {minor} is newer than supported {SCHEMA_VERSION}"
+        )
+    return format_schema_version(major, minor)
 
 
 def _engine_from(raw: object) -> EngineManifest | None:

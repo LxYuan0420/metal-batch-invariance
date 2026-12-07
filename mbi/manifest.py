@@ -21,6 +21,35 @@ _PACKAGES = ("metal-batch-invariance", "numpy", "mlx", "mlx-lm", "vllm", "vllm-m
 _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
+SCHEMA_MAJOR = 1
+SCHEMA_MINOR = 1
+SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
+
+
+def parse_schema_version(value: object) -> tuple[int, int]:
+    """Parse a manifest schema version into ``(major, minor)``.
+
+    Accepts legacy positive integer ``N`` as ``(N, 0)`` and ``"MAJOR.MINOR"``
+    strings with non-negative integer components and ``major >= 1``.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"invalid schema_version {value!r}")
+    if isinstance(value, int):
+        if value < 1:
+            raise ValueError(f"invalid schema_version {value!r}")
+        return (value, 0)
+    if isinstance(value, str):
+        parts = value.split(".")
+        if len(parts) == 2 and all(part.isascii() and part.isdigit() for part in parts):
+            major, minor = int(parts[0]), int(parts[1])
+            if major >= 1:
+                return (major, minor)
+    raise ValueError(f"invalid schema_version {value!r}")
+
+
+def format_schema_version(major: int, minor: int) -> str:
+    """Format a validated ``(major, minor)`` pair as ``"MAJOR.MINOR"``."""
+    return f"{major}.{minor}"
 
 
 @dataclass(frozen=True)
@@ -48,7 +77,7 @@ class EngineManifest:
 
 @dataclass(frozen=True)
 class RunManifest:
-    schema_version: int
+    schema_version: str
     created_at: str
     mbi_version: str
     backend: str
@@ -98,7 +127,7 @@ def collect_manifest(
         raise ValueError("prompts checksum is empty")
     stamp = _timestamp(created_at)
     return RunManifest(
-        schema_version=1,
+        schema_version=SCHEMA_VERSION,
         created_at=stamp,
         mbi_version=__version__,
         backend=backend,
@@ -150,6 +179,11 @@ def apple_chip() -> str | None:
         return None
     brand = out.strip()
     return brand or None
+
+
+def installed_packages() -> dict[str, PackageRevision]:
+    """Return installed versions and commits for tracked packages."""
+    return _packages()
 
 
 def _packages() -> dict[str, PackageRevision]:
