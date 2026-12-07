@@ -38,6 +38,8 @@ jobs:
 
   macos-metal:
     runs-on: macos-15
+    env:
+      MBI_REQUIRE_METAL: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -45,32 +47,36 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - run: uv sync --frozen --group dev --extra metal
-      - id: probe
+      - name: Require a Metal device
+        run: uv run python -c "from mbi.metal_probe import metal_status; print(metal_status()[1])"
+      - name: Test on Metal
+        run: uv run pytest -m metal --junitxml=results/metal-tests.xml
+      - name: Run operator benchmark
+        run: uv run python -m mbi bench --quick --out results/ci-bench.json
+      - name: Summarize bitwise equality
         run: |
-          uv run python - << 'PY'
+          uv run python - <<'PYTHON'
+          import json
           import os
-          from mbi.metal_probe import metal_status
+          from itertools import groupby
+          from pathlib import Path
 
-          available, reason = metal_status()
-          summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
-          state = "available" if available else "unavailable"
-          text = f"## Metal\n\nMetal GPU: {state}. {reason}\n"
-          if not available:
-              text += (
-                  "\nGPU invariance tests were skipped. "
-                  "macos-15 runners are virtualized M1 machines and may not expose a Metal GPU. "
-                  "The job does not fail for that.\n"
-              )
-          if summary:
-              with open(summary, "a", encoding="utf-8") as handle:
-                  handle.write(text)
-          output = os.environ.get("GITHUB_OUTPUT", "")
-          if output:
-              with open(output, "a", encoding="utf-8") as handle:
-                  handle.write(f"available={'true' if available else 'false'}\n")
-          print(text)
-          PY
-      - if: steps.probe.outputs.available == 'true'
-        run: uv run pytest -m metal -q
-      - if: steps.probe.outputs.available == 'true'
-        run: uv run mbi bench --quick --out results/ci-bench.json
+          rows = json.loads(Path("results/ci-bench.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("## Metal operator results\n", file=summary)
+              print("| Operator | Bitwise-equal shapes | Total shapes |", file=summary)
+              print("| --- | ---: | ---: |", file=summary)
+              for op, group in groupby(sorted(rows, key=lambda r: r["op"]), key=lambda r: r["op"]):
+                  shapes = list(group)
+                  equal = sum(row["bitwise_equal"] for row in shapes)
+                  print(f"| {op} | {equal} | {len(shapes)} |", file=summary)
+          PYTHON
+      - name: Upload Metal evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-results
+          path: |
+            results/ci-bench.json
+            results/metal-tests.xml
+          if-no-files-found: error
