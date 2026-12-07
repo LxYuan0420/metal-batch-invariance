@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 
-from mbi.types import Completion, Sampling, TokenLogprob
+from mbi.types import Completion, Sampling
 
 
 class MlxLmBackend:
@@ -27,6 +27,8 @@ class MlxLmBackend:
         self._tokenizer: object | None = None
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+        if not prompts:
+            raise ValueError("mlx-lm requires at least one prompt")
         model, tokenizer = self._loaded()
         encoded = [_encode(tokenizer, prompt) for prompt in prompts]
         response = _batch_generate(model, tokenizer, encoded, sampling)
@@ -37,8 +39,15 @@ class MlxLmBackend:
         )
 
     def close(self) -> None:
+        if self._model is None:
+            return
         self._model = None
         self._tokenizer = None
+        importlib.import_module("mlx.core").clear_cache()
+
+    def prepare(self, batch_size: int, sampling: Sampling) -> None:
+        """Load weights and the tokenizer before timing the first batch."""
+        self._loaded()
 
     def _loaded(self) -> tuple[object, object]:
         if self._model is not None and self._tokenizer is not None:
@@ -68,8 +77,7 @@ def completions_from_batch(
     for tokens, values, text in zip(ids, lps, words, strict=True):
         if len(tokens) != len(values):
             raise ValueError("mlx-lm token ids and logprobs differ in length")
-        empty: tuple[tuple[TokenLogprob, ...], ...] = tuple(() for _ in tokens)
-        rows.append(Completion(tokens, values, empty, text))
+        rows.append(Completion(tokens, values, (), text))
     return tuple(rows)
 
 
@@ -105,7 +113,8 @@ def _encode(tokenizer: object, prompt: str) -> list[int]:
     encode = getattr(tokenizer, "encode", None)
     if not callable(encode):
         raise RuntimeError("tokenizer has no encode")
-    raw = encode(prompt)
+    bos = getattr(tokenizer, "bos_token", None)
+    raw = encode(prompt, add_special_tokens=bos is None or not prompt.startswith(bos))
     if not isinstance(raw, list):
         raise RuntimeError("tokenizer.encode did not return a list")
     return [int(token) for token in raw]
@@ -129,6 +138,6 @@ def _batch_generate(
         verbose=False,
         return_token_ids=True,
         return_logprobs=True,
-        completion_batch_size=max(len(prompts), 1),
-        prefill_batch_size=max(len(prompts), 1),
+        completion_batch_size=len(prompts),
+        prefill_batch_size=len(prompts),
     )
