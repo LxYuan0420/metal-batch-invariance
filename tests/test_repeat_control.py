@@ -75,3 +75,27 @@ def test_negative_count_fails_before_generation() -> None:
             repeat_control=-1,
         )
     assert backend.calls == 0
+
+
+def test_baseline_latency_excludes_repeat_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    from mbi import runner
+
+    elapsed = 0.0
+
+    class TimedFake(FakeBackend):
+        def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+            nonlocal elapsed
+            elapsed += 0.25
+            return super().generate(prompts, sampling=sampling)
+
+    monkeypatch.setattr(runner.time, "perf_counter", lambda: elapsed)
+    rows = sweep(
+        TimedFake(),
+        build_prompts(1),
+        batch_sizes=[1],
+        slot_spec="0",
+        sampling=Sampling(max_tokens=1),
+        repeat_control=3,
+    )
+    assert rows[0].latency_s == 0.25
+    assert elapsed == 1.0
