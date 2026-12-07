@@ -53,6 +53,13 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--top-logprobs", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--limit", type=int, default=None)
+    run.add_argument(
+        "--repeat-control",
+        type=int,
+        default=0,
+        metavar="K",
+        help="repeat each identical batch K additional times",
+    )
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
     replay = sub.add_parser("replay", help="replay a run from its manifest")
@@ -154,6 +161,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             slot_spec=str(args.slots),
             sampling=sampling,
             limit=args.limit,
+            repeat_control=args.repeat_control,
         )
     finally:
         backend.close()
