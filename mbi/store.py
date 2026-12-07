@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from pathlib import Path
+from typing import TypeVar, cast
 
-from mbi.manifest import PackageRevision, RunManifest
+from mbi.manifest import EngineManifest, PackageRevision, RunManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
+
+_Scalar = TypeVar("_Scalar", str, int, bool)
 
 
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
@@ -74,6 +78,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
             for name, revision in manifest.packages
         },
         "env": dict(manifest.env),
+        **({"engine": asdict(manifest.engine)} if manifest.engine is not None else {}),
     }
 
 
@@ -153,7 +158,38 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         chip=None if raw["chip"] is None else str(raw["chip"]),
         packages=tuple(packages),
         env=env,
+        engine=_engine_from(raw.get("engine")),
     )
+
+
+def _engine_from(raw: object) -> EngineManifest | None:
+    if raw is None:
+        return None  # Older run files and backends without an engine.
+    if not isinstance(raw, dict):
+        raise ValueError("manifest engine is not an object")
+    notes = _as_list(raw, "notes")
+    if not all(isinstance(note, str) for note in notes):
+        raise ValueError("manifest engine notes must be strings")
+    return EngineManifest(
+        model=_engine_field(raw, "model", str),
+        dtype=_engine_field(raw, "dtype", str),
+        max_model_len=_engine_field(raw, "max_model_len", int),
+        max_num_seqs=_engine_field(raw, "max_num_seqs", int),
+        max_num_active_seqs=_engine_field(raw, "max_num_active_seqs", int),
+        max_num_batched_tokens=_engine_field(raw, "max_num_batched_tokens", int),
+        max_num_scheduled_tokens=_engine_field(raw, "max_num_scheduled_tokens", int),
+        logprobs_mode=_engine_field(raw, "logprobs_mode", str),
+        enable_chunked_prefill=_engine_field(raw, "enable_chunked_prefill", bool),
+        enable_prefix_caching=_engine_field(raw, "enable_prefix_caching", bool),
+        notes=tuple(str(note) for note in notes),
+    )
+
+
+def _engine_field(raw: Mapping[str, object], key: str, kind: type[_Scalar]) -> _Scalar:
+    value = _required(raw, key)
+    if type(value) is not kind:
+        raise ValueError(f"manifest engine {key} must be {kind.__name__}")
+    return cast(_Scalar, value)
 
 
 def _generation_from(raw: Mapping[str, object]) -> Generation:

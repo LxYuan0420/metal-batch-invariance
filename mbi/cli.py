@@ -8,13 +8,13 @@ import sys
 from pathlib import Path
 
 from mbi.backends.open import open_backend
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
 from mbi.bisect import FakeLayerSource, first_diverging_layer
 from mbi.manifest import RunManifest
 from mbi.metrics import PairMetric, Summary, compare_runs, compare_to_reference, summarize
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
-from mbi.plot import write_plots
 from mbi.prompts import load_prompts, repo_prompts_path
 from mbi.report import render_json, render_markdown
 from mbi.runner import run_to_path
@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--quantization", default=None)
     run.add_argument("--prompts", type=Path, default=None)
     run.add_argument("--batch-sizes", default="1,2,4,8,16,32,64")
+    run.add_argument("--max-num-seqs", type=int, help="vllm-metal engine sequence capacity")
     run.add_argument("--slots", default="0,mid,last")
     run.add_argument("--max-tokens", type=int, default=64)
     run.add_argument("--top-logprobs", type=int, default=5)
@@ -104,19 +105,29 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     diverge_at = None if args.diverge_at is None else int(args.diverge_at)
     model = None if args.model is None else str(args.model)
-    backend = open_backend(str(args.backend), model=model, diverge_at=diverge_at)
-    _manifest, records = run_to_path(
-        backend,
-        prompts_path=prompts,
-        out=out,
-        model=None if args.model is None else str(args.model),
-        quantization=None if args.quantization is None else str(args.quantization),
-        batch_sizes=parse_batch_sizes(str(args.batch_sizes)),
-        slot_spec=str(args.slots),
-        sampling=sampling,
-        limit=None if args.limit is None else int(args.limit),
-    )
-    backend.close()
+    sizes = parse_batch_sizes(str(args.batch_sizes))
+    capacity = args.max_num_seqs
+    if args.backend == "vllm-metal":
+        largest = max(sizes)
+        if capacity is None:
+            capacity = max(DEFAULT_MAX_NUM_SEQS, largest)
+        elif largest > capacity:
+            raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
+    backend = open_backend(args.backend, model=model, diverge_at=diverge_at, max_num_seqs=capacity)
+    try:
+        _manifest, records = run_to_path(
+            backend,
+            prompts_path=prompts,
+            out=out,
+            model=model,
+            quantization=args.quantization,
+            batch_sizes=sizes,
+            slot_spec=str(args.slots),
+            sampling=sampling,
+            limit=args.limit,
+        )
+    finally:
+        backend.close()
     print(f"wrote {len(records)} generations to {out}")
     return 0
 
@@ -196,6 +207,8 @@ def _emit(
         document.parent.mkdir(parents=True, exist_ok=True)
         document.write_text(render_json(summary, pairs), encoding="utf-8")
     if args.plots is not None:
+        from mbi.plot import write_plots
+
         write_plots(Path(args.plots), pairs)
     identical = summary.n_identical
     total = summary.n_pairs

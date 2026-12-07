@@ -1,5 +1,8 @@
 import importlib.metadata
 import json
+import subprocess
+from pathlib import Path
+from types import ModuleType
 
 import pytest
 from mbi import manifest
@@ -8,6 +11,7 @@ from mbi.types import Sampling
 
 def test_manifest_records_a_fixed_timestamp_and_checksum(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MBI_DENSE_IMPL", "locked")
+    monkeypatch.setenv("VLLM_API_KEY", "test-credential")
     monkeypatch.setenv("UNRELATED", "no")
     monkeypatch.setattr(manifest, "apple_chip", lambda: None)
     record = manifest.collect_manifest(
@@ -34,6 +38,7 @@ def test_manifest_records_a_fixed_timestamp_and_checksum(monkeypatch: pytest.Mon
     assert vllm.version is None
     assert record.package("missing") is None
     assert dict(record.env)["MBI_DENSE_IMPL"] == "locked"
+    assert dict(record.env)["VLLM_API_KEY"] == "<redacted>"
     assert "UNRELATED" not in dict(record.env)
     assert record.chip is None
     with pytest.raises(ValueError):
@@ -110,3 +115,46 @@ def test_commit_parser_and_chip(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(manifest.subprocess, "check_output", broken)
     assert manifest.apple_chip() is None
+
+
+def test_commit_of_editable_install_and_running_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "plugin with spaces"
+    root.mkdir()
+    git = ["git", "-C", str(root)]
+    subprocess.run([*git, "init", "--quiet"], check=True)
+    subprocess.run(
+        [
+            *git,
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        ],
+        check=True,
+    )
+    expected = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    payload = {"url": root.as_uri(), "dir_info": {"editable": True}}
+
+    class Dist:
+        def read_text(self, name: str) -> str:
+            assert name == "direct_url.json"
+            return json.dumps(payload)
+
+    monkeypatch.setattr(manifest.importlib.metadata, "distribution", lambda _name: Dist())
+    assert manifest._commit("vllm-metal") == expected
+    payload["url"] = tmp_path.as_uri()
+    assert manifest._commit("vllm-metal") is None
+    payload.clear()
+    version = ModuleType("vllm._version")
+    monkeypatch.setattr(version, "__commit_id__", "g62d4bc3c7", raising=False)
+    monkeypatch.setitem(manifest.sys.modules, "vllm._version", version)
+    assert manifest._commit("vllm") == "62d4bc3c7"

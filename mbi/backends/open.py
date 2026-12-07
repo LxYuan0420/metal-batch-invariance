@@ -5,16 +5,21 @@ from __future__ import annotations
 from mbi.backends.base import Backend
 from mbi.backends.fake import FakeBackend
 from mbi.backends.mlx_lm import MlxLmBackend
-from mbi.backends.vllm_metal import VllmMetalBackend
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmMetalBackend
 
 
-def open_backend(name: str, *, model: str | None, diverge_at: int | None) -> Backend:
+def open_backend(
+    name: str, *, model: str | None, diverge_at: int | None, max_num_seqs: int | None = None
+) -> Backend:
+    if max_num_seqs is not None and name != "vllm-metal":
+        raise ValueError("--max-num-seqs requires --backend vllm-metal")
     if name == "fake":
         return FakeBackend(diverge_at=diverge_at)
     if model is None or model == "":
         raise ValueError(f"{name} requires --model")
     if name == "vllm-metal":
-        return VllmMetalBackend(model)
+        capacity = DEFAULT_MAX_NUM_SEQS if max_num_seqs is None else max_num_seqs
+        return VllmMetalBackend(model, max_num_seqs=capacity)
     if name == "mlx-lm":
         return MlxLmBackend(model)
     raise ValueError(f"unknown backend {name}")

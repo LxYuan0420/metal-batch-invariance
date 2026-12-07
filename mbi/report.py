@@ -22,6 +22,8 @@ def render_markdown(
         lines.append(f"- Model: `{manifest.model}`")
         lines.append(f"- Prompts SHA-256: `{manifest.prompts_sha256}`")
         lines.append(f"- Machine: `{manifest.machine}`")
+        if manifest.engine is not None:
+            lines.extend(f"- {note}" for note in manifest.engine.notes)
         lines.append("")
     lines.append(f"- Pairs: {summary.n_pairs}")
     lines.append(f"- Identical: {summary.n_identical} ({summary.pct_identical:.2f}%)")
