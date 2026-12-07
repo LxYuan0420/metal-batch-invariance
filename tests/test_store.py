@@ -83,7 +83,7 @@ def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:
     [
         (2, "major version 2 is not supported"),
         ("2.0", "major version 2 is not supported"),
-        ("1.3", "minor version 3 is newer than supported"),
+        ("1.4", "minor version 4 is newer than supported"),
         ("0.9", "invalid schema_version"),
         (True, "invalid schema_version"),
     ],
@@ -92,6 +92,24 @@ def test_rejects_unsupported_schema_versions(tmp_path: Path, version: object, pa
     target = tmp_path / "bad-version.jsonl"
     _rewrite_manifest(V1_1, target, schema_version=version)
     with pytest.raises(ValueError, match=pattern):
+        read_run(target)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        None,
+        {},
+        {"enabled": 1},
+        {"enabled": True, "swapped_ops": [3]},
+        {"enabled": True, "swapped_ops": ["qmm", "qmm"]},
+        {"enabled": False, "swapped_ops": ["matmul"]},
+    ],
+)
+def test_rejects_invalid_invariant_state(tmp_path: Path, state: object) -> None:
+    target = tmp_path / "invalid.jsonl"
+    _rewrite_manifest(V1_1, target, schema_version="1.3", invariant=state)
+    with pytest.raises(ValueError, match="invariant"):
         read_run(target)
 
 

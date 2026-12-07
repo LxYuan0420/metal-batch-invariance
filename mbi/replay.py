@@ -6,13 +6,15 @@ import os
 import re
 import warnings
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
+from mbi import invariant
 from mbi.backends.base import Backend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
-from mbi.manifest import PackageRevision, RunManifest, installed_packages
+from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
 from mbi.runner import run_to_path
 from mbi.store import read_run
@@ -96,8 +98,14 @@ def replay_run(
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
         report_drift(format_drift_warning(drifts))
-    backend = _open_from_manifest(source_manifest)
-    try:
+    expected = source_manifest.invariant
+    with (
+        invariant.use_invariant() if expected.enabled else nullcontext(),
+        closing(_open_from_manifest(source_manifest)) as backend,
+    ):
+        actual = InvariantManifest(*invariant.snapshot())
+        if actual != expected:
+            raise ValueError(f"invariant mode mismatch: recorded {expected}, available {actual}")
         new_manifest, records = run_to_path(
             backend,
             prompts_path=prompts,
@@ -111,8 +119,6 @@ def replay_run(
             created_at=created_at,
             repeat_control=source_manifest.repeat_control,
         )
-    finally:
-        backend.close()
     if (
         source_manifest.backend == "fake"
         and source_manifest.fake is None

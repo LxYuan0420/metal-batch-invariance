@@ -2,15 +2,17 @@ import json
 import warnings
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from mbi import replay
+from mbi import invariant, replay
 from mbi.backends.fake import FakeBackend
 from mbi.cli import main
 from mbi.manifest import (
     SCHEMA_VERSION,
     EngineManifest,
     FakeManifest,
+    InvariantManifest,
     PackageRevision,
     collect_manifest,
 )
@@ -89,6 +91,38 @@ def test_replay_golden_fixtures_reproduces_identical_token_ids(
     loaded_manifest, loaded_records = read_run(out)
     assert loaded_manifest == result.manifest
     assert _token_map(loaded_records) == _token_map(source_records)
+
+
+def test_cli_records_and_replays_effective_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.jsonl"
+    out = tmp_path / "replay.jsonl"
+    monkeypatch.setenv("VLLM_BATCH_INVARIANT", " YES ")
+    ops = SimpleNamespace(matmul=abs)
+    invariant.register("matmul", ops, "matmul", int, supports=lambda *args: True)
+    try:
+        assert main(["run", "--limit", "1", "--batch-sizes", "1", "--out", str(source)]) == 0
+        original, rows = read_run(source)
+        assert original.invariant == InvariantManifest(True, ("matmul",))
+        assert not invariant.is_enabled()
+
+        monkeypatch.delenv("VLLM_BATCH_INVARIANT")
+        result = replay_run(source, out=out)
+        assert result.manifest.invariant == original.invariant
+        assert _token_map(result.records) == _token_map(rows)
+    finally:
+        invariant.unregister("matmul")
+
+    with pytest.raises(ValueError, match=r"invariant mode mismatch.*matmul"):
+        replay_run(source, out=out)
+    assert not invariant.is_enabled()
+    assert read_run(out)[0] == result.manifest
+
+
+def test_replay_rejects_active_mode_for_a_stock_run(tmp_path: Path) -> None:
+    with invariant.use_invariant(), pytest.raises(ValueError, match="invariant mode mismatch"):
+        replay_run(V1_1, out=tmp_path / "replay.jsonl", report_drift=lambda _: None)
 
 
 def test_replay_restores_fake_divergence_settings_from_cli_and_api(tmp_path: Path) -> None:

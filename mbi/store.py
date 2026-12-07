@@ -16,6 +16,7 @@ from mbi.manifest import (
     SCHEMA_VERSION,
     EngineManifest,
     FakeManifest,
+    InvariantManifest,
     PackageRevision,
     RunManifest,
     parse_schema_version,
@@ -83,6 +84,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
         "slots": manifest.slots,
         "limit": manifest.limit,
         "repeat_control": manifest.repeat_control,
+        "invariant": asdict(manifest.invariant),
         "sampling": {
             "temperature": manifest.sampling.temperature,
             "max_tokens": manifest.sampling.max_tokens,
@@ -194,7 +196,27 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         notes=tuple(notes),
         fake=_fake_from(raw.get("fake")),
         repeat_control=_repeat_count(raw.get("repeat_control", 0)),
+        invariant=(
+            _invariant_from(_required(raw, "invariant"))
+            if parse_schema_version(schema_version) >= (1, 3)
+            else InvariantManifest()
+        ),
     )
+
+
+def _invariant_from(raw: object) -> InvariantManifest:
+    if not isinstance(raw, dict):
+        raise ValueError("manifest invariant must be an object")
+    enabled = raw.get("enabled")
+    if type(enabled) is not bool:
+        raise ValueError("manifest invariant.enabled must be a boolean")
+    names = _as_list(raw, "swapped_ops")
+    if not all(isinstance(name, str) and name for name in names):
+        raise ValueError("manifest invariant.swapped_ops must contain operation names")
+    ops = tuple(cast(str, name) for name in names)
+    if len(set(ops)) != len(ops) or (ops and not enabled):
+        raise ValueError("manifest invariant.swapped_ops conflicts with registry state")
+    return InvariantManifest(enabled, tuple(sorted(ops)))
 
 
 def _validated_schema_version(raw: object) -> str:
