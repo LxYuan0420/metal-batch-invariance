@@ -121,7 +121,7 @@ Kernel numerics are only as true as the macOS job that compiled them. If that jo
 
 ## Threats to validity
 
-- **Padding.** mlx-lm prefill wants a rectangular batch. Bisect right-pads and reads the last real token. Pad tokens still occupy the attention kernel unless the model masks them. A divergence that exists only because of padding is not a batch-size divergence. The generation harness does not pad: each string is a real prompt.
+- **Padding.** Bisect right-pads each prompt and reads its last real token. For generation, mlx-lm tokenizes each prompt separately and pads the batch internally. The harness rejects batches whose prompts need different numbers of prefill steps, so every row reaches the first decode together. Use equal-length prompts to isolate batch size from padding.
 - **Scheduler.** The CLI sizes one engine for the largest requested batch, with a default capacity of at least 64 sequences. Use `--max-num-seqs` to set an explicit limit. A batch above that limit fails. Each batch goes into one `LLM.generate` call. The scheduler can still split rows across GPU steps. The manifest records the resolved sequence and token limits, chunked prefill, and prefix caching.
 - **Chip and MLX version.** A dispatch threshold can move between MLX releases and between GPU families. The manifest records both. A bitwise result on an M1 runner is evidence for that chip and that MLX build.
 - **Top-k KL is partial.** It is computed on the ids the backend returned, renormalized. It is not the full-vocabulary KL.
