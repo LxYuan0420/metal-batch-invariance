@@ -44,3 +44,29 @@ def test_cast_can_create_a_tie_before_argmax(mx: Any) -> None:
     assert mx.argmax(logits, axis=-1).item() == 1
     assert mx.argmax(rounded, axis=-1).item() == 0
     assert mx.argmax(rounded.astype(mx.float32), axis=-1).item() == 0
+
+
+def row_logprobs(mx: Any, logits: Any) -> Any:
+    """Use the row reduction in the MLX-LM batched decode path."""
+    return logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+
+
+@pytest.mark.parametrize("width", [257, 4097])
+def test_fp32_logprobs_match_batch_one_bitwise(mx: Any, width: int) -> None:
+    # Start both paths from identical bfloat16 values to isolate reduction precision.
+    rng = np.random.default_rng(184)
+    values = rng.standard_normal((64, width), dtype=np.float32)
+    probe = values[-1].copy()
+    single = mx.array(probe[None, :], dtype=mx.bfloat16)
+    ref32 = row_logprobs(mx, single.astype(mx.float32))[0]
+    ref16 = row_logprobs(mx, single)[0]
+    assert not mx.array_equal(ref16.astype(mx.float32), ref32).item()
+    for size in (1, 2, 7, 32, 64):
+        for slot in sorted({0, size // 2, size - 1}):
+            batch = values[:size].copy()
+            batch[slot] = probe
+            logits = mx.array(batch, dtype=mx.bfloat16)
+            fp32 = row_logprobs(mx, logits.astype(mx.float32))[slot]
+            bf16 = row_logprobs(mx, logits)[slot]
+            assert mx.array_equal(fp32.view(mx.uint32), ref32.view(mx.uint32)).item()
+            assert mx.array_equal(bf16.view(mx.uint16), ref16.view(mx.uint16)).item()
