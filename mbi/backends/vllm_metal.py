@@ -20,7 +20,7 @@ DEFAULT_MAX_NUM_SEQS = 64  # Largest batch in the standard sweep.
 
 
 class VllmMetalBackend:
-    """Build vllm.LLM on the first generate call.
+    """Load vllm.LLM when preparing a sweep or generating directly.
 
     Prefix caching is requested off so a shared prefix does not change the kernel.
     """
@@ -41,23 +41,31 @@ class VllmMetalBackend:
         self.max_num_seqs = max_num_seqs
         self._llm: Any = None  # The optional engine is imported only on this backend.
 
-    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        engine = self._engine()
-        scheduler = engine.llm_engine.vllm_config.scheduler_config
-        capacity = min(self.max_num_seqs, scheduler.max_num_seqs)
-        if len(prompts) > capacity:
-            raise ValueError(f"batch size {len(prompts)} exceeds max_num_seqs={capacity}")
+    def prepare(self, batch_size: int, sampling: Sampling) -> None:
+        """Start the engine and check that it can admit this sweep."""
+        _check_capacity(batch_size, "max_num_seqs", self.max_num_seqs)
+        config = self._engine().llm_engine.vllm_config
+        scheduler = config.scheduler_config
         active, tokens = _admission_limits(scheduler)
-        if len(prompts) > active:
-            raise ValueError(f"batch size {len(prompts)} exceeds max_num_active_seqs={active}")
-        if len(prompts) > tokens:
-            raise ValueError(f"batch size {len(prompts)} exceeds max_num_scheduled_tokens={tokens}")
+        _check_capacity(batch_size, "max_num_seqs", scheduler.max_num_seqs)
+        _check_capacity(batch_size, "max_num_active_seqs", active)
+        _check_capacity(batch_size, "max_num_scheduled_tokens", tokens)
+        max_logprobs = config.model_config.max_logprobs
+        if max_logprobs >= 0 and sampling.top_logprobs > max_logprobs:
+            raise ValueError(
+                f"requested {sampling.top_logprobs} logprobs exceeds max_logprobs={max_logprobs}"
+            )
+
+    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+        self.prepare(len(prompts), sampling)
         params = _sampling_params(sampling)
-        outputs = _invoke_generate(engine, prompts, params)
+        outputs = _invoke_generate(self._llm, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)
 
     def close(self) -> None:
-        self._llm = None
+        if self._llm is not None:
+            self._llm.llm_engine.engine_core.shutdown()
+            self._llm = None
 
     def engine_manifest(self, records: Sequence[Generation], sampling: Sampling) -> EngineManifest:
         """Capture resolved engine settings and count short top-k steps in saved target rows."""
@@ -97,10 +105,16 @@ class VllmMetalBackend:
             max_num_seqs=self.max_num_seqs,
             enable_prefix_caching=False,
         )
-        if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
-            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
         self._llm = engine
+        if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
+            self.close()
+            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
         return engine
+
+
+def _check_capacity(size: int, name: str, limit: int) -> None:
+    if size > limit:
+        raise ValueError(f"batch size {size} exceeds {name}={limit}")
 
 
 def _admission_limits(scheduler: Any) -> tuple[int, int]:
@@ -115,6 +129,8 @@ def _admission_limits(scheduler: Any) -> tuple[int, int]:
 
 
 def completion_from_output(output: object) -> Completion:
+    if getattr(output, "num_cached_tokens", 0):
+        raise ValueError("vLLM returned cached prompt tokens with prefix caching disabled")
     choices = getattr(output, "outputs", None)
     if not isinstance(choices, list) or not choices:
         raise ValueError("vLLM request has no completion")
@@ -154,13 +170,13 @@ def _logprob_steps(choice: object) -> Sequence[object]:
     raw = getattr(choice, "logprobs", None)
     if raw is None:
         return []
-    if not isinstance(raw, Sequence):
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
         raise ValueError("vLLM logprobs are not a sequence")
     return raw
 
 
 def _token_key(item: tuple[int, object]) -> int:
-    return item[0]
+    return _as_int(item[0])
 
 
 def _as_int(value: object) -> int:

@@ -24,6 +24,12 @@ class Backend(Protocol):
 
 
 @runtime_checkable
+class PreparesSweep(Protocol):
+    def prepare(self, batch_size: int, sampling: Sampling) -> None:
+        """Initialize the backend before measuring the first generation."""
+
+
+@runtime_checkable
 class ReportsEngine(Protocol):
     def engine_manifest(self, records: Sequence[Generation], sampling: Sampling) -> EngineManifest:
         """Describe the initialized engine and any gaps in this sweep's measurements."""

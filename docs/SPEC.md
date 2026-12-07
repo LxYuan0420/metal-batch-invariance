@@ -26,7 +26,7 @@ For each prompt under test and each requested batch size N:
 - Default slots for N > 1: `0`, `N // 2`, and `N - 1`. Batch size 1 has only slot 0.
 - The vLLM adapter requests prefix caching off and checks the resolved setting at startup. Every submitted batch must fit the engine's sequence capacity. The scheduler can still split work across GPU steps.
 
-One `generate` call is one batch. The record kept for the target row stores that call's latency. Throughput is generated tokens in the call divided by latency.
+One `generate` call is one batch. The record kept for the target row stores that call's latency. The vLLM engine starts before the first timed call. Throughput is generated tokens in the call divided by latency.
 
 ## Records
 

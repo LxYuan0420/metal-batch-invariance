@@ -8,6 +8,8 @@ import pytest
 from mbi.backends import vllm_metal
 from mbi.backends.vllm_metal import VllmMetalBackend, completion_from_output
 from mbi.cli import main
+from mbi.prompts import build_prompts
+from mbi.runner import sweep
 from mbi.store import read_run
 from mbi.types import Sampling
 
@@ -74,11 +76,16 @@ class _EngineCalls:
     constructors: list[dict[str, object]] = field(default_factory=list)
     calls: list[tuple[list[str], dict[str, object], bool]] = field(default_factory=list)
     prefix_caching: bool = False
+    shutdowns: int = 0
+
     scheduler: SimpleNamespace = field(
         default_factory=lambda: SimpleNamespace(
             max_num_seqs=8, max_num_batched_tokens=128, enable_chunked_prefill=True
         )
     )
+
+    def shutdown(self) -> None:
+        self.shutdowns += 1
 
 
 @pytest.fixture
@@ -93,6 +100,7 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
         def __init__(self, **kwargs: object) -> None:
             seen.constructors.append(kwargs)
             self.llm_engine = SimpleNamespace(
+                engine_core=seen,
                 vllm_config=SimpleNamespace(
                     scheduler_config=seen.scheduler,
                     model_config=SimpleNamespace(
@@ -100,9 +108,10 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
                         dtype="float16",
                         max_model_len=2048,
                         logprobs_mode="raw_logprobs",
+                        max_logprobs=20,
                     ),
                     cache_config=SimpleNamespace(enable_prefix_caching=seen.prefix_caching),
-                )
+                ),
             )
 
         def generate(self, prompts: list[str], params: Params, *, use_tqdm: bool) -> list[object]:
@@ -116,6 +125,9 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
 
 def test_generate_uses_effective_capacity(stub_engine: _EngineCalls) -> None:
     backend = VllmMetalBackend("toy", max_num_seqs=16)
+    with pytest.raises(ValueError, match="batch size 17 exceeds max_num_seqs=16"):
+        backend.generate(["hello"] * 17, sampling=Sampling())
+    assert not stub_engine.constructors
     rows = backend.generate(["hello"], sampling=Sampling(max_tokens=4, top_logprobs=2, seed=7))
     assert rows[0].token_ids == (3, 4)
     assert stub_engine.constructors == [
@@ -127,6 +139,8 @@ def test_generate_uses_effective_capacity(stub_engine: _EngineCalls) -> None:
         (["hello"], {"temperature": 0.0, "max_tokens": 4, "logprobs": 2, "seed": 7}, False)
     ]
     backend.close()
+    backend.close()
+    assert stub_engine.shutdowns == 1
 
 
 @pytest.mark.parametrize("limit", ["max_num_active_seqs", "max_num_scheduled_tokens"])
@@ -137,11 +151,37 @@ def test_rejects_smaller_admission_limit(stub_engine: _EngineCalls, limit: str) 
     assert stub_engine.calls == []
 
 
+def test_rejects_logprobs_above_engine_limit(stub_engine: _EngineCalls) -> None:
+    with pytest.raises(ValueError, match="max_logprobs=20"):
+        VllmMetalBackend("toy").generate(["prompt"], sampling=Sampling(top_logprobs=21))
+    assert not stub_engine.calls
+
+
+def test_refuses_cached_output() -> None:
+    with pytest.raises(ValueError, match="cached prompt tokens"):
+        completion_from_output(SimpleNamespace(num_cached_tokens=1))
+
+
+def test_engine_starts_before_first_timing(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def clock() -> float:
+        assert len(stub_engine.constructors) == 1
+        return float(len(stub_engine.calls))
+
+    monkeypatch.setattr("mbi.runner.time.perf_counter", clock)
+    backend = VllmMetalBackend("toy")
+    records = sweep(backend, build_prompts(1), batch_sizes=[1], slot_spec="0", sampling=Sampling())
+    assert records[0].latency_s == 1
+    backend.close()
+
+
 def test_refuses_effective_prefix_caching(stub_engine: _EngineCalls) -> None:
     stub_engine.prefix_caching = True
     with pytest.raises(RuntimeError, match="enabled prefix caching"):
         VllmMetalBackend("toy").generate(["hello"], sampling=Sampling())
     assert stub_engine.calls == []
+    assert stub_engine.shutdowns == 1
 
 
 def test_sweep_records_engine_settings_and_shortfall(

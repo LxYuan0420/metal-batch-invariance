@@ -6,7 +6,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from mbi.backends.base import Backend, ReportsEngine
+from mbi.backends.base import Backend, PreparesSweep, ReportsEngine
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
@@ -26,6 +26,8 @@ def sweep(
     targets = tuple(prompts if limit is None else prompts[:limit])
     if not targets:
         raise ValueError("no prompts to run")
+    if batch_sizes and isinstance(backend, PreparesSweep):
+        backend.prepare(max(batch_sizes), sampling)
     records: list[Generation] = []
     for batch_size in batch_sizes:
         for prompt in targets:
