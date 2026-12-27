@@ -17,6 +17,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run ty check
 uv run pytest --cov
+uv run mkdocs build --strict
 ```
 
 Use Apple Silicon for work labeled `needs-metal`.
@@ -38,7 +39,7 @@ For each published measurement, record the chip, shape, dtype, package
 versions, and source revisions that identify the run. Distinguish release-tag
 references from verified build commits. Use a physical Mac for performance
 claims. Report skipped configurations and checks alongside the ones that ran.
-[CI jobs and backend coverage](../CONTRIBUTING.md#tests)
+[CI jobs and backend coverage](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/CONTRIBUTING.md#tests)
 
 ## Prepare the pull request
 

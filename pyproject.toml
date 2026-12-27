@@ -17,11 +17,14 @@ mbi = "mbi.cli:main"
 
 [dependency-groups]
 dev = [
+    "codespell>=2.4,<3",
     "hypothesis>=6.100",
     "matplotlib>=3.9",
+    "mkdocs>=1.6,<2",
     "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",
+    "pyyaml>=6,<7",
     "ruff>=0.8",
     "ty>=0.0.1",
 ]
@@ -36,6 +39,10 @@ packages = ["mbi"]
 [tool.hatch.build.targets.wheel.force-include]
 "data/prompts.jsonl" = "mbi/data/prompts.jsonl"
 "data/prompts.sha256" = "mbi/data/prompts.sha256"
+
+[tool.codespell]
+# Author's name and the Metal NAX instruction family.
+ignore-words-list = "lik,nax"
 
 [tool.ruff]
 target-version = "py311"

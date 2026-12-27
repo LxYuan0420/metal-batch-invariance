@@ -70,6 +70,17 @@ The harness, the kernels, and the reports are the product. Keep a change reviewa
 
 On an Apple Silicon Mac with vllm-metal installed, run `python -m pytest tests/test_backend_contract.py -v -rs` in that engine's environment. The suite creates a tiny local checkpoint, so the two real backends can load the same weights without downloading a model. Each missing optional backend is reported as a skip.
 
+## Repository checks
+
+Run `uv lock --check` and `make check-docs` alongside the normal CPU checks.
+The docs check spell-checks tracked files and builds every documentation page
+with warnings treated as errors. The generated site is in `.cache/doc-site/`.
+
+The **Dependency status** workflow reports available Python and GitHub Actions
+versions monthly and on demand. Review its job summary before preparing a
+dependency update. The workflow has read-only access. The maintainer owns
+the branch, dependency changes and PR for each update.
+
 ## Results
 
 Generated JSON, Markdown, and plots go under `runs/` or `results/` and are gitignored. `results/README.md` is the template for numbers collected on a machine. Commit a result only when it is a small, reviewed fixture.

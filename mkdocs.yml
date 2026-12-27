@@ -1,0 +1,19 @@
+site_name: Metal Batch Invariance
+site_dir: .cache/doc-site
+strict: true
+nav:
+  - Home: index.md
+  - Measurement spec: SPEC.md
+  - How to read a report: how-to/read-a-report.md
+  - Sampling semantics: explanation/sampling.md
+  - Reference:
+      - API stability: reference/api-stability.md
+      - Run JSONL schema: reference/run-schema.md
+      - Invariant operation registry: reference/invariant-mode.md
+  - Working in this repository: AGENTS.md
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    unrecognized_links: warn
