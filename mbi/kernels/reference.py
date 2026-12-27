@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Provenance: Project fixed-order NumPy oracle from caa262d and 3835bdd.
+
 """CPU float64 reference for a fixed reduction order along K."""
 
 from __future__ import annotations

@@ -4,6 +4,7 @@ version = "0.1.0.dev0"
 description = "Measure and remove batch-size nondeterminism in vLLM on Apple Silicon."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
 requires-python = ">=3.11"
 authors = [{ name = "Lik Xun Yuan", email = "lxyuan0420@gmail.com" }]
 dependencies = []
