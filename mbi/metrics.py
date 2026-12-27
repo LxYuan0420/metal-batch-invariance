@@ -358,10 +358,12 @@ def summarize(pairs: Sequence[PairMetric]) -> Summary:
 
 
 def _log_softmax(values: Sequence[float]) -> list[float]:
-    peak = max(values)
-    weights = [math.exp(value - peak) for value in values]
-    total = sum(weights)
-    return [math.log(weight / total) for weight in weights]
+    peak_index = max(range(len(values)), key=values.__getitem__)
+    centered = [value - values[peak_index] for value in values]
+    # The peak contributes one. log1p preserves a small tail beside a dominant token.
+    tail = math.fsum(math.exp(value) for i, value in enumerate(centered) if i != peak_index)
+    normalizer = math.log1p(tail)
+    return [value - normalizer for value in centered]
 
 
 def _mean(values: Sequence[float]) -> float | None:

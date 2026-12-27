@@ -51,6 +51,17 @@ def test_identical_distributions_have_zero_kl() -> None:
     assert first_divergence((1, 9), (1, 8)) == 1
 
 
+def test_partial_kl_preserves_sharp_finite_logprobs() -> None:
+    dominant = TokenLogprob(0, 0.0)
+    sharp = (dominant, TokenLogprob(1, -800.0))
+    balanced = tuple(TokenLogprob(i, -math.log(2)) for i in range(2))
+    assert partial_kl(balanced, sharp) == pytest.approx(400.0 - math.log(2))
+    assert partial_kl(sharp, balanced) == pytest.approx(math.log(2))
+    # The missing token in the candidate receives the documented -80 log floor.
+    assert partial_kl(sharp, (dominant,)) == pytest.approx(math.log1p(math.exp(-80)), abs=0)
+    assert partial_kl(sharp, sharp) == 0.0
+
+
 @given(prefix=_TOKENS, left_tail=_TOKENS, right_tail=_TOKENS)
 def test_property_divergence_index_is_the_first_mismatch(
     prefix: list[int], left_tail: list[int], right_tail: list[int]

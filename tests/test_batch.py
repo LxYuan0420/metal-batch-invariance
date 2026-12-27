@@ -25,13 +25,15 @@ def test_parse_and_named_slots() -> None:
 def test_property_slots_resolve_aliases_to_sorted_unique_coordinates(
     batch_size: int, data: st.DataObject
 ) -> None:
-    numeric = data.draw(st.lists(st.integers(0, batch_size - 1), max_size=8))
-    mid, last = batch_size // 2, batch_size - 1
-    mixed = ",".join(["last", "mid", *map(str, numeric), str(last), "last", str(mid)])
-    numeric_only = ",".join(map(str, [mid, last, *numeric]))
-    expected = tuple(sorted({mid, last, *numeric}))
-    assert slots_for(mixed, batch_size) == slots_for(numeric_only, batch_size) == expected
-    assert slots_for(mixed, 1) == slots_for(numeric_only, 1) == (0,)
+    aliases = {"mid": batch_size // 2, "last": batch_size - 1}
+    for name, slot in aliases.items():
+        assert slots_for(name, batch_size) == (slot,)
+    names = st.sampled_from(tuple(aliases)) | st.integers(0, batch_size - 1).map(str)
+    parts = data.draw(st.lists(names, min_size=1, max_size=8))
+    expected = tuple(sorted({aliases[name] if name in aliases else int(name) for name in parts}))
+    spec = ",".join(parts + parts)
+    assert slots_for(spec, batch_size) == expected
+    assert slots_for(spec, 1) == (0,)
 
 
 @given(
