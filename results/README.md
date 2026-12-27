@@ -99,6 +99,20 @@ tokens, causal and 128-token sliding masks, and batch sizes up to 32.
 Across 9,072 row comparisons, all 1,013,935,104 output words matched.
 [Results by length, mask and head shape](sdpa-m2-max-mlx-0.32.4.md) · [Per-row counts](sdpa-m2-max-mlx-0.32.4.json.gz)
 
+### Native paged decode on M2 Max
+
+At 512 tokens, every batched result matched its single-request output. From
+513 through 4,096 tokens, all rows in batches of 32 and 64 differed, and
+the smaller batches still matched. This held for both 16- and 32-token KV
+blocks. In the 20 differing cells, the vLLM-Metal 0.34.0 native diagnostic
+reported a 512-token partition for solo decode and one unsplit launch for
+the batch. The measured device reported 30 GPU cores and a minimum decode
+grid of 240 threadgroups.
+
+Of 126 cells, 20 changed, covering 960 mismatching request rows. The heatmap
+labels show the batched and solo partition counts for each cell.
+[Partition heatmap](paged-decode-m2-max-v0.34.0.png) · [Native dispatch and row results](paged-decode-m2-max-v0.34.0.json.gz) · [Method](../docs/SPEC.md#native-paged-attention-decode)
+
 ### Other operator measurements
 
 `uv run mbi bench --out results/ops.json`

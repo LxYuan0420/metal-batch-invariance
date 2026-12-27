@@ -124,6 +124,8 @@ def test_console_help_needs_only_the_base_install() -> None:
         (("--op", "sdpa", "--repeats", "2"), 2, "--repeats"),
         (("--op", "sdpa", "--m-range", "1:4"), 2, "--m-range"),
         (("--op", "sdpa", "--compare-locked"), 2, "--compare-locked"),
+        (("--op", "paged_decode"), 2, "paged decode heatmap requires matplotlib"),
+        (("--op", "paged_decode", "--compare-locked"), 2, "--compare-locked"),
     ],
 )
 def test_base_bench_reports_invalid_use_and_missing_engines(

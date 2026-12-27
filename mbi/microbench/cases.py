@@ -53,7 +53,7 @@ def decode_shapes(*, quick: bool) -> tuple[DecodeShape, ...]:
     block = 8 if quick else 16
     seqs = (16, 40) if quick else (64, 128, 640)
     batches = (1, 2) if quick else (1, 2, 4)
-    note = "decode rows and sequence length change split-KV occupancy"
+    note = "MLX SDPA on gathered KV pages; use --op paged_decode to measure native dispatch"
     shapes: list[DecodeShape] = []
     for batch in batches:
         for seq in seqs:

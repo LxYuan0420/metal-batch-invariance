@@ -117,7 +117,9 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument(
-        "--op", choices=("matmul", "quantized_matmul", "sdpa"), help="run a targeted operator sweep"
+        "--op",
+        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode"),
+        help="run a targeted operator sweep",
     )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
     bench.add_argument(
@@ -313,14 +315,17 @@ def _bench_import(operator: str) -> Generator[None, None, None]:
         ) from exc
 
 
+def _bench_figure_path(path: Path, name: str) -> Path:
+    figure = path.with_suffix(".png")
+    if path.suffix.lower() != ".json" or same_path(path, figure):
+        raise ValueError(f"the {name} sweep needs a distinct .json output and sibling .png")
+    return figure
+
+
 def _cmd_qmm_bench(args: argparse.Namespace) -> int:
     rows = _bench_row_range(args)
     path = Path(args.out)
-    figure = path.with_suffix(".png")
-    if path.suffix.lower() != ".json" or same_path(path, figure):
-        raise ValueError(
-            "the quantized matmul sweep needs a distinct .json output and sibling .png"
-        )
+    figure = _bench_figure_path(path, "quantized matmul")
     if "qmm" in invariant.snapshot()[1]:
         raise ValueError("the quantized matmul dispatch sweep requires the stock MLX operator")
     with _bench_import("QMM"):
@@ -373,11 +378,35 @@ def _cmd_sdpa_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_paged_bench(args: argparse.Namespace) -> int:
+    if args.repeats is not None or args.m_range is not None:
+        raise ValueError("the paged decode sweep takes neither --repeats nor --m-range")
+    if "paged_decode" in invariant.snapshot()[1]:
+        raise ValueError("the paged decode sweep requires the stock engine operator")
+    path = Path(args.out)
+    figure = _bench_figure_path(path, "paged decode")
+    from mbi.microbench.paged_decode import measure
+
+    with _plot_import("the paged decode heatmap"):
+        from mbi.microbench.paged_plot import plot_paged_decode
+    study = measure(quick=args.quick)
+    with _staged_outputs([path, figure]) as staged:
+        staged[path].write_text(
+            json.dumps({"op": "paged_decode", **asdict(study)}, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        plot_paged_decode(study.cells, staged[figure])
+    print(f"Measured {len(study.cells)} native paged decode cells -> {path}, {figure}")
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
     if args.op == "matmul":
         return _cmd_dense_bench(args)
     if args.compare_locked:
         raise ValueError("--compare-locked requires --op matmul")
+    if args.op == "paged_decode":
+        return _cmd_paged_bench(args)
     if args.op == "quantized_matmul":
         return _cmd_qmm_bench(args)
     if args.m_range is not None:

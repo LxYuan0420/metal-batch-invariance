@@ -4,6 +4,8 @@
 
 - Add a stock Metal attention benchmark with per-row bitwise comparisons for causal and sliding masks during prefill and decode.
 
+- `mbi bench --op paged_decode` compares the engine's native paged attention with solo execution and records the selected dispatch for both.
+
 - `mbi bench --op matmul` reports which dense batch shapes match standalone rows bit for bit, alongside their source-predicted MLX dispatch families.
 
 - Add tested source patches for vLLM and vLLM-Metal 0.34.0 that preserve a request's disabled top-p filter in mixed batches.

@@ -153,6 +153,36 @@ per key/value head. Each fp16 shape runs as both prefill and single-query
 decode. Decode queries the final key position. Both modes use causal and
 128-token sliding-window attention. The window includes the current token.
 
+### Native paged-attention decode
+
+Use an Apple Silicon environment with the native `vllm-metal` plugin, this
+package and matplotlib installed. From the repository root, run:
+
+```bash
+python -m mbi bench --op paged_decode --out runs/paged.json
+```
+
+The default quick operator benchmark gathers a paged KV cache and calls MLX
+SDPA. The targeted command above calls the engine's native decode primitive.
+It uses one query token per request, 14 query heads, two KV heads and a head
+dimension of 64, matching the Qwen2.5-0.5B attention geometry. Query and KV
+data use fp16. Each request owns shuffled physical pages. Changing batch size
+or page size preserves its logical inputs.
+
+The full grid covers B=1, 2, 4, 8, 16, 32 and 64, block sizes 16 and 32, and
+lengths 64, 256, 511, 512, 513, 1024, 1025, 2048 and 4096. Add `--quick` for
+B=1, 4 and 32 at lengths 511, 512 and 513. Each batch output is compared with an
+independent B=1 call for every row. A single changed fp16 word marks that row.
+The JSON lists its zero-based index.
+
+The native diagnostic reports the selected kernel family after evaluation.
+For these equal-length requests, the partition count is the sequence length
+divided by the selected partition width, rounded up. An unsplit launch has
+one partition. The JSON records both the batched and solo dispatch. The
+sibling PNG shows the fraction of mismatching rows and both partition counts.
+The study also records the loaded native extension's SHA-256, the detected GPU
+core count and the engine's minimum decode grid. Run with default routing.
+
 ## Layer bisect
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.
