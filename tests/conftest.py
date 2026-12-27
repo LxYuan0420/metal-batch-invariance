@@ -5,7 +5,12 @@ import json
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 from mbi.metal_probe import metal_status
+
+# Keep pull requests reproducible. Nightly runs explore a larger, varying sample.
+settings.register_profile("mbi-ci", max_examples=50, derandomize=True, deadline=None)
+settings.register_profile("mbi-nightly", max_examples=500, derandomize=False, deadline=None)
 
 
 @pytest.fixture(scope="session")

@@ -1,5 +1,7 @@
+from itertools import cycle, islice
+
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from mbi.batch import assemble_batch, parse_batch_sizes, slots_for
 from mbi.prompts import build_prompts
@@ -19,29 +21,38 @@ def test_parse_and_named_slots() -> None:
         slots_for(",,", 4)
 
 
-@settings(max_examples=40, derandomize=True)
+@given(batch_size=st.integers(2, 64), data=st.data())
+def test_property_slots_resolve_aliases_to_sorted_unique_coordinates(
+    batch_size: int, data: st.DataObject
+) -> None:
+    numeric = data.draw(st.lists(st.integers(0, batch_size - 1), max_size=8))
+    mid, last = batch_size // 2, batch_size - 1
+    mixed = ",".join(["last", "mid", *map(str, numeric), str(last), "last", str(mid)])
+    numeric_only = ",".join(map(str, [mid, last, *numeric]))
+    expected = tuple(sorted({mid, last, *numeric}))
+    assert slots_for(mixed, batch_size) == slots_for(numeric_only, batch_size) == expected
+    assert slots_for(mixed, 1) == slots_for(numeric_only, 1) == (0,)
+
+
 @given(
     count=st.integers(min_value=2, max_value=12),
-    batch_size=st.integers(min_value=2, max_value=8),
-    target=st.integers(min_value=0, max_value=11),
-    slot=st.integers(min_value=0, max_value=7),
+    batch_size=st.integers(min_value=2, max_value=32),
+    data=st.data(),
 )
-def test_target_occupies_the_slot_and_fillers_are_other_prompts(
-    count: int,
-    batch_size: int,
-    target: int,
-    slot: int,
+def test_property_moving_target_preserves_cyclic_filler_order(
+    count: int, batch_size: int, data: st.DataObject
 ) -> None:
-    if target >= count or slot >= batch_size:
-        return
+    target = data.draw(st.integers(0, count - 1), label="target")
+    chosen_slot = data.draw(st.integers(0, batch_size - 1), label="slot")
     prompts = build_prompts(count)
-    batch = assemble_batch(prompts, target, batch_size, slot)
-    assert len(batch) == batch_size
-    assert batch[slot] == prompts[target].text
-    others = [text for index, text in enumerate(batch) if index != slot]
-    assert prompts[target].text not in others
-    allowed = {prompt.text for prompt in prompts if prompt.index != target}
-    assert set(others) <= allowed
+    other_prompts = prompts[target + 1 :] + prompts[:target]
+    fillers = tuple(islice(cycle(p.text for p in other_prompts), batch_size - 1))
+    for slot in {0, chosen_slot, batch_size - 1}:
+        assert assemble_batch(prompts, target, batch_size, slot) == (
+            *fillers[:slot],
+            prompts[target].text,
+            *fillers[slot:],
+        )
 
 
 def test_batch_of_one_is_the_prompt_alone() -> None:

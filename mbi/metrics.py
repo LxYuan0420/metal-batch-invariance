@@ -168,7 +168,8 @@ def partial_kl(
     total = 0.0
     for lp, lq in zip(log_p, log_q, strict=True):
         total += math.exp(lp) * (lp - lq)
-    return total
+    # Nearly identical top-k distributions can cancel to a few negative ulps.
+    return max(total, 0.0)
 
 
 def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:

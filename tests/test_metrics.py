@@ -1,8 +1,9 @@
 import math
 from dataclasses import replace
+from itertools import zip_longest
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import (
@@ -22,6 +23,24 @@ from mbi.prompts import build_prompts
 from mbi.runner import sweep
 from mbi.types import RepeatControl, Sampling, TokenLogprob
 
+_TOKENS = st.lists(st.integers(min_value=0, max_value=20), max_size=8)
+# Keep the established Wilson sample size on PRs and use the larger nightly profile.
+_WILSON_SETTINGS = settings(max_examples=max(200, settings().max_examples))
+
+
+def _top_k(weights: dict[int, int]) -> dict[int, float]:
+    """Reserve one unit of probability mass outside the returned top-k."""
+    total = sum(weights.values()) + 1
+    return {token: math.log(mass / total) for token, mass in weights.items()}
+
+
+_TOP_K = st.dictionaries(
+    st.integers(min_value=0, max_value=31),
+    st.integers(min_value=1, max_value=256),
+    min_size=1,
+    max_size=8,
+).map(_top_k)
+
 
 def test_identical_distributions_have_zero_kl() -> None:
     step = (TokenLogprob(1, 0.0), TokenLogprob(2, math.log(0.25)))
@@ -32,22 +51,48 @@ def test_identical_distributions_have_zero_kl() -> None:
     assert first_divergence((1, 9), (1, 8)) == 1
 
 
-@settings(max_examples=30, derandomize=True)
-@given(
-    left=st.lists(st.integers(min_value=0, max_value=20), min_size=0, max_size=8),
-    right=st.lists(st.integers(min_value=0, max_value=20), min_size=0, max_size=8),
+@given(prefix=_TOKENS, left_tail=_TOKENS, right_tail=_TOKENS)
+def test_property_divergence_index_is_the_first_mismatch(
+    prefix: list[int], left_tail: list[int], right_tail: list[int]
+) -> None:
+    left, right = prefix + left_tail, prefix + right_tail
+    expected = next((i for i, (a, b) in enumerate(zip_longest(left, right)) if a != b), None)
+    assert first_divergence(left, right) == first_divergence(right, left) == expected
+
+
+@given(left=_TOP_K, right=_TOP_K)
+@example(left=_top_k({1: 1, 2: 3}), right=_top_k({1: 2, 2: 6}))
+@example(left=_top_k({1: 1, 2: 3}), right=_top_k({2: 3, 3: 1}))
+@example(left=_top_k({1: 1}), right=_top_k({2: 1}))
+@example(
+    left={0: -4.605170249938965, 1: -0.0100503358989954},
+    right={0: -4.605170249938965, 1: -0.010050336830317974},
 )
-def test_divergence_index_is_the_first_mismatch(left: list[int], right: list[int]) -> None:
-    index = first_divergence(left, right)
-    if index is None:
-        assert left == right
-        return
-    assert left[:index] == right[:index]
-    if index < len(left) and index < len(right):
-        assert left[index] != right[index]
-    else:
-        assert index == min(len(left), len(right))
-    assert first_divergence(right, left) == index
+def test_property_partial_kl_matches_normalized_union(
+    left: dict[int, float], right: dict[int, float]
+) -> None:
+    support = sorted(left.keys() | right.keys())
+    # The metric assigns a log probability of -80 to each missing top-k token.
+    log_floor = -80.0
+
+    def normalized(logprobs: dict[int, float]) -> list[float]:
+        mass = [math.exp(logprobs.get(token, log_floor)) for token in support]
+        total = math.fsum(mass)
+        return [x / total for x in mass]
+
+    expected = math.fsum(
+        a * math.log(a / b) for a, b in zip(normalized(left), normalized(right), strict=True)
+    )
+    reference = tuple(TokenLogprob(*item) for item in left.items())
+    candidate = tuple(TokenLogprob(*item) for item in right.items())
+    actual = partial_kl(reference, candidate)
+    assert actual is not None
+    assert actual >= 0.0
+    # Each token contributes one rounded term at up to the scale of the log floor.
+    tolerance = len(support) * math.ulp(log_floor)
+    assert actual == pytest.approx(expected, abs=tolerance, rel=0.0)
+    assert partial_kl(reference[::-1], candidate[::-1]) == actual
+    assert partial_kl(reference, reference) == 0.0
 
 
 def test_wilson_interval_known_points_endpoints_and_validation() -> None:
@@ -73,12 +118,14 @@ def test_wilson_interval_known_points_endpoints_and_validation() -> None:
         wilson_interval(1, 5, z=float("nan"))
 
 
-@settings(max_examples=200, derandomize=True)
+@_WILSON_SETTINGS
 @given(
     trials=st.integers(min_value=1, max_value=10_000),
     data=st.data(),
 )
-def test_wilson_interval_bounds_containment_and_symmetry(trials: int, data: st.DataObject) -> None:
+def test_property_wilson_interval_bounds_containment_and_symmetry(
+    trials: int, data: st.DataObject
+) -> None:
     successes = data.draw(st.integers(min_value=0, max_value=trials))
     low, high = wilson_interval(successes, trials)
     rate = successes / trials
@@ -92,13 +139,13 @@ def test_wilson_interval_bounds_containment_and_symmetry(trials: int, data: st.D
     assert high == pytest.approx(1.0 - comp_low, abs=1e-12)
 
 
-@settings(max_examples=200, derandomize=True)
+@_WILSON_SETTINGS
 @given(
     trials=st.integers(min_value=1, max_value=2_000),
     scale=st.integers(min_value=2, max_value=10),
     data=st.data(),
 )
-def test_wilson_interval_shrinks_as_sample_size_grows(
+def test_property_wilson_interval_shrinks_as_sample_size_grows(
     trials: int, scale: int, data: st.DataObject
 ) -> None:
     successes = data.draw(st.integers(min_value=0, max_value=trials))
@@ -107,12 +154,12 @@ def test_wilson_interval_shrinks_as_sample_size_grows(
     assert (hi_large - lo_large) < (hi_small - lo_small)
 
 
-@settings(max_examples=200, derandomize=True)
+@_WILSON_SETTINGS
 @given(
     trials=st.integers(min_value=1, max_value=2_000),
     data=st.data(),
 )
-def test_wilson_interval_is_strictly_monotone_in_successes(
+def test_property_wilson_interval_is_strictly_monotone_in_successes(
     trials: int, data: st.DataObject
 ) -> None:
     successes = data.draw(st.integers(min_value=0, max_value=trials - 1))
