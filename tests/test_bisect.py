@@ -1,5 +1,5 @@
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from mbi.bisect import FakeLayerSource, LayerActivation, first_diverging_layer
 
@@ -28,15 +28,9 @@ def test_the_first_layer_past_tolerance_is_reported() -> None:
         first_diverging_layer(left, right, tol=-1)
 
 
-@settings(max_examples=25, derandomize=True)
-@given(
-    width=st.integers(min_value=1, max_value=6),
-    layers=st.integers(min_value=1, max_value=4),
-    flip=st.integers(min_value=0, max_value=3),
-)
-def test_a_single_edit_is_found_at_that_layer(width: int, layers: int, flip: int) -> None:
-    if flip >= layers:
-        return
+@given(width=st.integers(1, 6), layers=st.integers(1, 32), data=st.data())
+def test_a_single_edit_is_found_at_that_layer(width: int, layers: int, data: st.DataObject) -> None:
+    flip = data.draw(st.integers(0, layers - 1))
     base = tuple(_layer(i, tuple(float(i) for _ in range(width))) for i in range(layers))
     edited_values = list(base[flip].values)
     edited_values[0] += 1.0
