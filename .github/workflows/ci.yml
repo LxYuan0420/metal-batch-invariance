@@ -20,6 +20,16 @@ jobs:
       - run: uv run ty check
       - run: uv run pytest --cov --cov-report=term-missing
 
+      - name: Run and replay with the installed wheel
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheels"
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.12 mbi-base
+          uv pip install --python mbi-base/bin/python --no-deps wheels/*.whl
+          mbi-base/bin/mbi run --backend fake --batch-sizes 1,2 --limit 2 --out run.jsonl
+          mbi-base/bin/mbi replay run.jsonl --out replay.jsonl
+          head -n 1 replay.jsonl | jq -r .prompts_sha256 | diff - "$GITHUB_WORKSPACE/data/prompts.sha256"
+
       - name: Run the quick sweep and report
         timeout-minutes: 1
         run: |

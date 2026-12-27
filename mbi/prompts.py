@@ -151,7 +151,10 @@ def file_sha256(path: Path) -> str:
 
 
 def repo_data_dir() -> Path:
-    return Path(__file__).resolve().parents[1] / "data"
+    """Locate the bundled wheel data or the canonical data directory in a checkout."""
+    package = Path(__file__).resolve().parent
+    bundled = package / "data"
+    return bundled if bundled.is_dir() else package.parent / "data"
 
 
 def repo_prompts_path() -> Path:

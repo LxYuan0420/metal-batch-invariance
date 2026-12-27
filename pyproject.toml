@@ -32,6 +32,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["mbi"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"data/prompts.jsonl" = "mbi/data/prompts.jsonl"
+"data/prompts.sha256" = "mbi/data/prompts.sha256"
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
