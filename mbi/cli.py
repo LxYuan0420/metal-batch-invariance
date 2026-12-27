@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
-from contextlib import ExitStack, closing, nullcontext
+from collections.abc import Generator, Sequence
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict
 from itertools import combinations
 from pathlib import Path
@@ -114,6 +116,8 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--report", type=Path, help="also save the Markdown table")
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
+    bench.add_argument("--op", choices=("quantized_matmul",), help="run a targeted operator sweep")
+    bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
@@ -245,12 +249,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
     }
     table = render_perf_markdown(run)
-    with ExitStack() as stack:
-        staged = {}
-        for path in outputs:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temp_dir = stack.enter_context(TemporaryDirectory(dir=path.parent))
-            staged[path] = Path(temp_dir) / path.name
+    with _staged_outputs(outputs) as staged:
         staged[args.out].write_text(
             json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
@@ -258,13 +257,73 @@ def _cmd_perf(args: argparse.Namespace) -> int:
             staged[args.report].write_text(table, encoding="utf-8")
         if args.plot is not None:
             plot_slowdown(run, staged[args.plot])
-        for path, temp_path in staged.items():
-            temp_path.replace(path)
     print(table)
     return 0
 
 
+@contextmanager
+def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None, None]:
+    """Publish each output only after all requested files have rendered."""
+    with ExitStack() as stack:
+        staged = {}
+        for path in outputs:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp_dir = stack.enter_context(TemporaryDirectory(dir=path.parent))
+            staged[path] = Path(temp_dir) / path.name
+        yield staged
+        for path, temp_path in staged.items():
+            temp_path.replace(path)
+
+
+def _qmm_row_range(spec: str) -> range:
+    bounds = re.fullmatch(r"([0-9]{1,3}):([0-9]{1,3})", spec)
+    if bounds is None:
+        raise ValueError("--m-range expects START:END (inclusive, 1..256)")
+    first, last = map(int, bounds.groups())
+    if not 1 <= first <= last <= 256:
+        raise ValueError("--m-range must satisfy 1 <= START <= END <= 256")
+    return range(first, last + 1)
+
+
+def _cmd_qmm_bench(args: argparse.Namespace) -> int:
+    from mbi.microbench.qmm_sweep import measure
+
+    if args.repeats is not None:
+        raise ValueError("--repeats applies to the timed operator benchmark")
+    rows = _qmm_row_range(
+        args.m_range if args.m_range is not None else ("1:4" if args.quick else "1:256")
+    )
+    path = Path(args.out)
+    figure = path.with_suffix(".png")
+    if path.suffix.lower() != ".json" or same_path(path, figure):
+        raise ValueError(
+            "the quantized matmul sweep needs a distinct .json output and sibling .png"
+        )
+    if "qmm" in invariant.snapshot()[1]:
+        raise ValueError("the quantized matmul dispatch sweep requires the stock MLX operator")
+    try:
+        from mbi.plot import plot_qmm
+    except ModuleNotFoundError as exc:
+        if exc.name != "matplotlib":
+            raise
+        raise ValueError(
+            "the quantized matmul figure requires matplotlib (uv sync --group dev)"
+        ) from exc
+    study = measure(rows, quick=args.quick)
+    with _staged_outputs([path, figure]) as staged:
+        staged[path].write_text(
+            json.dumps(study.summary(), indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        plot_qmm(study, staged[figure])
+    print(f"Measured {len(study.series)} quantized matmul cases -> {path}, {figure}")
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
+    if args.op == "quantized_matmul":
+        return _cmd_qmm_bench(args)
+    if args.m_range is not None:
+        raise ValueError("--m-range requires --op quantized_matmul")
     repeats = None if args.repeats is None else int(args.repeats)
     rows = run_bench(quick=bool(args.quick), repeats=repeats)
     write_rows(Path(args.out), rows)

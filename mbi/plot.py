@@ -15,6 +15,9 @@ import matplotlib.pyplot as plt
 from mbi.metrics import PairMetric
 
 if TYPE_CHECKING:
+    from matplotlib.lines import Line2D
+
+    from mbi.microbench.qmm_compare import QmmSeries, QmmStudy
     from mbi.perf import PerfRun
 
 
@@ -41,6 +44,74 @@ def plot_slowdown(run: PerfRun, path: Path) -> None:
         axis.set_ylabel("Latency ratio (invariant / stock)")
         axis.legend()
         figure.tight_layout()
+        figure.savefig(path, format=path.suffix.lstrip(".") or "png")
+    finally:
+        plt.close(figure)
+
+
+def plot_qmm(study: QmmStudy, path: Path) -> None:
+    """Plot bitwise drift from M=1, with separate panels for each shape and dtype."""
+    panels: dict[tuple[int, int, str], list[QmmSeries]] = defaultdict(list)
+    for series in study.series:
+        if series.rows:
+            case = series.case
+            panels[case.k, case.n, case.dtype].append(series)
+    if not panels:
+        raise ValueError("a QMM plot requires measured rows")
+
+    columns = min(2, len(panels))
+    rows = (len(panels) + columns - 1) // columns
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure = plt.figure(figsize=(5.5 * columns, 3 * rows + 1), layout="constrained")
+    try:
+        traces: dict[tuple[int, int], Line2D] = {}
+        boundary = None
+        for index, ((k, n, dtype), group) in enumerate(sorted(panels.items()), start=1):
+            axis = figure.add_subplot(
+                rows, columns, index, sharey=figure.axes[0] if figure.axes else None
+            )
+            axis.set_title(f"K={k}, N={n} · {dtype}")
+            sizes: set[int] = set()
+            limits: set[int] = set()
+            for series in group:
+                observed = sorted(series.rows, key=lambda row: row.m)
+                m = [row.m for row in observed]
+                sizes.update(m)
+                key = (series.case.bits, series.case.group_size)
+                color = traces[key].get_color() if key in traces else f"C{len(traces)}"
+                (trace,) = axis.plot(
+                    m,
+                    [series.mismatch_fraction(row) for row in observed],
+                    color=color,
+                    marker=".",
+                    markersize=3,
+                    linewidth=1,
+                    label=f"{key[0]}-bit, group {key[1]}",
+                )
+                traces[key] = trace
+                if series.vector_limit is not None and m[0] <= series.vector_limit <= m[-1]:
+                    limits.add(series.vector_limit)
+            for limit in sorted(limits):
+                boundary = axis.axvline(
+                    limit,
+                    color="0.4",
+                    linestyle="--",
+                    linewidth=1,
+                    zorder=1,
+                    label="Predicted vector limit (MLX source)",
+                )
+            if len(sizes) <= 6:
+                axis.set_xticks(sorted(sizes))
+            axis.grid(axis="y", alpha=0.2)
+        figure.axes[0].set_ylim(bottom=0)
+        figure.supxlabel("Rows in input matrix (M)")
+        figure.supylabel("Fraction of probe output words differing from M=1")
+        handles = [traces[key] for key in sorted(traces)]
+        if boundary is not None:
+            handles.append(boundary)
+        figure.legend(
+            handles=handles, loc="outside upper center", ncols=min(2 * columns, len(handles))
+        )
         figure.savefig(path, format=path.suffix.lstrip(".") or "png")
     finally:
         plt.close(figure)

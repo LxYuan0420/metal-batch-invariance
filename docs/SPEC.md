@@ -72,6 +72,35 @@ Plots, when matplotlib is installed: a histogram of first-divergence indexes, id
 
 "Bitwise equal" means the float bits of each real row match the batch-1 reference after `mx.eval`. The default MLX operator is timed on the same shapes so the report shows whether the stock kernel already matches, and what the invariant path costs.
 
+### Quantized matmul dispatch sweep
+
+On an Apple Silicon Mac, install the Metal and development dependencies, then run:
+
+```bash
+uv sync --frozen --extra metal --group dev
+uv run mbi bench --op quantized_matmul --m-range 1:256 --out results/qmm.json
+```
+
+The command writes a JSON table with the input and weight seeds, plus a PNG.
+For a smoke test, add `--quick` and use `--m-range 1:4`. Each case fixes the
+weights, probe vector and fillers. At each M, separate calls place the probe
+at the first, middle and last slots. Moving it preserves the order of the
+other M−1 input vectors. Overlapping slots count once. Equality compares the
+stored float bits, including signed zero. The figure shows the fraction of
+differing output elements across those slots.
+
+The full sweep crosses 4- and 8-bit weights, groups of 32, 64, and 128,
+and fp16 and bf16 activations. It covers (K, N) projections of
+(2048, 2048), (4096, 4096), and (4096, 11008). Each JSON series lists the
+matching M values and the first divergence in the requested interval.
+`predicted_vector_limit` records the value of `get_qmv_batch_limit(K, N)`
+for the recorded MLX source revision and GPU architecture. On MLX 0.32.4 it
+separates the vector and matrix dispatch families for this sweep. MLX 0.32.5
+can select other kernels before it tests the threshold. The report marks an
+onset at that threshold only when all smaller M values were tested and matched. A partial range can leave this field null.
+Identifying the exact kernel requires a trace. With an unknown source or
+architecture the threshold is null and the comparison still runs.
+
 ## Layer bisect
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.
