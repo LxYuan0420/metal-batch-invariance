@@ -73,3 +73,19 @@ def test_hidden_vector_selects_batch_and_position() -> None:
 def test_hidden_vector_takes_the_last_row_of_a_sequence() -> None:
     assert hidden_vector([[1.0, 2.0], [3.0, 4.0]]) == (3.0, 4.0)
     assert hidden_vector(([5.0, 6.0], "cache")) == (5.0, 6.0)
+
+
+def test_mlx_shaped_block_reads_only_the_probe_vector() -> None:
+    import numpy as np
+
+    class Prefill:
+        ndim = 3
+
+        def __getitem__(self, index: tuple[int, int]) -> np.ndarray:
+            assert index == (1, 1)
+            return np.array([8.0, 9.0])
+
+        def tolist(self) -> None:
+            pytest.fail("transferred the entire prefill")
+
+    assert hidden_vector(Prefill(), batch_index=1, position=1) == (8.0, 9.0)

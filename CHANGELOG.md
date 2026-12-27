@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Locate the first differing Qwen2 or Llama prefill operation with `mbi bisect --granularity op`. The report records exact output-word agreement and the largest absolute difference at each tap.
+
 - Measure RMSNorm, softmax, RoPE, embedding and vocabulary projection against each probe row run alone.
 
 - Add a stock Metal attention benchmark with per-row bitwise comparisons for causal and sliding masks during prefill and decode.

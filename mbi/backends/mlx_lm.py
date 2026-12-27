@@ -87,8 +87,7 @@ class MlxLmBackend:
         self, prompts: list[str]
     ) -> tuple[object, _BatchTokenizer, list[list[int]]]:
         batch_size(prompts)
-        model, tokenizer = self._loaded()
-        encoded = [_encode(tokenizer, prompt) for prompt in prompts]
+        model, tokenizer, encoded = self.prefill_inputs(prompts)
         # BatchGenerator begins decoding a row as soon as its prefill completes.
         # Its last prompt token is processed separately on the first decode forward.
         prefill_steps = {len(range(0, len(ids) - 1, _PREFILL_STEP_SIZE)) for ids in encoded}
@@ -97,7 +96,14 @@ class MlxLmBackend:
                 "mlx-lm prompts need different numbers of prefill steps; "
                 "these rows cannot start decoding in one batch"
             )
-        return model, cast(_BatchTokenizer, tokenizer), encoded
+        return model, tokenizer, encoded
+
+    def prefill_inputs(
+        self, prompts: Sequence[str]
+    ) -> tuple[object, _BatchTokenizer, list[list[int]]]:
+        """Load the checkpoint and tokenize rows using the generation path's BOS policy."""
+        model, tokenizer = self._loaded()
+        return model, cast(_BatchTokenizer, tokenizer), [_encode(tokenizer, p) for p in prompts]
 
     def close(self) -> None:
         self._sampling_binding()

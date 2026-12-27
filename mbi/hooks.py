@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 
 def trace_layers(
@@ -104,6 +104,9 @@ def hidden_vector(
         return tuple(float(item) for item in value[position])
     tolist = getattr(value, "tolist", None)
     if callable(tolist):
+        # A real prefill has shape [batch, sequence, hidden]. Transfer only the probe vector.
+        if getattr(value, "ndim", None) == 3:
+            return tuple(cast(Any, value)[batch_index, position].tolist())
         return hidden_vector(tolist(), batch_index=batch_index, position=position)
     raise TypeError("layer output has no hidden vector")
 

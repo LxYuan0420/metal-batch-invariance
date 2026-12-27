@@ -147,3 +147,29 @@ batch size:
 first layer flag off:
 first layer flag on:
 ```
+
+### First differing prefill operations on M2 Max
+
+The stock MLX-LM prefill ran prompt `p000` alone and at slot 0 in a batch
+of 32. Each tap reads the same prompt's last real token. The run used
+MLX and MLX Metal 0.32.5 and MLX-LM 0.32.2.
+
+| Checkpoint | Activation | Probe tokens / padded batch width | First differing tap | Max absolute gap at that tap | Taps compared |
+| --- | --- | ---: | --- | ---: | ---: |
+| Qwen2.5-0.5B-Instruct-4bit | fp16 | 16 / 117 | `layers.0.self_attn.attention_output` | 0.00000762939453125 | 240 |
+| SmolLM2-135M-Instruct (Llama) | bf16 | 17 / 120 | `layers.1.self_attn.attention_output` | 0.00390625 | 300 |
+
+The attention tap reads the input to the output projection. Earlier tokens'
+keys and values can affect this tap even when the final token's projections
+match. Isolating a kernel requires comparing the complete operands presented
+to it. The archive contains both checkpoint revisions, the prompt checksum,
+and the ordered equality and distance measurements.
+[Per-operation results](bisect-ops-m2-max-mlx-0.32.5.json.gz)
+
+With `MODEL` set to a local snapshot of the recorded checkpoint, run
+
+```bash
+mbi bisect --backend mlx-lm --model "$MODEL" --granularity op \
+  --prompts data/prompts.jsonl --prompt-index 0 --batch-size 32 --slot 0 \
+  --tol 0 --out runs/bisect-op.json
+```

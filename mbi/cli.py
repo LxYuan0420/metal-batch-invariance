@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from collections.abc import Generator, Sequence
@@ -14,10 +15,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from mbi import invariant
+from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
-from mbi.bisect import FakeLayerSource, first_diverging_layer
+from mbi.bisect import FakeLayerSource, LayerActivation, compare_ops, first_diverging_layer
+from mbi.hooks import capture_mlx_prefill
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
@@ -128,9 +131,10 @@ def _parser() -> argparse.ArgumentParser:
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
-    bisect = sub.add_parser("bisect", help="find the first diverging layer")
+    bisect = sub.add_parser("bisect", help="find the first diverging block or operation")
     bisect.add_argument("--backend", default="fake", choices=("fake", "mlx-lm"))
     bisect.add_argument("--model", default=None)
+    bisect.add_argument("--granularity", choices=("block", "op"), default="block")
     bisect.add_argument("--prompts", type=Path, default=None)
     bisect.add_argument("--prompt-index", type=int, default=0)
     bisect.add_argument("--batch-size", type=int, default=4)
@@ -445,21 +449,32 @@ def _cmd_bench(args: argparse.Namespace) -> int:
 
 
 def _cmd_bisect(args: argparse.Namespace) -> int:
+    if args.backend == "mlx-lm" and not args.model:
+        raise ValueError("--backend mlx-lm requires --model")
     prompts_path = repo_prompts_path() if args.prompts is None else Path(args.prompts)
     prompts = load_prompts(prompts_path)
     index = int(args.prompt_index)
     if not 0 <= index < len(prompts):
         raise ValueError("prompt index is outside the set")
-    batch = assemble_batch(prompts, index, int(args.batch_size), int(args.slot))
+    if not math.isfinite(args.tol) or args.tol < 0:
+        raise ValueError("--tol must be finite and nonnegative")
+    if same_path(prompts_path, args.out):
+        raise ValueError("--out must differ from the prompt input")
+    batch = assemble_batch(prompts, index, args.batch_size, args.slot)
+    if args.granularity == "op":
+        if args.backend != "mlx-lm":
+            raise ValueError("--granularity op requires --backend mlx-lm")
+        return _bisect_ops(args, batch, prompts[index].prompt_id, prompts_path)
     backend = str(args.backend)
     if backend == "fake":
         source = FakeLayerSource(diverge_at=int(args.diverge_at))
         solo = source.capture([prompts[index].text])[0]
         grouped = source.capture(list(batch))[int(args.slot)]
     elif backend == "mlx-lm":
-        raise RuntimeError(
-            "mlx-lm bisect needs a Mac and a model load; the hook is capture_mlx_prefill"
-        )
+        with closing(MlxLmBackend(args.model)) as engine:
+            model, _, tokens = engine.prefill_inputs(batch)
+            solo = _mlx_blocks(model, [tokens[args.slot]], slot=0)
+            grouped = _mlx_blocks(model, tokens, slot=args.slot)
     else:
         raise ValueError(f"unknown backend {backend}")
     found = first_diverging_layer(solo, grouped, tol=float(args.tol))
@@ -476,6 +491,56 @@ def _cmd_bisect(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"first layer {found} -> {out}")
+    return 0
+
+
+def _mlx_blocks(
+    model: object, tokens: Sequence[Sequence[int]], *, slot: int
+) -> tuple[LayerActivation, ...]:
+    return tuple(
+        LayerActivation(f"layer.{i}", i, values)
+        for i, values in enumerate(capture_mlx_prefill(model, tokens, slot=slot))
+    )
+
+
+def _bisect_ops(
+    args: argparse.Namespace, batch: Sequence[str], prompt_id: str, prompts_path: Path
+) -> int:
+    from mbi.op_taps import capture_mlx_ops
+
+    out = Path(args.out)
+    figure = out.with_suffix(".png")
+    if out.suffix.lower() != ".json" or same_path(out, figure) or same_path(prompts_path, figure):
+        raise ValueError("operator bisect needs a distinct .json output and sibling .png")
+    _check_output_files([out, figure])
+    with _plot_import("the operator bisect figure"):
+        from mbi.plot import plot_op_differences
+    with closing(MlxLmBackend(args.model)) as engine:
+        model, _, tokens = engine.prefill_inputs(batch)
+        solo = capture_mlx_ops(model, [tokens[args.slot]], slot=0)
+        grouped = capture_mlx_ops(model, tokens, slot=args.slot)
+    rows = compare_ops(solo, grouped)
+    first = next((row.name for row in rows if not row.bitwise_equal), None)
+    payload = {
+        "model": args.model,
+        "prompt_id": prompt_id,
+        "batch_size": len(batch),
+        "slot": args.slot,
+        "probe_tokens": len(tokens[args.slot]),
+        "batch_token_width": max(map(len, tokens)),
+        "chip": apple_chip(),
+        "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
+        "first_bitwise_op": first,
+        "first_op_above_tol": next((row.name for row in rows if row.max_abs_diff > args.tol), None),
+        "tol": args.tol,
+        "ops": [asdict(row) for row in rows],
+    }
+    with _staged_outputs([out, figure]) as staged:
+        staged[out].write_text(
+            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        plot_op_differences(rows, staged[figure])
+    print(f"first bitwise difference: {first} -> {out}, {figure}")
     return 0
 
 

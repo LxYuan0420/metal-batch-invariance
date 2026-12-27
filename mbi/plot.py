@@ -17,6 +17,7 @@ from mbi.metrics import PairMetric
 if TYPE_CHECKING:
     from matplotlib.lines import Line2D
 
+    from mbi.bisect import OpComparison
     from mbi.microbench.qmm_compare import QmmSeries, QmmStudy
     from mbi.perf import PerfRun
 
@@ -169,3 +170,20 @@ def _latency(path: Path, pairs: Sequence[PairMetric]) -> None:
     figure.tight_layout()
     figure.savefig(path)
     plt.close(figure)
+
+
+def plot_op_differences(rows: Sequence[OpComparison], path: Path) -> None:
+    """Show the largest probe-vector difference at each tap in execution order."""
+    figure, axis = plt.subplots(figsize=(9, 3.5), layout="constrained")
+    try:
+        axis.plot(range(len(rows)), [row.max_abs_diff for row in rows], linewidth=1)
+        axis.set_xlabel("Operator in execution order (zero-based)")
+        axis.set_ylabel("Maximum absolute difference")
+        axis.set_ylim(bottom=0)
+        first = next((i for i, row in enumerate(rows) if not row.bitwise_equal), None)
+        if first is not None:
+            axis.axvline(first, color="C1", linestyle="--", label=rows[first].name)
+            axis.legend()
+        figure.savefig(path, format="png")
+    finally:
+        plt.close(figure)

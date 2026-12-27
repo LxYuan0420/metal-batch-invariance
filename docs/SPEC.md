@@ -201,6 +201,10 @@ are each compared with an independent one-row call on that exact input.
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.
 
+For Qwen2 and Llama blocks in MLX-LM, add `--granularity op` to capture the probe vector at ten points per block. They include the input norm, query/key/value projections, attention output immediately before the output projection, the output projection, the post-attention norm and the MLP gate/up/down projections. Taps run during causal prefill at the last real token in the selected row. Other block classes produce an unsupported-adapter error.
+
+The ordered JSON table records the activation dtype, exact byte equality and maximum absolute difference for each tap. `first_bitwise_op` can precede `first_op_above_tol`, for example when only the sign bit of zero changes. The sibling PNG plots the absolute difference along execution depth. The table identifies the earliest observed difference at a tap. Use the operator benchmarks to isolate a kernel. This command requires MLX-LM and matplotlib.
+
 ## Success criteria
 
 On the 100-prompt set, greedy, batch 1 against batch 32 (slot 0), with the invariant mode on:

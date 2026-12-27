@@ -151,7 +151,7 @@ The harness compares a prompt to itself. Batch size 1 is the reference. Larger b
 
 The operator bench uses fixed operands and compares a probe row's output bits at different batch sizes. See the [measurement specification](docs/SPEC.md) for the operators exercised by the quick run.
 
-Layer bisect hooks mlx-lm transformer blocks and compares the last non-padding token. It finds the first block that moved. It does not by itself name the GEMM inside that block; the operator bench is what isolates the GEMM.
+Layer bisect compares the last real token of the same prompt alone and in a batch. Add `--granularity op` on a Qwen2 or Llama checkpoint to find the first norm, attention or MLP tap with different bits. The JSON table and its sibling PNG show how the difference changes through the model.
 
 ## What is verified where
 
