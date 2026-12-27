@@ -113,6 +113,17 @@ Of 126 cells, 20 changed, covering 960 mismatching request rows. The heatmap
 labels show the batched and solo partition counts for each cell.
 [Partition heatmap](paged-decode-m2-max-v0.34.0.png) · [Native dispatch and row results](paged-decode-m2-max-v0.34.0.json.gz) · [Method](../docs/SPEC.md#native-paged-attention-decode)
 
+### Row-wise operators and vocabulary projection on M2 Max
+
+On MLX 0.32.4, RMSNorm, softmax, RoPE and embedding lookups each matched all
+1,096,704 output words compared across the sampled first, middle and last
+rows. These measurements found no need for a replacement kernel on the
+tested shapes. The tied vocabulary projection differed at two rows in all
+eight hidden-width and dtype combinations. In total, 20,108 of its 9,216,000
+compared words changed.
+
+[Verdicts by operator, width and dtype](row-ops-m2-max-mlx-0.32.4.md) · [Per-slot measurements](row-ops-m2-max-mlx-0.32.4.json.gz)
+
 ### Other operator measurements
 
 `uv run mbi bench --out results/ops.json`

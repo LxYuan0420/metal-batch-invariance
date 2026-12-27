@@ -29,6 +29,8 @@ results/**
 !results/sdpa-m2-max-mlx-0.32.4.md
 !results/paged-decode-m2-max-v0.34.0.json.gz
 !results/paged-decode-m2-max-v0.34.0.png
+!results/row-ops-m2-max-mlx-0.32.4.json.gz
+!results/row-ops-m2-max-mlx-0.32.4.md
 !results/qmm-m2-max-mlx-0.32.4.png
 
 # Editors and OS

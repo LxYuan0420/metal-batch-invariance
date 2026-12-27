@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measure RMSNorm, softmax, RoPE, embedding and vocabulary projection against each probe row run alone.
+
 - Add a stock Metal attention benchmark with per-row bitwise comparisons for causal and sliding masks during prefill and decode.
 
 - `mbi bench --op paged_decode` compares the engine's native paged attention with solo execution and records the selected dispatch for both.

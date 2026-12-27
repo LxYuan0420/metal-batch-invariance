@@ -118,7 +118,7 @@ def _parser() -> argparse.ArgumentParser:
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument(
         "--op",
-        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode"),
+        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode", "row_ops"),
         help="run a targeted operator sweep",
     )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
@@ -221,6 +221,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     paths = [prompts_path, *outputs]
     if any(same_path(a, b) for a, b in combinations(paths, 2)):
         raise ValueError("prompt and output paths must be distinct")
+    _check_output_files(outputs)
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
@@ -264,6 +265,13 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_output_files(outputs: Sequence[Path]) -> None:
+    """Reject directories before opening a backend or touching the filesystem."""
+    for path in outputs:
+        if path.is_dir():
+            raise ValueError(f"output path is a directory: {path}")
+
+
 @contextmanager
 def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None, None]:
     """Publish each output only after all requested files have rendered."""
@@ -274,6 +282,7 @@ def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None
             temp_dir = stack.enter_context(TemporaryDirectory(dir=path.parent))
             staged[path] = Path(temp_dir) / path.name
         yield staged
+        _check_output_files(outputs)
         for path, temp_path in staged.items():
             temp_path.replace(path)
 
@@ -358,23 +367,37 @@ def _cmd_dense_bench(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_sdpa_bench(args: argparse.Namespace) -> int:
+def _cmd_table_bench(args: argparse.Namespace) -> int:
     if args.repeats is not None:
         raise ValueError("--repeats applies to the timed operator benchmark")
     path = Path(args.out)
     table = path.with_suffix(".md")
     if path.suffix.lower() != ".json" or same_path(path, table):
-        raise ValueError("the SDPA sweep needs a distinct .json output and sibling .md")
-    from mbi.microbench.sdpa_report import render_table
-    from mbi.microbench.sdpa_study import measure
+        raise ValueError(f"the {args.op} study needs a distinct .json output and sibling .md")
 
-    study = measure(quick=args.quick)
+    _check_output_files([path, table])
+    if args.op == "sdpa":
+        from mbi.microbench.sdpa_report import render_table
+        from mbi.microbench.sdpa_study import measure as measure_sdpa
+
+        attention = measure_sdpa(quick=args.quick)
+        payload: object = attention
+        markdown = render_table(attention)
+        summary = f"{len(attention['cases'])} SDPA cases"
+    else:
+        from mbi.microbench.row_ops import measure as measure_rows
+        from mbi.microbench.row_report import render_row_report
+
+        rows = measure_rows(quick=args.quick)
+        payload = rows
+        markdown = render_row_report(rows)
+        summary = f"{len(rows['series'])} operator series"
     with _staged_outputs([path, table]) as staged:
         staged[path].write_text(
-            json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
-        staged[table].write_text(render_table(study), encoding="utf-8")
-    print(f"Measured {len(study['cases'])} SDPA cases -> {path}, {table}")
+        staged[table].write_text(markdown, encoding="utf-8")
+    print(f"Measured {summary} -> {path}, {table}")
     return 0
 
 
@@ -411,8 +434,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         return _cmd_qmm_bench(args)
     if args.m_range is not None:
         raise ValueError("--m-range requires --op matmul or quantized_matmul")
-    if args.op == "sdpa":
-        return _cmd_sdpa_bench(args)
+    if args.op in {"sdpa", "row_ops"}:
+        return _cmd_table_bench(args)
     repeats = None if args.repeats is None else int(args.repeats)
     rows = run_bench(quick=bool(args.quick), repeats=repeats)
     write_rows(Path(args.out), rows)

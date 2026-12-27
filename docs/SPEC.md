@@ -183,6 +183,20 @@ sibling PNG shows the fraction of mismatching rows and both partition counts.
 The study also records the loaded native extension's SHA-256, the detected GPU
 core count and the engine's minimum decode grid. Run with default routing.
 
+### Row-wise operators and the language-model head
+
+Run `uv run mbi bench --op row_ops --out runs/row-ops.json` on Metal for the fixed
+RMSNorm, softmax, RoPE, embedding and dense vocabulary-projection grid. The JSON
+records the runtime, seeds and mismatch counts at each sampled slot. The sibling
+Markdown table reports the first **tested** row count with different output bits.
+Use `--quick` for the small two-dtype smoke grid.
+
+Full runs use 1, 2, 3, 4, 8, 16, 31, 32, 33, 64, 128, 1024 and 4096 rows at
+hidden widths 896, 2048, 4096 and 8192 in fp16 and bf16. RoPE uses the same
+nonzero sequence position for each row. Embedding and the tied language-model
+head use a 32,000-entry vocabulary. The selected first, middle and last rows
+are each compared with an independent one-row call on that exact input.
+
 ## Layer bisect
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.

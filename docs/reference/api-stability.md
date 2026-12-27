@@ -45,6 +45,8 @@ help shows which options take values and lists the available choices.
 The provisional standalone command `python -m mbi.spec generate` writes and
 checks the versioned [kernel reference vectors](invariance-spec.md).
 
+`bench --op row_ops` writes a JSON measurement file and a sibling Markdown table.
+
 The base install runs the fake backend and reads reports using the standard
 library. Plot options need matplotlib. The MLX backend, operator benchmarks
 and greedy sampler need MLX on Apple Silicon. The engine backend needs its
