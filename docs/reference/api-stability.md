@@ -1,0 +1,74 @@
+# API stability
+
+## Package versions and deprecations
+
+During 0.x development, minor releases can change public interfaces. Pin the
+minor version when integrating the CLI or Python API and read the changelog
+before upgrading. Patch releases carry compatible fixes.
+
+Starting with 1.0, public command spellings, Python import paths, call
+signatures and documented behavior stay compatible across minor and patch
+releases. Removing an interface or making an incompatible change requires a
+major release and at least one full minor release of advance warning. During
+that period the old interface still works. A deprecated Python call emits
+`DeprecationWarning` at the caller. A deprecated CLI invocation warns on
+stderr. The changelog gives the replacement and migration steps.
+
+Provisional interfaces can evolve in a minor release, including after 1.0.
+Pin the package version when depending on their exact behavior or output.
+
+## CLI
+
+Use `mbi` or `python -m mbi`. The top level and every subcommand accept `-h`
+and `--help`. Positional arguments appear in calling order below. Command
+help shows which options take values and lists the available choices.
+
+| Public command and positional arguments | Required options | Optional options |
+| --- | --- | --- |
+| `run` | `--out` | `--backend`, `--model`, `--quantization`, `--prompts`, `--batch-sizes`, `--max-num-seqs`, `--slots`, `--max-tokens`, `--top-logprobs`, `--seed`, `--limit`, `--repeat-control`, `--diverge-at` |
+| `replay RUN` | `--out` | `--prompts` |
+| `sweep CONFIG` | `--out` | — |
+| `sweep-report DIRECTORY` | — | — |
+| `report RUN` | `--report` | `--json`, `--plots` |
+| `compare REFERENCE CANDIDATE` | `--report` | `--json`, `--plots` |
+
+| Provisional measurement command | Required options | Optional options |
+| --- | --- | --- |
+| `perf` | `--out` | `--backend`, `--model`, `--prompts`, `--batch-sizes`, `--max-tokens`, `--warmups`, `--repeats`, `--mode` or `--compare`, `--report`, `--plot` |
+| `bench` | `--out` | `--op`, `--m-range`, `--quick`, `--repeats` |
+| `bisect` | `--out` | `--backend`, `--model`, `--prompts`, `--prompt-index`, `--batch-size`, `--slot`, `--diverge-at`, `--tol` |
+
+The base install runs the fake backend and reads reports using the standard
+library. Plot options need matplotlib. The MLX backend, operator benchmarks
+and greedy sampler need MLX on Apple Silicon. The engine backend needs its
+own installed plugin. The provisional float64 reference uses NumPy.
+
+Report JSON, Markdown tables and figures are unversioned, including those
+produced by the public reporting commands. Their fields, columns and layout
+may change. Use the run JSONL contract for long-lived data integrations.
+
+## Python
+
+- **Package version.** Read `mbi.__version__`.
+- **Registry.** `mbi.invariant.__all__` exposes `ENV_VAR`, `KNOWN_OPS`,
+  `SupportsFn`, `OpReplacement`, `InvariantRegistry` and `env_requested`.
+  It also exposes the process-wide registry's methods as functions. Those
+  same public methods on `InvariantRegistry` are `register`, `unregister`,
+  `registered_ops`, `get`, `supports`, `enable`, `disable`, `is_enabled`,
+  `snapshot`, `use_invariant` and `init_batch_invariance`. [Registry usage](invariant-mode.md)
+- **Greedy sampling.** Import `greedy_sample`, `GreedySample` and `supports`
+  from `mbi.invariant.sampling`. A `GreedySample` exposes `token_ids`,
+  `centered_logits` and `chosen_logprobs`. [Sampling semantics](../explanation/sampling.md)
+- **Provisional kernel helpers.** Import `tile_spans` and `kv_chunks` from
+  `mbi.kernels.plan` and `sequential_matmul` from `mbi.kernels.reference`.
+  Other Python modules and unlisted names are implementation details.
+
+## Run files
+
+Run JSONL uses its own `MAJOR.MINOR` version in the manifest's `schema_version`
+field. A schema minor adds features while preserving readability of older
+files in that major. An incompatible file-format change requires a new schema
+major. Today's writer emits `"1.3"`. The reader accepts `"1.0"` through
+`"1.3"` and treats the legacy integer `1` as `"1.0"`. It rejects a newer
+minor or an unknown major. Upgrade the reader before consuming files from a
+newer schema. [Run JSONL schema](run-schema.md)

@@ -7,6 +7,8 @@ reads the batch size.
 
 from __future__ import annotations
 
+__all__ = ["kv_chunks", "tile_spans"]
+
 
 def tile_spans(rows: int, tile: int) -> tuple[tuple[int, int], ...]:
     """Return half-open row tiles, padding only the last tile to its full width."""

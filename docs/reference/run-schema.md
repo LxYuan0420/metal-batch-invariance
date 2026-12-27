@@ -102,6 +102,6 @@ When enabled, each generation also stores a `repeat_control` object with integer
 1. Rejects `RUN.jsonl` and `--out` pointing to the same file (including relative aliases, symlinks, and hard links).
 2. Validates `schema_version` before parsing the rest of the manifest.
 3. Resolves the prompt file in order: `--prompts PATH` if given, else `<run-dir>/prompts/<prompts_sha256>.jsonl` when `prompts_sha256` is a 64-char hex digest and the file stays inside `<run-dir>/prompts/`, else `data/prompts.jsonl`. Verifies the SHA-256 digest before running.
-4. Compares recorded `packages` against currently installed packages and warns on every drifted package (`VersionDriftWarning` in Python, `stderr` line in the CLI) without suppressing backend warnings.
+4. Compares recorded `packages` against currently installed packages and warns on every drifted package (standard error in the CLI, the internal `VersionDriftWarning` category in Python) without suppressing backend warnings.
 5. Restores the recorded invariant mode and checks the installed operation names before generating. A missing or extra replacement fails replay. Earlier schema versions replay in stock mode.
 6. Writes a fresh JSONL file atomically with current timestamps, installed package metadata, and the current schema version.
