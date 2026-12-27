@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Provenance: Project fixed-tile and KV-chunk reference from caa262d.
+
 """Where a batch-invariant implementation is allowed to look.
 
 A tile always has the same row count, including the last tile, which is
