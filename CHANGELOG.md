@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add tested source patches for vLLM and vLLM-Metal 0.34.0 that preserve a request's disabled top-p filter in mixed batches.
+
 - Fix false token differences and logprob gaps when comparing multi-batch runs. Reports now reject duplicate prompt, batch and slot measurements. Use `--repeat-control` for repeated trials.
 
 - Publish portable dense reference vectors and a standard-library command to verify their checksums.

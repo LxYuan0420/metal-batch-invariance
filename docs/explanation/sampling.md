@@ -59,3 +59,80 @@ The run manifest records `mlx_lm.greedy_sampling` in `invariant.swapped_ops`. Th
 Call `mbi.invariant.sampling.greedy_sample(logits)` for the same computation on a two-dimensional MLX array. Use `result.token_ids` and `result.chosen_logprobs` to read the two batch-length arrays. Each row needs a finite maximum. Negative infinity can mask other entries. One finite choice yields exactly positive zero as its logprob.
 
 The Metal tests compare chosen-logprob bits at every batch size from 1 through 64 for identical input rows, across fp16, bf16, and fp32. Model layers can still produce different input logits for different batch shapes. The vLLM-Metal engine has a separate sampling path.
+
+## Processors and per-request seeds in vLLM-Metal 0.34.0
+
+A processor can change the winning token even when every input logit is identical
+between the solo and batched runs. To test row isolation, hold the target's logits,
+history and parameters fixed, then move it among requests with different state.
+For structured output, compare the full masked row and check neighboring rows too.
+
+The checks below ran on an Apple M2 Max with MLX `0.32.4`, vLLM `0.34.0+cpu`,
+vLLM-Metal `0.34.0` and PyTorch `2.16.0.dev20261013`. The target occupied
+first, middle and last slots at batch sizes 1, 2, 7 and 32.
+
+| Operation | Observed result |
+| --- | --- |
+| Allowed token IDs and bad words | The full masked row and greedy winner matched the expected values. A multi-token ban applied only after the matching suffix. |
+| Minimum tokens and logit bias | The stop token was masked before the minimum and available at the minimum. A positive bias changed the winner at every placement. |
+| Presence, frequency and repetition penalties | The processed logits matched the expected values for prompt-only tokens and repeated output tokens, including negative logits. |
+| Temperature, top-k, top-p and min-p | The CPU sampler preserved the two eligible tokens and the target's twelve seeded draws. A disabled top-p row has the separate tail failure below. |
+| Structured grammar mask | On both the MLX CPU and Metal GPU streams, the full masked tensor matched the expected values at all four widths. The scheduler's request ID selected its bitmask, and only the last row of the prefill chunk changed. |
+
+The native GPU sampler reproduced the same 16 target draws at each placement
+for four configurations: unfiltered, top-k, top-p and min-p. The 1,025-token
+vocabulary spans two sampler blocks. The test exercises mixed seeded and
+unseeded neighbors and fails if the target falls back to PyTorch. Both stock
+and patched packages passed these four cases. The complete Metal run had
+23 passes and five expected failures on stock packages. With both patches
+applied, all 28 checks passed with expected failures enforced.
+
+For an eligible native random batch, the plugin derives a row's key from its
+explicit seed and the number of tokens that row has already generated. In the
+PyTorch CPU sampler the request owns a generator whose state advances with its
+draws. Reproducing a draw requires the same sampling path, input logits,
+parameters and request position or generator state. Requesting sample logprobs,
+or adding a neighbor that requires a CPU-only processor, can switch the batch
+to PyTorch. MLX and PyTorch use different random streams. Without a request
+seed, scheduling and other requests can consume shared random draws.
+
+The Metal runner rejects custom logits processors. Its normal sampling metadata
+leaves the optional thinking-budget hook unset. The table covers operations the
+pinned runner can actually select.
+
+### A finite tail with top-p disabled
+
+With logits `[1, 0, -120]` and `top_p=1`, the pinned CPU sampler returns
+`-121.31326293945312` for token 2 in processed-logprob mode when sampled alone.
+Add one request with `top_p=0.6` and that same entry becomes `-inf`. Token 0
+still wins. Its chosen logprob stays at `-0.31326165795326233`, and asking for
+raw logprobs preserves the finite tail in both placements. The same finite-tail
+failure occurred for a seeded random target with temperature 1 and seed 8.
+
+The softmax probability of token 2 rounds to zero in float32. Grouping the
+requests activates vLLM's top-p filter for the batch. On a row with `p=1`,
+the stock comparison removes cumulative probabilities at or below zero.
+The correction gives disabled rows a cutoff of negative infinity, while rows
+with an active filter keep their original threshold. The Metal plugin imports
+this operation from vLLM. [Patch for the vLLM 0.34.0 PyTorch implementation](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/patches/vllm-0.34.0-top-p.patch)
+
+The native MLX filter has a different failure before the random draw. With
+`top_k=3` and logits `[0, -20, -21, -100]`, a target with `top_p=1`
+retained tokens 0, 1 and 2 in isolation. Adding a row with `top_p=0.5`
+left only token 0 eligible on both rows. Here the small probabilities are
+positive, but float32 cumulative probability rounds to one. Giving disabled
+rows an infinite cutoff preserves their top-k candidates. This probe measures
+the set presented to the native draw. [Patch for the vLLM-Metal 0.34.0 MLX implementation](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/patches/vllm-metal-0.34.0-top-p.patch)
+
+To verify both corrections, apply each source patch to its corresponding
+0.34.0 checkout and use those checkouts in the test environment. Run the
+regression from this project.
+
+```sh
+pytest -m metal tests/test_processors_invariant.py --runxfail
+```
+
+This command requires both disabled-top-p regressions to pass, including on
+versions with a known failure. Install the Metal plugin in the test environment. The CPU
+sampler tests use PyTorch CPU tensors. The native draw test uses MLX on the GPU.
+The grammar test applies xgrammar's bitmask to the packed logits.

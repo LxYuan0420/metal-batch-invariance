@@ -1,0 +1,13 @@
+--- a/vllm/v1/sample/ops/topk_topp_sampler.py
++++ b/vllm/v1/sample/ops/topk_topp_sampler.py
+@@ -253,7 +253,9 @@
+         # Apply top-p.
+         probs_sort = logits_sort.softmax(dim=-1)
+         probs_sum = torch.cumsum(probs_sort, dim=-1, out=probs_sort)
+-        top_p_mask = probs_sum <= 1 - p.unsqueeze(dim=1)
++        # p=1 disables this row's filter even when fp32 tail probabilities underflow.
++        cutoff = torch.where(p == 1, -torch.inf, 1 - p)
++        top_p_mask = probs_sum <= cutoff.unsqueeze(dim=1)
+         # at least one
+         top_p_mask[:, -1] = False
+         logits_sort.masked_fill_(top_p_mask, -float("inf"))
