@@ -4,6 +4,8 @@ Measure, locate, and remove batch-size nondeterminism in vllm-metal (vLLM on App
 
 The same prompt, decoded greedily, can emit different tokens at batch size 1 and batch size 32. This repository is the harness, the operator microbenchmarks, and a flag-gated set of batch-invariant MLX kernels for that bug.
 
+See the [API stability policy](docs/reference/api-stability.md) for supported commands, Python imports and the run-file compatibility rules.
+
 ## The problem
 
 Greedy decoding is a function of the logits. On Metal, several kernels choose their implementation from the shape of the batch. A different kernel is a different floating-point reduction order. The values move by a few ulps. When two candidate tokens are close, the argmax flips, and every later token diverges.

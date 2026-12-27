@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 
-from mbi.microbench.mlx_eval import evaluate
 from mbi.microbench.results import BenchRow
 
 
@@ -16,4 +15,6 @@ def run_bench(*, quick: bool, repeats: int | None = None) -> tuple[BenchRow, ...
         raise ValueError("repeats must be >= 1")
     if importlib.util.find_spec("mlx") is None:
         raise RuntimeError("MLX is not installed; the op bench runs on Apple Silicon")
+    from mbi.microbench.mlx_eval import evaluate
+
     return evaluate(quick=quick, repeats=count)

@@ -217,12 +217,8 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
-        try:
+        with _plot_import("--plot"):
             from mbi.plot import plot_slowdown
-        except ModuleNotFoundError as exc:
-            if exc.name != "matplotlib":
-                raise
-            raise ValueError("--plot requires matplotlib (uv sync --group dev)") from exc
     sizes = parse_batch_sizes(args.batch_sizes)
     prompts = load_prompts(prompts_path)
     prompts_hash = file_sha256(prompts_path)
@@ -285,9 +281,18 @@ def _qmm_row_range(spec: str) -> range:
     return range(first, last + 1)
 
 
-def _cmd_qmm_bench(args: argparse.Namespace) -> int:
-    from mbi.microbench.qmm_sweep import measure
+@contextmanager
+def _plot_import(feature: str) -> Generator[None, None, None]:
+    """Report the optional plotting dependency before any output is written."""
+    try:
+        yield
+    except ModuleNotFoundError as exc:
+        if exc.name != "matplotlib":
+            raise
+        raise ValueError(f"{feature} requires matplotlib (uv sync --group dev)") from exc
 
+
+def _cmd_qmm_bench(args: argparse.Namespace) -> int:
     if args.repeats is not None:
         raise ValueError("--repeats applies to the timed operator benchmark")
     rows = _qmm_row_range(
@@ -302,13 +307,15 @@ def _cmd_qmm_bench(args: argparse.Namespace) -> int:
     if "qmm" in invariant.snapshot()[1]:
         raise ValueError("the quantized matmul dispatch sweep requires the stock MLX operator")
     try:
-        from mbi.plot import plot_qmm
+        from mbi.microbench.qmm_sweep import measure
     except ModuleNotFoundError as exc:
-        if exc.name != "matplotlib":
+        if exc.name != "numpy":
             raise
-        raise ValueError(
-            "the quantized matmul figure requires matplotlib (uv sync --group dev)"
+        raise RuntimeError(
+            "QMM sweep requires NumPy and Metal (uv sync --group dev --extra metal)"
         ) from exc
+    with _plot_import("the quantized matmul figure"):
+        from mbi.plot import plot_qmm
     study = measure(rows, quick=args.quick)
     with _staged_outputs([path, figure]) as staged:
         staged[path].write_text(
@@ -400,6 +407,9 @@ def _emit(
     *,
     controls: dict[str, tuple[Generation, ...]],
 ) -> None:
+    if args.plots is not None:
+        with _plot_import("--plots"):
+            from mbi.plot import write_plots
     report = Path(args.report)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(
@@ -417,8 +427,6 @@ def _emit(
         document.parent.mkdir(parents=True, exist_ok=True)
         document.write_text(render_json(summary, pairs, controls=controls), encoding="utf-8")
     if args.plots is not None:
-        from mbi.plot import write_plots
-
         write_plots(Path(args.plots), pairs)
     identical = summary.n_identical
     total = summary.n_pairs
