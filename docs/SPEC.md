@@ -107,6 +107,33 @@ onset at that threshold only when all smaller M values were tested and matched. 
 Identifying the exact kernel requires a trace. With an unknown source or
 architecture the threshold is null and the comparison still runs.
 
+### Dense matmul dispatch sweep
+
+Run `mbi bench --op matmul --out results/dense.json` on Metal. The full grid
+crosses M=1 through 256, K in {512, 2048, 4096, 14336}, N in
+{512, 2048, 4096, 32000}, and float16 and bfloat16. Use `--quick` for
+K=N=512, or `--m-range START:END` to select an inclusive range of M.
+
+Each case fixes a seeded input matrix X and weight matrix W. Each input row
+first runs alone through `X[i:i+1] @ W.T`. For each M, the harness then
+materializes the entire `X[:M] @ W.T` output before comparing all M rows
+as unsigned 16-bit words. Each measurement records whether every bit matched,
+how many output words differed, and how many rows had a difference.
+
+The path column predicts a family for contiguous X[M,K] and transposed
+W[N,K] from the recorded MLX source and device architecture. On the M2 Max,
+M=1 uses GEMV. With several rows, a small output tile grid and a sufficiently
+long K can select split-K. Other measured shapes use regular GEMM. Wide GEMV
+requires GPU generation 15 or later. An unverified source or ambiguous path
+is labeled `unknown`. A predicted family can use more than one reduction
+order. A kernel trace is needed to identify the actual dispatch.
+
+Add `--compare-locked` to measure a registered `matmul` replacement on the
+same inputs. Its support predicate receives (M,N,K), the MLX dtype name, and
+`None` for quantization. Each supported batch is compared with that
+replacement's own single-row results. When the replacement is missing or
+does not support either shape, its per-shape equality and counts are null.
+
 ## Layer bisect
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.

@@ -11,6 +11,7 @@ import numpy as np
 
 from mbi.batch import slots_for
 from mbi.metal_probe import metal_status
+from mbi.microbench.mlx_eval import output_bits
 from mbi.microbench.qmm_compare import QmmCase, QmmSeries, QmmStudy, compare_probe
 from mbi.microbench.qmm_dispatch import collect_runtime, vector_limit
 
@@ -26,13 +27,6 @@ def _cases(quick: bool) -> Iterator[QmmCase]:
     groups = (64,) if quick else (32, 64, 128)
     for (k, n), width, group, dtype in product(projections, bits, groups, ("float16", "bfloat16")):
         yield QmmCase(k=k, n=n, bits=width, group_size=group, dtype=dtype)
-
-
-def _output_bits(mx: Any, output: Any) -> Any:
-    # Materialize the whole requested M-row projection before reading the probe row.
-    mx.eval(output)
-    words = {mx.float16: mx.uint16, mx.bfloat16: mx.uint16, mx.float32: mx.uint32}
-    return output.view(words[output.dtype])
 
 
 def _measure_case(mx: Any, rows: range, case: QmmCase, limit: int | None) -> QmmSeries:
@@ -52,7 +46,7 @@ def _measure_case(mx: Any, rows: range, case: QmmCase, limit: int | None) -> Qmm
 
     def project_probe(batch: Any, slot: int) -> np.ndarray:
         output = mx.quantized_matmul(batch, *packed, transpose=True, **options)
-        return np.asarray(_output_bits(mx, output)[slot])
+        return np.asarray(output_bits(mx, output)[slot])
 
     expected = project_probe(pool[:1], 0)
     observations = []

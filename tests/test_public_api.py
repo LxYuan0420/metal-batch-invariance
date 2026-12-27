@@ -118,6 +118,8 @@ def test_console_help_needs_only_the_base_install() -> None:
         ((), 1, "MLX is not installed"),
         (("--op", "quantized_matmul"), 1, "NumPy and Metal"),
         (("--op", "quantized_matmul", "--repeats", "2"), 2, "--repeats"),
+        (("--op", "matmul"), 1, "NumPy and Metal"),
+        (("--op", "matmul", "--repeats", "2"), 2, "--repeats"),
     ],
 )
 def test_base_bench_reports_invalid_use_and_missing_engines(

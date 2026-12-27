@@ -74,6 +74,10 @@ def test_comparison_rejects_dtype_conversion_and_implicit_broadcast() -> None:
     "flags",
     [
         ["--m-range", "1:2"],
+        ["--compare-locked"],
+        ["--op", "quantized_matmul", "--compare-locked"],
+        ["--op", "matmul", "--m-range", "257:257"],
+        ["--op", "matmul", "--repeats", "1"],
         ["--op", "quantized_matmul", "--m-range", "2"],
         ["--op", "quantized_matmul", "--m-range", "2:1"],
         ["--op", "quantized_matmul", "--m-range", "0:256"],

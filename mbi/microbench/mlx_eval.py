@@ -10,11 +10,19 @@ from __future__ import annotations
 import importlib
 import math
 import time
+from typing import Any
 
 import numpy as np
 
 from mbi.microbench.cases import DecodeShape, MatmulShape, decode_shapes, dense_shapes, quant_shapes
 from mbi.microbench.results import BenchRow, timing_stats
+
+
+def output_bits(mx: Any, output: Any) -> Any:
+    """Materialize the whole projection before exposing its stored output words."""
+    mx.eval(output)
+    words = {mx.float16: mx.uint16, mx.bfloat16: mx.uint16, mx.float32: mx.uint32}
+    return output.view(words[output.dtype])
 
 
 def evaluate(*, quick: bool, repeats: int) -> tuple[BenchRow, ...]:

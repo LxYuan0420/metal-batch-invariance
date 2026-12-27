@@ -116,8 +116,13 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--report", type=Path, help="also save the Markdown table")
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
-    bench.add_argument("--op", choices=("quantized_matmul",), help="run a targeted operator sweep")
+    bench.add_argument(
+        "--op", choices=("matmul", "quantized_matmul"), help="run a targeted operator sweep"
+    )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
+    bench.add_argument(
+        "--compare-locked", action="store_true", help="also compare a registered dense matmul"
+    )
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
@@ -271,7 +276,10 @@ def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None
             temp_path.replace(path)
 
 
-def _qmm_row_range(spec: str) -> range:
+def _bench_row_range(args: argparse.Namespace) -> range:
+    if args.repeats is not None:
+        raise ValueError("--repeats applies to the timed operator benchmark")
+    spec = args.m_range if args.m_range is not None else ("1:4" if args.quick else "1:256")
     bounds = re.fullmatch(r"([0-9]{1,3}):([0-9]{1,3})", spec)
     if bounds is None:
         raise ValueError("--m-range expects START:END (inclusive, 1..256)")
@@ -292,12 +300,21 @@ def _plot_import(feature: str) -> Generator[None, None, None]:
         raise ValueError(f"{feature} requires matplotlib (uv sync --group dev)") from exc
 
 
+@contextmanager
+def _bench_import(operator: str) -> Generator[None, None, None]:
+    """Report the optional numeric dependency after validating the requested outputs."""
+    try:
+        yield
+    except ModuleNotFoundError as exc:
+        if exc.name != "numpy":
+            raise
+        raise RuntimeError(
+            f"{operator} sweep requires NumPy and Metal (uv sync --group dev --extra metal)"
+        ) from exc
+
+
 def _cmd_qmm_bench(args: argparse.Namespace) -> int:
-    if args.repeats is not None:
-        raise ValueError("--repeats applies to the timed operator benchmark")
-    rows = _qmm_row_range(
-        args.m_range if args.m_range is not None else ("1:4" if args.quick else "1:256")
-    )
+    rows = _bench_row_range(args)
     path = Path(args.out)
     figure = path.with_suffix(".png")
     if path.suffix.lower() != ".json" or same_path(path, figure):
@@ -306,14 +323,8 @@ def _cmd_qmm_bench(args: argparse.Namespace) -> int:
         )
     if "qmm" in invariant.snapshot()[1]:
         raise ValueError("the quantized matmul dispatch sweep requires the stock MLX operator")
-    try:
+    with _bench_import("QMM"):
         from mbi.microbench.qmm_sweep import measure
-    except ModuleNotFoundError as exc:
-        if exc.name != "numpy":
-            raise
-        raise RuntimeError(
-            "QMM sweep requires NumPy and Metal (uv sync --group dev --extra metal)"
-        ) from exc
     with _plot_import("the quantized matmul figure"):
         from mbi.plot import plot_qmm
     study = measure(rows, quick=args.quick)
@@ -326,11 +337,31 @@ def _cmd_qmm_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_dense_bench(args: argparse.Namespace) -> int:
+    rows = _bench_row_range(args)
+    path = Path(args.out)
+    if path.suffix.lower() != ".json":
+        raise ValueError("the dense matmul sweep needs a .json output")
+    with _bench_import("dense matmul"):
+        from mbi.microbench.dense_sweep import measure
+    study = measure(rows, quick=args.quick, compare_locked=args.compare_locked)
+    with _staged_outputs([path]) as staged:
+        staged[path].write_text(
+            json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+    print(f"Measured dense matmul -> {path}")
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
+    if args.op == "matmul":
+        return _cmd_dense_bench(args)
+    if args.compare_locked:
+        raise ValueError("--compare-locked requires --op matmul")
     if args.op == "quantized_matmul":
         return _cmd_qmm_bench(args)
     if args.m_range is not None:
-        raise ValueError("--m-range requires --op quantized_matmul")
+        raise ValueError("--m-range requires a targeted --op")
     repeats = None if args.repeats is None else int(args.repeats)
     rows = run_bench(quick=bool(args.quick), repeats=repeats)
     write_rows(Path(args.out), rows)

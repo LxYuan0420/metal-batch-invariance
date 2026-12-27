@@ -39,7 +39,7 @@ help shows which options take values and lists the available choices.
 | Provisional measurement command | Required options | Optional options |
 | --- | --- | --- |
 | `perf` | `--out` | `--backend`, `--model`, `--prompts`, `--batch-sizes`, `--max-tokens`, `--warmups`, `--repeats`, `--mode` or `--compare`, `--report`, `--plot` |
-| `bench` | `--out` | `--op`, `--m-range`, `--quick`, `--repeats` |
+| `bench` | `--out` | `--op`, `--m-range`, `--compare-locked`, `--quick`, `--repeats` |
 | `bisect` | `--out` | `--backend`, `--model`, `--prompts`, `--prompt-index`, `--batch-size`, `--slot`, `--diverge-at`, `--tol` |
 
 The provisional standalone command `python -m mbi.spec generate` writes and

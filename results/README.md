@@ -1,6 +1,6 @@
 # Results template
 
-CI writes kernel numbers to the job log and to a temporary `results/ci-bench.json` artifact. Numbers below this heading are for a machine you control. The measured QMM sweep is linked under Operators. Other generated runs stay local.
+CI writes kernel numbers to the job log and to a temporary `results/ci-bench.json` artifact. Numbers below this heading are for a machine you control. The measured quantized and dense matmul sweeps are linked under Operators. Other generated runs stay local.
 
 Copy this block once per machine and fill it from `mbi report` and `mbi bench`.
 
@@ -61,6 +61,37 @@ uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
   --with numpy==2.5.5 --with matplotlib==3.11.2 python -m mbi bench \
   --op quantized_matmul --m-range 1:256 --out runs/qmm.json
 ```
+
+### Dense matmul on M2 Max
+
+For each shape, the benchmark compares every output row with the same input
+projected alone. On this M2 Max with MLX 0.32.4, 8,070 of 8,192 stock
+shapes had at least one differing output word. The path names come from the
+pinned source rules. Wide GEMV requires GPU generation 15 or later. The M2
+Max reports generation 14.
+
+| Output dtype | Predicted family | Differing shapes / tested | Differing rows / tested | Differing words / tested |
+| --- | --- | ---: | ---: | ---: |
+| float16 | `gemv` | 0 / 16 | 0 / 16 | 0 / 154,624 |
+| float16 | `split_k` | 2,039 / 2,039 | 216,390 / 246,775 | 1,682,504 / 337,100,800 |
+| float16 | `gemm` | 2,041 / 2,041 | 278,843 / 279,545 | 21,927,320 / 4,749,255,680 |
+| bfloat16 | `gemv` | 0 / 16 | 0 / 16 | 0 / 154,624 |
+| bfloat16 | `split_k` | 1,965 / 2,039 | 50,329 / 246,775 | 69,862 / 337,100,800 |
+| bfloat16 | `gemm` | 2,025 / 2,041 | 182,923 / 279,545 | 869,781 / 4,749,255,680 |
+
+The compressed JSON records the shape, predicted path, equality flag, and
+mismatching row and word counts for each comparison. No locked replacement
+was registered for this run, so its comparison fields are null.
+[Full dense table](dense-m2-max-mlx-0.32.4.json.gz) · [Method](../docs/SPEC.md#dense-matmul-dispatch-sweep)
+
+Reproduce the stock comparisons and record locked results when available:
+
+```bash
+uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
+  --with numpy==2.5.5 python -m mbi bench --op matmul --compare-locked --out runs/dense.json
+```
+
+### Other operator measurements
 
 `uv run mbi bench --out results/ops.json`
 

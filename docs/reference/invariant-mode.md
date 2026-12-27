@@ -20,6 +20,11 @@ with invariant.use_invariant():
 
 The kernel package supplies `invariant_qmm` and `supports_qmm(shape, dtype, quant)`. The replacement owns dispatch for its supported inputs. Look up the function through the patched module. A reference imported directly before enabling still points to the original.
 
+For the dense matmul benchmark, `supports` receives the shape `(M, N, K)`
+for an `(M, K) @ (K, N)` projection, dtype `"float16"` or `"bfloat16"`,
+and quantization `None`. A comparison needs support for both the requested
+M and M=1. [Dense matmul benchmark](../SPEC.md#dense-matmul-dispatch-sweep)
+
 The registry is process-wide. Configure it before starting shared inference. Embedded applications can use `enable()` and `disable()` for explicit ownership, or `use_invariant()` around a block. Replacements stay installed until the last scope exits and explicit ownership has been released. `snapshot()` returns the effective flag and the sorted names of installed replacements.
 
 Runs record that snapshot in their manifest. An enabled mode with an empty `swapped_ops` list means the run installed zero replacements. Each kernel needs its own numerical verification.

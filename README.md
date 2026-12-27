@@ -100,6 +100,7 @@ On a Mac, after `uv sync --group dev --extra metal`:
 
 ```bash
 uv run mbi bench --out results/ops.json
+uv run mbi bench --op matmul --out results/dense.json
 uv run mbi bench --op quantized_matmul --m-range 1:256 --out results/qmm.json
 uv run mbi run --backend mlx-lm \
   --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \

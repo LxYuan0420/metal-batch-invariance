@@ -41,9 +41,9 @@ def dense_shapes(*, quick: bool) -> tuple[MatmulShape, ...]:
     long_k = 128 if quick else 512
     return (
         MatmulShape(1, width, width, "M=1 is the gemv path"),
-        MatmulShape(4, width, width, "a few rows is the gemv_wide path"),
-        MatmulShape(32, width, width, "M=32 is a tiled GEMM"),
-        MatmulShape(2, long_k, width, "small M and long K is where split-K is chosen"),
+        MatmulShape(4, width, width, "few rows can select gemv_wide on supported GPUs"),
+        MatmulShape(32, width, width, "M=32 probes the tiled GEMM families"),
+        MatmulShape(2, long_k, width, "small M and long K can select split-K"),
     )
 
 

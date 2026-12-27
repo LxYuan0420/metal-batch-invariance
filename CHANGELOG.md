@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `mbi bench --op matmul` reports which dense batch shapes match standalone rows bit for bit, alongside their source-predicted MLX dispatch families.
+
 - Add tested source patches for vLLM and vLLM-Metal 0.34.0 that preserve a request's disabled top-p filter in mixed batches.
 
 - Fix false token differences and logprob gaps when comparing multi-batch runs. Reports now reject duplicate prompt, batch and slot measurements. Use `--repeat-control` for repeated trials.
