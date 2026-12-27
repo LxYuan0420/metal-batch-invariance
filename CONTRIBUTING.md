@@ -1,5 +1,8 @@
 # Contributing
 
+For issue selection, commit identity and the PR checklist, see the
+[contributor workflow](docs/AGENTS.md).
+
 ## Setup
 
 Python 3.11 or newer.
