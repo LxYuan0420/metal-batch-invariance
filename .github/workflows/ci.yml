@@ -14,8 +14,10 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.12
+      - run: uv lock --check
       - run: uv sync --frozen --group dev
       - run: python3 scripts/check_headers.py
+      - run: make check-docs
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check

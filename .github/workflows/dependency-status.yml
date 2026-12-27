@@ -1,0 +1,30 @@
+name: Dependency status
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - name: Report locked Python versions and available updates
+        run: |
+          echo '### Python dependencies' >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          uv tree --locked --outdated --all-groups --depth 1 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare workflow refs with the latest action releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '### Workflow actions' >> "$GITHUB_STEP_SUMMARY"
+          uv run --locked python scripts/action_versions.py >> "$GITHUB_STEP_SUMMARY"

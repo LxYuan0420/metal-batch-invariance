@@ -1,4 +1,4 @@
-.PHONY: lint test
+.PHONY: lint test test-metal check-docs
 
 lint:
 	uv run ruff check .
@@ -11,3 +11,7 @@ test:
 test-metal:
 	uv run pytest -m metal -q
 	uv run mbi bench --quick --out results/ci-bench.json
+
+check-docs:
+	git ls-files -z -- ':!uv.lock' | xargs -0 uv run --locked codespell --check-hidden --
+	uv run --locked mkdocs build --strict
