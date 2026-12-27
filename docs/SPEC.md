@@ -1,7 +1,11 @@
+---
+quadrant: reference
+---
+
 # Measurement spec
 
 This document defines the harness, the success criteria, and what is out of scope.
-Kernel behavior and the upstreaming proposal live in `docs/RFC.md`.
+The [kernel row contract](reference/invariance-spec.md) defines the operator checks.
 
 ## Prompt set
 
@@ -51,8 +55,8 @@ For each pair the report records:
 
 - whether the token-id sequences are identical
 - the first divergent token index, or the shorter length if one sequence is a prefix of the other
-- the max and mean absolute difference of chosen-token logprobs over the common prefix
-- partial KL, when both sides have a top-k distribution for that token: the two distributions are unioned, missing ids are filled with a floor of `-1e9`, both are renormalized, and KL is computed reference to candidate
+- the max and mean absolute difference of chosen-token logprobs over aligned positions up to the shorter sequence
+- partial KL, when both sides have a top-k distribution for that token: the two distributions are unioned, missing ids are filled with a floor of `-80`, both are renormalized, and KL is computed reference to candidate
 - latency and tokens per second
 
 The summary is the percent of identical sequences, the distribution of first-divergence indexes, the worst logprob gap, the mean partial KL, and the slowdown against the reference.
@@ -63,14 +67,16 @@ Plots, when matplotlib is installed: a histogram of first-divergence indexes, id
 
 `mbi bench` runs on Apple Silicon. Each operator is compared, row by row, with the same row executed at batch size 1.
 
-| Operator | What varies | Invariant implementation |
-| --- | --- | --- |
-| Quantized matmul | M = 1..64 | Fixed tile (default 16) so every row is evaluated at the same M, plus a dequantize-and-locked-matmul path |
-| Dense matmul | shapes that select gemv, wide gemv, or split-K in MLX | A Metal kernel with one sequential K reduction and no split-K. A fixed-tile `mx.matmul` path is available for speed and is reported separately |
-| Paged-attention decode | batch and sequence length, including lengths above and below 512 | Online softmax over KV chunks of a fixed 512, independent of batch size |
-| RMSNorm and softmax | row count | One row, one reduction, no split across rows |
+The quick benchmark exercises stock quantized matmul, stock dense matmul and
+MLX attention on K/V gathered from pages. It records bitwise row equality,
+median latency and latency variation. The attention case runs the MLX
+primitive on the gathered arrays. A native engine paged-decode measurement
+needs its own backend and evidence.
 
-"Bitwise equal" means the float bits of each real row match the batch-1 reference after `mx.eval`. The default MLX operator is timed on the same shapes so the report shows whether the stock kernel already matches, and what the invariant path costs.
+For a replacement, compare its output with the row run alone after
+`mx.eval` and measure its cost on the same inputs. The [kernel guide](how-to/add-a-kernel.md)
+describes the tests and the [support matrix](reference/backend-support.md)
+lists the measurements each backend currently exposes.
 
 ### Quantized matmul dispatch sweep
 

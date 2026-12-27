@@ -1,3 +1,7 @@
+---
+quadrant: reference
+---
+
 # Run JSONL schema
 
 Every `mbi run` and `mbi replay` writes one UTF-8 JSONL file atomically (write to a sibling temporary file, then replace):

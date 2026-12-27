@@ -1,3 +1,7 @@
+---
+quadrant: explanation
+---
+
 # Sampling semantics and logprob invariance
 
 Greedy decoding picks one token ID from a vocabulary-wide logit vector and, in `mbi`, records the chosen token's log-probability. Even when a model produces identical logits across batch sizes, three sampling details can change token IDs or logprobs: tie-breaking, dtype cast order, and normalization precision.

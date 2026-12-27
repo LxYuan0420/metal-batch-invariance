@@ -1,3 +1,7 @@
+---
+quadrant: reference
+---
+
 # Invariant operation registry
 
 Use `VLLM_BATCH_INVARIANT=1 mbi run ...` to enable registered replacements for a measurement. The CLI accepts `1`, `true`, and `yes`, ignoring case and surrounding spaces. The same flag applies to `sweep`, `bench`, and `bisect`. Replay takes its mode from the source file.

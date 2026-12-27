@@ -1,20 +1,46 @@
 site_name: Metal Batch Invariance
 site_dir: .cache/doc-site
 strict: true
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.indexes
+hooks:
+  - scripts/docs_hooks.py
 nav:
   - Home: index.md
-  - Measurement spec: SPEC.md
-  - How to read a report: how-to/read-a-report.md
-  - Sampling semantics: explanation/sampling.md
+  - Tutorials:
+      - tutorials/index.md
+      - First measurement: tutorials/getting-started.md
+      - First model run on a Mac: tutorials/first-real-run.md
+  - How-to guides:
+      - how-to/index.md
+      - Run a sweep: how-to/run-a-sweep.md
+      - Read a report: how-to/read-a-report.md
+      - Add a backend: how-to/add-a-backend.md
+      - Add a kernel: how-to/add-a-kernel.md
+      - Use a self-hosted runner: how-to/self-hosted-runner.md
+      - Contribute a change: AGENTS.md
   - Reference:
-      - Kernel row invariance: reference/invariance-spec.md
+      - reference/index.md
+      - CLI: reference/cli.md
+      - Backend support: reference/backend-support.md
+      - Environment variables: reference/environment.md
+      - Measurement spec: SPEC.md
       - API stability: reference/api-stability.md
+      - Kernel row invariance: reference/invariance-spec.md
       - Run JSONL schema: reference/run-schema.md
       - Invariant operation registry: reference/invariant-mode.md
-  - Working in this repository: AGENTS.md
+  - Explanation:
+      - explanation/index.md
+      - Reduction order and batch dependence: explanation/reduction-order.md
+      - Measurement design: explanation/measurement-design.md
+      - Sampling semantics: explanation/sampling.md
 validation:
   nav:
     omitted_files: warn
   links:
+    not_found: warn
     anchors: warn
     unrecognized_links: warn

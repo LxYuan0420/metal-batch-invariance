@@ -1,12 +1,15 @@
+---
+quadrant: reference
+---
+
 # Metal Batch Invariance
 
-Use the [measurement spec](SPEC.md) to compare the output of one prompt across
-batch sizes on Apple Silicon. The [report guide](how-to/read-a-report.md) explains
-how to interpret sequence agreement and logprob differences.
+Measure whether the same prompt produces the same tokens alone and in a mixed batch.
+Start with a [first measurement](tutorials/getting-started.md). It uses a synthetic backend and runs on a CPU.
 
-- [Sampling semantics](explanation/sampling.md) explains how each engine selects a token.
-- [Kernel row invariance](reference/invariance-spec.md) defines probe placement and publishes reproducible dense reference vectors.
-- [API stability](reference/api-stability.md) lists public interfaces and their compatibility guarantees.
-- [Run JSONL schema](reference/run-schema.md) documents the manifest and generation records.
-- [Invariant operation registry](reference/invariant-mode.md) describes how to register and enable an operation.
-- [Working in this repository](AGENTS.md) covers local checks and pull requests.
+| If you want to… | Start here |
+| --- | --- |
+| Learn the harness on a CPU or Mac | [Tutorials](tutorials/index.md) |
+| Run an experiment or contribute an implementation | [How-to guides](how-to/index.md) |
+| Look up commands, data formats or backend limits | [Reference](reference/index.md) |
+| Understand why a batch can change a token | [Explanation](explanation/index.md) |

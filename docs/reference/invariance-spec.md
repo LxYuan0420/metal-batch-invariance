@@ -1,3 +1,7 @@
+---
+quadrant: reference
+---
+
 # Kernel row invariance
 
 A kernel passes a placement if one probe row has the same output shape, dtype

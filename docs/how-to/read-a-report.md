@@ -1,3 +1,7 @@
+---
+quadrant: how-to
+---
+
 # How to read a report
 
 `mbi report` compares every batch larger than 1 to that prompt's batch-1
@@ -19,8 +23,9 @@ measure repeated execution of a cell.
 Identical means the token ids match, including length. The first divergence
 is the earliest index that differs, or the shorter length when one sequence
 is a prefix of the other. The max abs logprob is over the chosen token on
-the common prefix, so a prompt can still be identical while the logprobs
-have already moved. Partial KL uses only the top-k ids the backend returned,
+aligned positions through the shorter sequence. After the first mismatch,
+the two chosen tokens can differ. A sequence can also stay identical while
+its logprobs move. Partial KL uses only the top-k ids the backend returned,
 renormalized, with missing ids at a floor of -80. It is not the full
 vocabulary KL.
 

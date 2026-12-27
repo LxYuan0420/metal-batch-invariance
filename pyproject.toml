@@ -21,6 +21,7 @@ dev = [
     "hypothesis>=6.100",
     "matplotlib>=3.9",
     "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.6,<10",
     "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",

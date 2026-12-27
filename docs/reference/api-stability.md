@@ -1,3 +1,7 @@
+---
+quadrant: reference
+---
+
 # API stability
 
 ## Package versions and deprecations
