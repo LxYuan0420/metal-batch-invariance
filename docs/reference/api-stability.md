@@ -50,6 +50,8 @@ library. Plot options need matplotlib. The MLX backend, operator benchmarks
 and greedy sampler need MLX on Apple Silicon. The engine backend needs its
 own installed plugin. The provisional float64 reference uses NumPy.
 
+The targeted `bench --op sdpa` study writes JSON and a sibling Markdown table.
+
 Report JSON, Markdown tables and figures are unversioned, including those
 produced by the public reporting commands. Their fields, columns and layout
 may change. Use the run JSONL contract for long-lived data integrations.

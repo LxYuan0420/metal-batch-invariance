@@ -134,6 +134,25 @@ same inputs. Its support predicate receives (M,N,K), the MLX dtype name, and
 replacement's own single-row results. When the replacement is missing or
 does not support either shape, its per-shape equality and counts are null.
 
+### Stock scaled dot-product attention
+
+On a Mac with Metal, run the following command.
+
+```sh
+mbi bench --op sdpa --out results/sdpa.json
+```
+
+The JSON records native-word mismatch counts for every source row against
+its own batch-1 output. The sibling Markdown table groups batch sizes with
+equal and different results for each shape. It highlights key lengths 512
+and 513. Use `--quick` for a smaller grid.
+
+The full grid uses batch sizes 1, 2, 4, 8, 16 and 32, key lengths 1, 16, 128,
+512, 513 and 2048, head dimensions 64 and 128, and 1, 4 or 8 query heads
+per key/value head. Each fp16 shape runs as both prefill and single-query
+decode. Decode queries the final key position. Both modes use causal and
+128-token sliding-window attention. The window includes the current token.
+
 ## Layer bisect
 
 `mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.

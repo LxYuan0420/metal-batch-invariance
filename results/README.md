@@ -91,6 +91,14 @@ uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
   --with numpy==2.5.5 python -m mbi bench --op matmul --compare-locked --out runs/dense.json
 ```
 
+### Scaled dot-product attention on M2 Max
+
+Stock fp16 attention matched the single-row reference in all 864 measured
+conditions on MLX 0.32.4. This includes decode and prefill at 512 and 513
+tokens, causal and 128-token sliding masks, and batch sizes up to 32.
+Across 9,072 row comparisons, all 1,013,935,104 output words matched.
+[Results by length, mask and head shape](sdpa-m2-max-mlx-0.32.4.md) · [Per-row counts](sdpa-m2-max-mlx-0.32.4.json.gz)
+
 ### Other operator measurements
 
 `uv run mbi bench --out results/ops.json`

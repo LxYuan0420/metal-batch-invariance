@@ -25,6 +25,8 @@ results/**
 !results/README.md
 !results/qmm-m2-max-mlx-0.32.4.json.gz
 !results/dense-m2-max-mlx-0.32.4.json.gz
+!results/sdpa-m2-max-mlx-0.32.4.json.gz
+!results/sdpa-m2-max-mlx-0.32.4.md
 !results/qmm-m2-max-mlx-0.32.4.png
 
 # Editors and OS

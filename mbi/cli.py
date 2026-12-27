@@ -117,7 +117,7 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument(
-        "--op", choices=("matmul", "quantized_matmul"), help="run a targeted operator sweep"
+        "--op", choices=("matmul", "quantized_matmul", "sdpa"), help="run a targeted operator sweep"
     )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
     bench.add_argument(
@@ -353,6 +353,26 @@ def _cmd_dense_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sdpa_bench(args: argparse.Namespace) -> int:
+    if args.repeats is not None:
+        raise ValueError("--repeats applies to the timed operator benchmark")
+    path = Path(args.out)
+    table = path.with_suffix(".md")
+    if path.suffix.lower() != ".json" or same_path(path, table):
+        raise ValueError("the SDPA sweep needs a distinct .json output and sibling .md")
+    from mbi.microbench.sdpa_report import render_table
+    from mbi.microbench.sdpa_study import measure
+
+    study = measure(quick=args.quick)
+    with _staged_outputs([path, table]) as staged:
+        staged[path].write_text(
+            json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        staged[table].write_text(render_table(study), encoding="utf-8")
+    print(f"Measured {len(study['cases'])} SDPA cases -> {path}, {table}")
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
     if args.op == "matmul":
         return _cmd_dense_bench(args)
@@ -361,7 +381,9 @@ def _cmd_bench(args: argparse.Namespace) -> int:
     if args.op == "quantized_matmul":
         return _cmd_qmm_bench(args)
     if args.m_range is not None:
-        raise ValueError("--m-range requires a targeted --op")
+        raise ValueError("--m-range requires --op matmul or quantized_matmul")
+    if args.op == "sdpa":
+        return _cmd_sdpa_bench(args)
     repeats = None if args.repeats is None else int(args.repeats)
     rows = run_bench(quick=bool(args.quick), repeats=repeats)
     write_rows(Path(args.out), rows)
