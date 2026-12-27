@@ -44,6 +44,15 @@ The default branch requires the GitHub Actions checks `ubuntu` and `macos-metal`
 
 Do not weaken a bitwise check to a tolerance to make a kernel pass. A batch-invariant kernel matches batch size 1 in the float bits. Tolerances belong to comparisons against a different algorithm (for example the NumPy reference in float64 versus the Metal kernel in float32).
 
+Kernel tests share [the row-invariance harness](tests/kernel_harness.py).
+Give it a fixed input pool and an operator that returns the whole materialized
+output. Each probe must differ from every filler so that moving it between slots
+changes the batch. Fillers may repeat.
+Use an independent float64 oracle to check numerical correctness, with a
+tolerance justified for the tested dtype and input range. A strict
+`stock_must_fail` test records a known stock bit mismatch on Metal. If the
+stock path starts matching, recheck the fixture and the measured dispatch.
+
 ## Commits
 
 Conventional, concise subjects: `feat(harness): add batch sweep runner`.
