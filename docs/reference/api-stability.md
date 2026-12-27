@@ -38,6 +38,9 @@ help shows which options take values and lists the available choices.
 | `bench` | `--out` | `--op`, `--m-range`, `--quick`, `--repeats` |
 | `bisect` | `--out` | `--backend`, `--model`, `--prompts`, `--prompt-index`, `--batch-size`, `--slot`, `--diverge-at`, `--tol` |
 
+The provisional standalone command `python -m mbi.spec generate` writes and
+checks the versioned [kernel reference vectors](invariance-spec.md).
+
 The base install runs the fake backend and reads reports using the standard
 library. Plot options need matplotlib. The MLX backend, operator benchmarks
 and greedy sampler need MLX on Apple Silicon. The engine backend needs its

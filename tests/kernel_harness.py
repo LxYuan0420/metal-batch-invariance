@@ -8,13 +8,13 @@ output before returning it; expose bf16 as a uint16 view for the bitwise check.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from math import isfinite
 
 import numpy as np
 import pytest
 from hypothesis import strategies as st
 from mbi.batch import slots_for
+from mbi.spec_inputs import KernelShape, probe_batch
 
 
 class RowBitsMismatch(AssertionError):
@@ -57,15 +57,14 @@ def assert_row_invariant(
         raise ValueError(f"expected an input pool of {size} nonempty rows, got {pool.shape}")
 
     for probe in probe_rows:
-        fillers = np.delete(np.arange(size), probe)
         probe_bytes = pool[probe].tobytes()
-        if any(pool[index].tobytes() == probe_bytes for index in fillers):
+        if any(pool[index].tobytes() == probe_bytes for index in range(size) if index != probe):
             raise ValueError(f"probe {probe} must differ from every filler row")
         solo = _output(op, pool[[probe]])
         expected = solo.tobytes()
         for m, positions in placements:
             for slot in positions:
-                indices = np.insert(fillers[: m - 1], slot, probe)
+                indices = probe_batch(probe, m, slot)
                 result = _output(op, pool[indices])[slot : slot + 1]
                 context = f"probe={probe}, M={m}, slot={slot}"
                 if result.shape != solo.shape or result.dtype != solo.dtype:
@@ -111,18 +110,15 @@ def stock_must_fail(*, reason: str) -> pytest.MarkDecorator:
     return pytest.mark.xfail(strict=True, raises=RowBitsMismatch, reason=reason)
 
 
-@dataclass(frozen=True)
-class KernelShape:
-    m: int
-    n: int
-    k: int
-    group_size: int
-
-
 @st.composite
 def aligned_shapes(draw: st.DrawFn) -> KernelShape:
     """Generate small multirow projections with whole affine groups and 8-wide output blocks."""
     group_size = draw(st.sampled_from((32, 64, 128)))
     groups = draw(st.integers(1, 2))
     output_blocks = draw(st.integers(1, 4))
-    return KernelShape(draw(st.integers(2, 8)), 8 * output_blocks, group_size * groups, group_size)
+    return KernelShape.aligned(
+        rows=draw(st.integers(2, 8)),
+        group_size=group_size,
+        groups=groups,
+        output_blocks=output_blocks,
+    )

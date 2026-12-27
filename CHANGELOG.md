@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish portable dense reference vectors and a standard-library command to verify their checksums.
+
 - Document the public API and deprecation policy. Base installs can start the CPU CLI and report missing plotting dependencies before writing output.
 
 - `mbi perf` measures warmed batch latency, throughput, and supported first-token and memory observations. Paired stock/invariant runs report slowdown intervals and preserve raw timings.

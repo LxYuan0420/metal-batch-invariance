@@ -9,9 +9,9 @@ import pytest
 from hypothesis import given
 from mbi.kernels.reference import sequential_matmul
 from mbi.metal_probe import metal_status
+from mbi.spec_inputs import KernelShape
 
 from kernel_harness import (
-    KernelShape,
     aligned_shapes,
     assert_close_to_oracle,
     assert_row_invariant,
