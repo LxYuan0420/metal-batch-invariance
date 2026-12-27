@@ -30,6 +30,11 @@ uv run pre-commit install
 
 ## Tests
 
+Run `uv run pytest -m hypothesis` for the CPU property suite. The default
+`mbi-ci` profile uses reproducible examples. The nightly Ubuntu job uses
+`mbi-nightly`, which draws up to 500 examples per property. To reproduce that
+run locally, use `uv run pytest -m hypothesis --hypothesis-profile=mbi-nightly`.
+
 GPU tests use `pytest.mark.metal`. A local run skips them when Metal is unavailable. Set `MBI_REQUIRE_METAL=1` to make a missing device fail the run.
 
 The default branch requires the GitHub Actions checks `ubuntu` and `macos-metal`. The CPU jobs on Ubuntu and macOS run lint, type checks, and the test suite without Metal extras. The `macos-metal` job installs the Metal extras on a macOS 15 ARM runner, requires a working GPU, runs the marked tests, and executes the quick benchmark. Each successful GPU job uploads `metal-results` with the JUnit XML and benchmark JSON. The job summary counts bitwise-equal shapes for each operator. Use physical hardware for performance measurements.
