@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import math
-import random
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import median
 
-MIN_COMPARISON_REPEATS = 5
-_BOOTSTRAP_RESAMPLES = 5_000
-_BOOTSTRAP_SEED = 0  # Identical input trials produce the same published interval.
-_CI_TAIL = 0.025  # Two-sided 95% percentile bootstrap interval.
+MIN_COMPARISON_REPEATS = 6  # Five pairs give only 93.75% coverage even at the sample extremes.
+_INVERSE_TAIL_PROBABILITY = 40  # 2.5% per tail for the two-sided 95% interval.
 
 
 @dataclass(frozen=True)
@@ -52,12 +49,13 @@ class PerfSummary:
 
 @dataclass(frozen=True)
 class Slowdown:
-    """Median paired on/off latency ratio and its two-sided 95% bootstrap interval."""
+    """Median paired on/off latency ratio and its exact two-sided 95% median interval."""
 
     repeats: int
     ratio: float
     ci_low: float
     ci_high: float
+    ci_method: str = field(default="exact_binomial_median_95", init=False)
 
 
 def _quantile(ordered: Sequence[float], p: float) -> float:
@@ -88,19 +86,32 @@ def summarize(trials: Sequence[Trial]) -> PerfSummary:
     )
 
 
+def _median_interval_rank(repeats: int) -> int:
+    """Return the one-based lower endpoint rank for at least six independent pairs."""
+    # At the population median the number of ratios below it is Binomial(n, 1/2)
+    # for continuous observations. Keep at most 2.5% of the sign patterns per tail.
+    remaining = (1 << repeats) // _INVERSE_TAIL_PROBABILITY
+    patterns = 1  # C(n, 0)
+    rank = 0
+    while patterns <= remaining:
+        remaining -= patterns
+        rank += 1
+        patterns = patterns * (repeats - rank + 1) // rank  # C(n, rank)
+    return rank
+
+
 def slowdown(off: Sequence[Trial], on: Sequence[Trial]) -> Slowdown:
-    """Compare matched repeats of the same workload, resampling whole on/off pairs."""
+    """Compare the ratios of matched repeats using an exact order-statistic interval."""
     if len(off) != len(on):
         raise ValueError("slowdown requires the same number of stock and invariant trials")
     repeats = len(off)
     if repeats < MIN_COMPARISON_REPEATS:
         raise ValueError(f"slowdown needs at least {MIN_COMPARISON_REPEATS} paired trials")
     ratios = sorted(b.elapsed_s / a.elapsed_s for a, b in zip(off, on, strict=True))
-    rng = random.Random(_BOOTSTRAP_SEED)
-    medians = sorted(median(rng.choices(ratios, k=repeats)) for _ in range(_BOOTSTRAP_RESAMPLES))
+    rank = _median_interval_rank(repeats)
     return Slowdown(
         repeats=repeats,
         ratio=median(ratios),
-        ci_low=_quantile(medians, _CI_TAIL),
-        ci_high=_quantile(medians, 1.0 - _CI_TAIL),
+        ci_low=ratios[rank - 1],
+        ci_high=ratios[-rank],
     )

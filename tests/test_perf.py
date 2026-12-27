@@ -1,11 +1,19 @@
 import json
 import os
+import sys
+from contextlib import closing
+from importlib.machinery import ModuleSpec
 from pathlib import Path
+from types import ModuleType
 
+import pytest
 from mbi import invariant
 from mbi.backends.fake import FakeBackend
+from mbi.backends.mlx_lm import MlxLmBackend
+from mbi.backends.mlx_sampling import OPERATION
+from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.cli import main
-from mbi.perf import PeakMemory, run_perf
+from mbi.perf import PeakMemory, mlx_peak_memory, run_perf
 from mbi.prompts import build_prompts
 from mbi.types import Completion, Sampling
 
@@ -30,25 +38,12 @@ def test_measured_pairs_exclude_warmup_and_alternate_order() -> None:
         model=None,
         mode="compare",
         warmups=1,
-        repeats=5,
+        repeats=6,
         sampling=Sampling(max_tokens=4),
         clock=lambda: now,
         peak=PeakMemory(lambda: reset_at.append(now), lambda: 256),
     )
-    assert [flag for flag, _ in seen] == [
-        True,
-        False,
-        False,
-        True,
-        True,
-        False,
-        False,
-        True,
-        True,
-        False,
-        False,
-        True,
-    ]
+    assert [flag for flag, _ in seen] == [True, False] + [False, True, True, False] * 3
     assert len({batch for _, batch in seen}) == 1
     assert len(reset_at) == len(seen)
     stock, active = run.modes
@@ -58,7 +53,7 @@ def test_measured_pairs_exclude_warmup_and_alternate_order() -> None:
     assert active.swapped_ops == ()
     comparison = run.comparisons[0].slowdown
     assert (comparison.repeats, comparison.ratio, comparison.ci_low, comparison.ci_high) == (
-        5,
+        6,
         2,
         2,
         2,
@@ -79,7 +74,7 @@ def test_cli_compare_saves_raw_trials_with_real_token_counts(tmp_path: Path) -> 
                 "--max-tokens",
                 "3",
                 "--repeats",
-                "5",
+                "6",
                 "--out",
                 str(out),
                 "--report",
@@ -91,15 +86,18 @@ def test_cli_compare_saves_raw_trials_with_real_token_counts(tmp_path: Path) -> 
     payload = json.loads(out.read_text())
     assert len(payload["modes"]) == 4
     assert len(payload["comparisons"]) == 2
+    assert all(
+        c["slowdown"]["ci_method"] == "exact_binomial_median_95" for c in payload["comparisons"]
+    )
     for row in payload["modes"]:
-        assert len(row["trials"]) == row["summary"]["repeats"] == 5
+        assert len(row["trials"]) == row["summary"]["repeats"] == 6
         assert all(t["output_tokens"] == row["batch_size"] * 3 for t in row["trials"])
     assert "95%" in report.read_text()
 
 
-def test_compare_requires_five_measured_pairs(tmp_path: Path) -> None:
+def test_five_pairs_cannot_support_a_finite_95_percent_median_interval(tmp_path: Path) -> None:
     out = tmp_path / "result.json"
-    assert main(["perf", "--compare", "--repeats", "4", "--out", str(out)]) == 2
+    assert main(["perf", "--compare", "--repeats", "5", "--out", str(out)]) == 2
     assert not out.exists()
 
 
@@ -107,6 +105,69 @@ def test_stock_measurement_rejects_ambient_invariant_mode(tmp_path: Path) -> Non
     with invariant.use_invariant():
         assert main(["perf", "--mode", "off", "--out", str(tmp_path / "out")]) == 2
         assert invariant.is_enabled()
+
+
+def test_vllm_comparison_rejects_another_backends_binding_before_loading_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: ModuleSpec(name, None))
+    monkeypatch.setattr(VllmMetalBackend, "prepare", lambda *_: pytest.fail("engine prepared"))
+    with closing(MlxLmBackend("mlx-model")), closing(VllmMetalBackend("vllm-model")) as backend:
+        assert OPERATION in invariant.registered_ops()
+        with pytest.raises(ValueError, match="vllm-metal supports only --mode off"):
+            run_perf(
+                backend,
+                build_prompts(2),
+                model=backend.model,
+                batch_sizes=(1,),
+                sampling=Sampling(),
+                mode="compare",
+                warmups=2,
+                repeats=7,
+            )
+
+
+def test_vllm_cli_explains_unsupported_mode_before_opening_backend(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "perf.json"
+    assert main(["perf", "--backend", "vllm-metal", "--mode", "on", "--out", str(out)]) == 2
+    assert "vllm-metal supports only --mode off" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_missing_filler_rejected_before_preparing_first_batch() -> None:
+    class Unprepared(FakeBackend):
+        def prepare(self, batch_size: int, sampling: Sampling) -> None:
+            pytest.fail("prepared a batch for an invalid comparison")
+
+    with pytest.raises(ValueError, match="needs a filler"):
+        run_perf(
+            Unprepared(),
+            build_prompts(1),
+            model=None,
+            batch_sizes=(1, 2),
+            sampling=Sampling(),
+            mode="off",
+            warmups=1,
+            repeats=1,
+        )
+
+
+def test_optional_allocator_probes_top_level_api_without_metal_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    assert mlx_peak_memory() is None
+    core = ModuleType("mlx.core")
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: ModuleSpec(name, None))
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    assert mlx_peak_memory() is None
+    monkeypatch.setattr(core, "reset_peak_memory", lambda: None, raising=False)
+    monkeypatch.setattr(core, "get_peak_memory", lambda: 1234, raising=False)
+    counters = mlx_peak_memory()
+    assert counters is not None and counters.read() == 1234
 
 
 def test_hardlinked_output_preserves_prompt_bytes(tmp_path: Path) -> None:

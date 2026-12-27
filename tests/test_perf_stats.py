@@ -32,19 +32,30 @@ def test_summary_accepts_no_emitted_tokens_and_missing_device_measurements() -> 
     assert result.first_token_s is None
 
 
-def test_slowdown_resamples_matched_pairs_not_independent_modes() -> None:
-    off = [Trial(seconds, 8) for seconds in [1, 3, 17, 99, 2]]
+def test_slowdown_uses_matched_pairs() -> None:
+    off = [Trial(seconds, 8) for seconds in [1, 3, 17, 99, 2, 5]]
     on = [Trial(trial.elapsed_s * 1.5, 8) for trial in off]
-    assert slowdown(off, on) == Slowdown(5, 1.5, 1.5, 1.5)
+    assert slowdown(off, on) == Slowdown(6, 1.5, 1.5, 1.5)
 
 
-def test_nonconstant_paired_ratios_report_a_reproducible_percentile_interval() -> None:
-    off = [Trial(seconds, 8) for seconds in [1, 1, 1, 100, 100]]
-    on = [Trial(seconds, 8) for seconds in [2, 5, 4, 300, 100]]
-    # Ratios are [2, 5, 4, 3, 1]. The ratio of unpaired medians would be 5.
+def test_nonconstant_slowdown_uses_the_median_of_the_ratios() -> None:
+    off = [Trial(seconds, 8) for seconds in [1, 1, 1, 100, 100, 100, 100]]
+    on = [Trial(seconds, 8) for seconds in [2, 5, 4, 300, 100, 700, 600]]
+    # Ratios are [2, 5, 4, 3, 1, 7, 6]. The ratio of unpaired medians would be 1.
     result = slowdown(off, on)
-    assert result == Slowdown(5, 3, 1, 5)
+    assert result == Slowdown(7, 4, 1, 7)
     assert slowdown(off[::-1], on[::-1]) == result
+
+
+def test_interval_has_at_least_95_percent_coverage_and_uses_the_tightest_symmetric_ranks() -> None:
+    for n in range(6, 65):
+        result = slowdown([Trial(1, 1)] * n, [Trial(rank, 1) for rank in range(1, n + 1)])
+        lower = int(result.ci_low)
+        assert result.ci_low == lower and result.ci_high == n + 1 - lower
+        # Count sign patterns for independent continuous ratios around their median.
+        missed = 2 * sum(math.comb(n, below) for below in range(lower))
+        next_missed = missed + 2 * math.comb(n, lower)
+        assert missed * 20 <= 2**n < next_missed * 20
 
 
 def test_stats_require_measurements_and_minimum_paired_repeats() -> None:
@@ -53,8 +64,8 @@ def test_stats_require_measurements_and_minimum_paired_repeats() -> None:
         summarize([])
     with pytest.raises(ValueError, match="same number"):
         slowdown(trials, trials[:-1])
-    with pytest.raises(ValueError, match="at least 5"):
-        slowdown(trials[:-1], trials[:-1])
+    with pytest.raises(ValueError, match="at least 6"):
+        slowdown(trials, trials)
 
 
 @pytest.mark.parametrize("elapsed", [0.0, -1.0, math.nan, math.inf])

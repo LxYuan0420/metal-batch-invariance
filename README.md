@@ -80,15 +80,17 @@ uv run --extra metal mbi perf --backend mlx-lm --model mlx-community/Qwen2.5-0.5
 Each pair uses the same batch of prompts. Mode order alternates after each pair.
 The JSON includes each timed trial, the number of emitted tokens, and the installed
 operations. The table reports latency percentiles, IQR, and aggregate output tokens/s.
-The slowdown is the median paired on/off latency ratio with a 95% paired bootstrap
-interval. A comparison needs at least five measured pairs per batch size. Warm-ups
-run separately for each mode and size.
+The slowdown is the median paired on/off latency ratio. Its 95% interval uses
+observed ratios as endpoints, with ranks chosen from the exact binomial distribution.
+It needs at least six measured pairs per batch size and assumes independent pairs
+from a stable workload. Warm-ups run separately for each mode and size.
 
 MLX-LM's first-token time ends when the first non-stop output token reaches the
 host. Peak memory is the process's MLX allocator high-water mark for the call,
 including resident model weights. Unsupported observations appear as `null` in JSON.
 Use `--mode off` or `--mode on` for a single mode. Fake comparisons exercise the
-reporting path with zero installed operations.
+reporting path with zero installed operations. vLLM-Metal supports only stock
+measurements until its engine can apply invariant operations.
 
 On a Mac, after `uv sync --group dev --extra metal`:
 

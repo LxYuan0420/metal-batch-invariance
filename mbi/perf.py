@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import time
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
@@ -33,8 +34,10 @@ class PeakMemory:
 
 def mlx_peak_memory() -> PeakMemory | None:
     """Resolve process-local MLX allocator counters; older versions expose them on metal."""
+    if importlib.util.find_spec("mlx") is None:
+        return None
     mx = importlib.import_module("mlx.core")
-    for api in (mx, mx.metal):
+    for api in (mx, getattr(mx, "metal", None)):
         reset = getattr(api, "reset_peak_memory", None)
         read = getattr(api, "get_peak_memory", None)
         if callable(reset) and callable(read):
@@ -99,6 +102,16 @@ def _measure(
     )
 
 
+def validate_perf_mode(backend: str, mode: str) -> None:
+    """Check whether this backend can apply the requested mode to the measured calls."""
+    if mode not in ("off", "on", "compare"):
+        raise ValueError("mode must be off, on or compare")
+    if backend == "vllm-metal" and mode != "off":
+        raise ValueError(
+            "vllm-metal supports only --mode off until its engine applies invariant ops"
+        )
+
+
 def run_perf(
     backend: Backend,
     prompts: Sequence[Prompt],
@@ -113,8 +126,7 @@ def run_perf(
     peak: PeakMemory | None = None,
 ) -> PerfRun:
     """Discard warmups per cell. Pair repeats on identical inputs, alternating mode order."""
-    if mode not in ("off", "on", "compare"):
-        raise ValueError("mode must be off, on or compare")
+    validate_perf_mode(backend.name, mode)
     if warmups < 1 or repeats < 1:
         raise ValueError("warmups and repeats must be positive")
     if mode == "compare" and repeats < MIN_COMPARISON_REPEATS:
@@ -126,12 +138,12 @@ def run_perf(
             "stock measurements require disabling invariant mode and unsetting VLLM_BATCH_INVARIANT"
         )
     modes = ("off", "on") if mode == "compare" else (mode,)
+    batches = [(size, list(assemble_batch(prompts, 0, size, 0))) for size in batch_sizes]
     results = []
     comparisons = []
     if isinstance(backend, PreparesSweep):
         backend.prepare(max(batch_sizes), sampling)
-    for size in batch_sizes:
-        inputs = list(assemble_batch(prompts, 0, size, 0))
+    for size, inputs in batches:
         trials: dict[str, list[Trial]] = {key: [] for key in modes}
         operations: dict[str, tuple[str, ...]] = {}
         for iteration in range(-warmups, repeats):
