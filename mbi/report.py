@@ -57,7 +57,7 @@ def render_perf_markdown(run: PerfRun) -> str:
                 "",
                 "A ratio above 1 means invariant mode took longer for the same batch.",
                 "",
-                "| Batch | Paired repeats | Median on/off ratio | 95% bootstrap CI |",
+                "| Batch | Paired repeats | Median on/off ratio | Exact 95% median CI |",
                 "| ---: | ---: | ---: | --- |",
             ]
         )

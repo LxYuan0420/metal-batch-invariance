@@ -33,7 +33,7 @@ def plot_slowdown(run: PerfRun, path: Path) -> None:
             positions,
             [result.ci_low for result in estimates],
             [result.ci_high for result in estimates],
-            label="95% bootstrap CI",
+            label="Exact 95% median CI",
         )
         axis.scatter(positions, [result.ratio for result in estimates], label="Median paired ratio")
         axis.set_xticks(list(positions), labels=[str(row.batch_size) for row in comparisons])

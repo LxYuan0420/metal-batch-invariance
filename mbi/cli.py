@@ -27,7 +27,7 @@ from mbi.metrics import (
 )
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
-from mbi.perf import mlx_peak_memory, run_perf
+from mbi.perf import mlx_peak_memory, run_perf, validate_perf_mode
 from mbi.prompts import file_sha256, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
 from mbi.report import render_json, render_markdown, render_perf_markdown
@@ -203,6 +203,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_perf(args: argparse.Namespace) -> int:
+    mode = "compare" if args.compare else args.mode
+    validate_perf_mode(args.backend, mode)
     prompts_path = args.prompts or repo_prompts_path()
     outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
     paths = [prompts_path, *outputs]
@@ -231,7 +233,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
             model=args.model,
             batch_sizes=sizes,
             sampling=sampling,
-            mode="compare" if args.compare else args.mode,
+            mode=mode,
             warmups=args.warmups,
             repeats=args.repeats,
             peak=mlx_peak_memory() if args.backend == "mlx-lm" else None,
