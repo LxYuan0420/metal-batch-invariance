@@ -173,6 +173,11 @@ Kernel numerics are only as true as the macOS job that compiled them. If that jo
 
 The flag and the kernels in this repository are the patch we want vllm-metal to absorb. The upstream note covers the design, the rollout behind `VLLM_BATCH_INVARIANT`, and the MLX changes worth asking for (an opt-in quantized matmul that does not switch on M, and a dense matmul that does not split K). Landing those in `ml-explore/mlx` is what makes the mode fast enough to default on for reproducibility work.
 
+## Support
+
+See [project support and supported versions](SUPPORT.md) for questions and bug reports.
+Use the [security policy](SECURITY.md) to report a vulnerability privately.
+
 ## License
 
 MIT. Copyright 2026 Lik Xun Yuan.
