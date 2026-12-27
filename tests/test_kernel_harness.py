@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from hypothesis import given
+from mbi.spec_inputs import KernelShape
 
 from kernel_harness import (
-    KernelShape,
     RowBitsMismatch,
     aligned_shapes,
     assert_close_to_oracle,

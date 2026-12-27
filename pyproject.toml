@@ -37,6 +37,7 @@ build-backend = "hatchling.build"
 packages = ["mbi"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"data/invariance-v1" = "mbi/data/invariance-v1"
 "data/prompts.jsonl" = "mbi/data/prompts.jsonl"
 "data/prompts.sha256" = "mbi/data/prompts.sha256"
 

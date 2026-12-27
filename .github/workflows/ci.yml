@@ -29,6 +29,7 @@ jobs:
           cd "$RUNNER_TEMP"
           uv venv --python 3.12 mbi-base
           uv pip install --python mbi-base/bin/python --no-deps wheels/*.whl
+          mbi-base/bin/python -m mbi.spec generate --check
           mbi-base/bin/mbi run --backend fake --batch-sizes 1,2 --limit 2 --out run.jsonl
           mbi-base/bin/mbi replay run.jsonl --out replay.jsonl
           head -n 1 replay.jsonl | jq -r .prompts_sha256 | diff - "$GITHUB_WORKSPACE/data/prompts.sha256"
@@ -50,7 +51,7 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - run: uv sync --frozen --group dev
-      - run: uv run python -c "import mbi; print(mbi.__version__)"
+      - run: uv run python -m mbi.spec generate --check
       - run: uv run ruff check .
       - run: uv run ty check
       - run: uv run pytest --cov --cov-report=term-missing

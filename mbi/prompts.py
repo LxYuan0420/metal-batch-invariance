@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from mbi.spec_inputs import lcg as lcg
 from mbi.types import Prompt, PromptCategory
 
 PROMPT_SEED = 20260315
@@ -68,14 +69,6 @@ _WORDS = (
     "yarn",
 )
 _SHARED_PREFIX = "The following notes were taken during a single afternoon in a quiet library. "
-
-
-def lcg(seed: int) -> Iterator[int]:
-    """Numerical Recipes LCG. The sequence does not depend on the Python version."""
-    state = seed & 0xFFFFFFFF
-    while True:
-        state = (1664525 * state + 1013904223) & 0xFFFFFFFF
-        yield state
 
 
 def build_prompts(count: int = PROMPT_COUNT, seed: int = PROMPT_SEED) -> tuple[Prompt, ...]:
