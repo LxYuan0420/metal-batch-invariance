@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from mbi.manifest import PARTIAL_KL_UNAVAILABLE, RunManifest
 from mbi.metrics import (
@@ -16,6 +17,57 @@ from mbi.metrics import (
     summarize_repeat_controls,
 )
 from mbi.types import Generation
+
+if TYPE_CHECKING:
+    from mbi.perf import PerfRun
+
+_BYTES_PER_MIB = 1024**2
+
+
+def render_perf_markdown(run: PerfRun) -> str:
+    """Render batch latency in seconds, throughput, observed peaks and paired slowdown."""
+    lines = ["# Batch performance", "", f"- Backend: `{run.backend}`"]
+    if run.model is not None:
+        lines.append(f"- Model: `{run.model}`")
+    lines.extend(
+        [
+            f"- Discarded warm-ups per mode and batch size: {run.warmups}",
+            "",
+            "| Batch | Mode | Installed operations | Repeats | Output tokens/s | "
+            "p50 (s) | p95 (s) | p99 (s) | IQR (s) | Median first token (s) | "
+            "Peak MLX memory (MiB) |",
+            "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    for row in run.modes:
+        stats = row.summary
+        ops = ", ".join(row.swapped_ops).replace("|", "\\|") or "none"
+        first = _fmt(stats.first_token_s) or "n/a"
+        peak = "n/a" if stats.peak_bytes is None else _fmt(stats.peak_bytes / _BYTES_PER_MIB)
+        lines.append(
+            f"| {row.batch_size} | {row.mode} | {ops} | {stats.repeats} | "
+            f"{_fmt(stats.tokens_per_s)} | {_fmt(stats.p50_s)} | {_fmt(stats.p95_s)} | "
+            f"{_fmt(stats.p99_s)} | {_fmt(stats.iqr_s)} | {first} | {peak} |"
+        )
+    if run.comparisons:
+        lines.extend(
+            [
+                "",
+                "## Paired latency slowdown",
+                "",
+                "A ratio above 1 means invariant mode took longer for the same batch.",
+                "",
+                "| Batch | Paired repeats | Median on/off ratio | 95% bootstrap CI |",
+                "| ---: | ---: | ---: | --- |",
+            ]
+        )
+        for comparison in run.comparisons:
+            result = comparison.slowdown
+            lines.append(
+                f"| {comparison.batch_size} | {result.repeats} | {_fmt(result.ratio)} | "
+                f"{_fmt(result.ci_low)} to {_fmt(result.ci_high)} |"
+            )
+    return "\n".join(lines) + "\n"
 
 
 def render_markdown(

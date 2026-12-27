@@ -11,12 +11,21 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import math
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from typing import Protocol, cast
 
 from mbi.backends import mlx_sampling
 from mbi.backends.base import batch_size
 from mbi.types import Completion, Sampling
 
 _PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
+
+
+class _BatchTokenizer(Protocol):
+    eos_token_ids: Sequence[int]
+
+    def decode(self, tokens: list[int], /) -> str: ...
 
 
 class MlxLmBackend:
@@ -33,6 +42,50 @@ class MlxLmBackend:
         self._sampling_binding = mlx_sampling.bind(self)
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+        model, tokenizer, encoded = self._prepare_inputs(prompts)
+        response = _batch_generate(model, tokenizer, encoded, sampling)
+        return completions_from_batch(
+            getattr(response, "token_ids", None),
+            getattr(response, "logprobs", None),
+            getattr(response, "texts", None),
+        )
+
+    def generate_timed(
+        self, prompts: list[str], *, sampling: Sampling, on_first_token: Callable[[], None]
+    ) -> tuple[Completion, ...]:
+        """Notify once when the batch emits its first output token; an all-stop batch emits none."""
+        model, tokenizer, encoded = self._prepare_inputs(prompts)
+        # batch_generate returns after all rows finish. Its public BatchGenerator
+        # exposes the same decode stream one step at a time, after token IDs reach the host.
+        generator_type = importlib.import_module("mlx_lm.generate").BatchGenerator
+        with closing(
+            generator_type(
+                model,
+                stop_tokens=[[token] for token in tokenizer.eos_token_ids],
+                **_batch_options(len(encoded)),
+            )
+        ) as generator:
+            uids = generator.insert(encoded, [sampling.max_tokens] * len(encoded))
+            tokens: dict[int, list[int]] = {uid: [] for uid in uids}
+            logprobs: dict[int, list[float]] = {uid: [] for uid in uids}
+            first_token_pending = True
+            while responses := generator.next_generated():
+                for response in responses:
+                    if response.finish_reason == "stop":
+                        continue
+                    if first_token_pending:
+                        on_first_token()
+                        first_token_pending = False
+                    tokens[response.uid].append(response.token)
+                    logprobs[response.uid].append(response.logprobs[response.token].item())
+        ids = [tokens[uid] for uid in uids]
+        return completions_from_batch(
+            ids, [logprobs[uid] for uid in uids], [tokenizer.decode(row) for row in ids]
+        )
+
+    def _prepare_inputs(
+        self, prompts: list[str]
+    ) -> tuple[object, _BatchTokenizer, list[list[int]]]:
         batch_size(prompts)
         model, tokenizer = self._loaded()
         encoded = [_encode(tokenizer, prompt) for prompt in prompts]
@@ -44,12 +97,7 @@ class MlxLmBackend:
                 "mlx-lm prompts need different numbers of prefill steps; "
                 "these rows cannot start decoding in one batch"
             )
-        response = _batch_generate(model, tokenizer, encoded, sampling)
-        return completions_from_batch(
-            getattr(response, "token_ids", None),
-            getattr(response, "logprobs", None),
-            getattr(response, "texts", None),
-        )
+        return model, cast(_BatchTokenizer, tokenizer), encoded
 
     def close(self) -> None:
         self._sampling_binding()
@@ -141,6 +189,16 @@ def _encode(tokenizer: object, prompt: str) -> list[int]:
     return [int(token) for token in raw]
 
 
+def _batch_options(size: int) -> dict[str, object]:
+    """Share physical scheduling and greedy-sampling options across both generation APIs."""
+    return {
+        "completion_batch_size": size,
+        "prefill_batch_size": size,
+        "prefill_step_size": _PREFILL_STEP_SIZE,
+        **mlx_sampling.batch_options(),
+    }
+
+
 def _batch_generate(
     model: object,
     tokenizer: object,
@@ -159,8 +217,5 @@ def _batch_generate(
         verbose=False,
         return_token_ids=True,
         return_logprobs=True,
-        completion_batch_size=len(prompts),
-        prefill_batch_size=len(prompts),
-        prefill_step_size=_PREFILL_STEP_SIZE,
-        **mlx_sampling.batch_options(),
+        **_batch_options(len(prompts)),
     )

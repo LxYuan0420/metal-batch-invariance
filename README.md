@@ -69,6 +69,27 @@ uv run mbi run --backend fake --batch-sizes 1,32 --slots 0,mid,last --limit 8 --
 uv run mbi report runs/fake.jsonl --report runs/fake.md --plots runs/fake
 ```
 
+### Measure the cost of invariant sampling
+
+```bash
+uv run --extra metal mbi perf --backend mlx-lm --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --compare --batch-sizes 1,8,32 --max-tokens 16 --warmups 2 --repeats 9 \
+  --out runs/perf.json --report runs/perf.md --plot runs/slowdown.png
+```
+
+Each pair uses the same batch of prompts. Mode order alternates after each pair.
+The JSON includes each timed trial, the number of emitted tokens, and the installed
+operations. The table reports latency percentiles, IQR, and aggregate output tokens/s.
+The slowdown is the median paired on/off latency ratio with a 95% paired bootstrap
+interval. A comparison needs at least five measured pairs per batch size. Warm-ups
+run separately for each mode and size.
+
+MLX-LM's first-token time ends when the first non-stop output token reaches the
+host. Peak memory is the process's MLX allocator high-water mark for the call,
+including resident model weights. Unsupported observations appear as `null` in JSON.
+Use `--mode off` or `--mode on` for a single mode. Fake comparisons exercise the
+reporting path with zero installed operations.
+
 On a Mac, after `uv sync --group dev --extra metal`:
 
 ```bash

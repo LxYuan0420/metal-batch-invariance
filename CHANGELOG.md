@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `mbi perf` measures warmed batch latency, throughput, and supported first-token and memory observations. Paired stock/invariant runs report slowdown intervals and preserve raw timings.
+
 - MLX-LM runs in invariant mode select greedy tokens from raw fp32 logits and record centered, rowwise fp32 chosen logprobs. Run manifests identify the active sampler for replay.
 
 - `mbi.invariant` can install registered operation replacements for a process or a scoped measurement. Schema 1.3 records the effective mode and the installed operations so replay can verify them and sweeps can resume the right cells.

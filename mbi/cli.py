@@ -5,15 +5,18 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from contextlib import nullcontext
+from contextlib import ExitStack, closing, nullcontext
+from dataclasses import asdict
+from itertools import combinations
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from mbi import invariant
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
 from mbi.bisect import FakeLayerSource, first_diverging_layer
-from mbi.manifest import RunManifest
+from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
     Summary,
@@ -24,11 +27,12 @@ from mbi.metrics import (
 )
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
-from mbi.prompts import load_prompts, repo_prompts_path
+from mbi.perf import mlx_peak_memory, run_perf
+from mbi.prompts import file_sha256, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
-from mbi.report import render_json, render_markdown
+from mbi.report import render_json, render_markdown, render_perf_markdown
 from mbi.runner import run_to_path
-from mbi.store import read_run
+from mbi.store import read_run, same_path
 from mbi.sweep import execute, load_spec
 from mbi.sweep_report import write_sweep_report
 from mbi.types import Generation, Sampling
@@ -93,6 +97,22 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--report", type=Path, required=True)
     compare.add_argument("--json", type=Path, default=None)
     compare.add_argument("--plots", type=Path, default=None)
+    perf = sub.add_parser("perf", help="measure warm batch latency, throughput and peak memory")
+    perf.add_argument("--backend", choices=("fake", "mlx-lm", "vllm-metal"), default="fake")
+    perf.add_argument("--model")
+    perf.add_argument("--prompts", type=Path)
+    perf.add_argument("--batch-sizes", default="1,8,32")
+    perf.add_argument("--max-tokens", type=int, default=16)
+    perf.add_argument("--warmups", type=int, default=2)
+    perf.add_argument("--repeats", type=int, default=7)
+    modes = perf.add_mutually_exclusive_group()
+    modes.add_argument("--mode", choices=("off", "on"), default="off")
+    modes.add_argument("--compare", action="store_true", help="measure matched on/off repeats")
+    perf.add_argument(
+        "--out", type=Path, required=True, help="JSON summaries and raw paired trials"
+    )
+    perf.add_argument("--report", type=Path, help="also save the Markdown table")
+    perf.add_argument("--plot", type=Path, help="save the comparison figure")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
@@ -137,6 +157,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_compare(args)
     if command == "bench":
         return _cmd_bench(args)
+    if command == "perf":
+        return _cmd_perf(args)
     if command == "bisect":
         return _cmd_bisect(args)
     raise ValueError(f"unknown command {command}")
@@ -177,6 +199,66 @@ def _cmd_run(args: argparse.Namespace) -> int:
     finally:
         backend.close()
     print(f"wrote {len(records)} generations to {out}")
+    return 0
+
+
+def _cmd_perf(args: argparse.Namespace) -> int:
+    prompts_path = args.prompts or repo_prompts_path()
+    outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
+    paths = [prompts_path, *outputs]
+    if any(same_path(a, b) for a, b in combinations(paths, 2)):
+        raise ValueError("prompt and output paths must be distinct")
+    if args.plot and not args.compare:
+        raise ValueError("--plot requires --compare")
+    if args.plot:
+        try:
+            from mbi.plot import plot_slowdown
+        except ModuleNotFoundError as exc:
+            if exc.name != "matplotlib":
+                raise
+            raise ValueError("--plot requires matplotlib (uv sync --group dev)") from exc
+    sizes = parse_batch_sizes(args.batch_sizes)
+    prompts = load_prompts(prompts_path)
+    prompts_hash = file_sha256(prompts_path)
+    sampling = Sampling(max_tokens=args.max_tokens)
+    capacity = max(DEFAULT_MAX_NUM_SEQS, max(sizes)) if args.backend == "vllm-metal" else None
+    with closing(
+        open_backend(args.backend, model=args.model, diverge_at=None, max_num_seqs=capacity)
+    ) as backend:
+        run = run_perf(
+            backend,
+            prompts,
+            model=args.model,
+            batch_sizes=sizes,
+            sampling=sampling,
+            mode="compare" if args.compare else args.mode,
+            warmups=args.warmups,
+            repeats=args.repeats,
+            peak=mlx_peak_memory() if args.backend == "mlx-lm" else None,
+        )
+    payload = {
+        **asdict(run),
+        "prompts_sha256": prompts_hash,
+        "chip": apple_chip(),
+        "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
+    }
+    table = render_perf_markdown(run)
+    with ExitStack() as stack:
+        staged = {}
+        for path in outputs:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp_dir = stack.enter_context(TemporaryDirectory(dir=path.parent))
+            staged[path] = Path(temp_dir) / path.name
+        staged[args.out].write_text(
+            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        if args.report is not None:
+            staged[args.report].write_text(table, encoding="utf-8")
+        if args.plot is not None:
+            plot_slowdown(run, staged[args.plot])
+        for path, temp_path in staged.items():
+            temp_path.replace(path)
+    print(table)
     return 0
 
 
