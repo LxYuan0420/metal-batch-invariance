@@ -18,6 +18,8 @@ def parse_batch_sizes(text: str) -> tuple[int, ...]:
     sizes = tuple(int(part) for part in parts)
     if any(size < 1 for size in sizes):
         raise ValueError("batch sizes must be positive")
+    if len(set(sizes)) != len(sizes):
+        raise ValueError("batch sizes must be unique")
     return sizes
 
 

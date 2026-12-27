@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix false token differences and logprob gaps when comparing multi-batch runs. Reports now reject duplicate prompt, batch and slot measurements. Use `--repeat-control` for repeated trials.
+
 - Publish portable dense reference vectors and a standard-library command to verify their checksums.
 
 - Document the public API and deprecation policy. Base installs can start the CPU CLI and report missing plotting dependencies before writing output.

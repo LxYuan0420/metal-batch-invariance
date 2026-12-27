@@ -23,6 +23,8 @@ def test_report_is_a_function_of_the_pairs(tmp_path: Path) -> None:
     summary = summarize(pairs)
     text = render_markdown(summary, pairs)
     assert text == render_markdown(summary, pairs)
+    assert "| Reference batch | Candidate batch | Slot |" in text
+    assert "| 1 | 4 | 0 | 0/1 " in text
     assert "First divergence" in text
     assert "| 2 | 1 |" in text
     assert "95% CI" in text

@@ -45,7 +45,7 @@ For vLLM runs, the manifest's `engine` object records the resolved model, dtype,
 
 `mbi report RUN.jsonl` treats batch size 1 as the reference and compares every larger batch, at each slot, to that prompt's batch-1 output.
 
-`mbi compare REF.jsonl CAND.jsonl` pairs rows on `(prompt_id, slot)` and is the way to compare two modes (flag off against flag on) at the same batch shape.
+`mbi compare REF.jsonl CAND.jsonl` matches `(prompt_id, batch_size, slot)` to compare two modes at the same physical shape. For a reference with different coverage, see the [pairing rules](how-to/read-a-report.md).
 
 For each pair the report records:
 

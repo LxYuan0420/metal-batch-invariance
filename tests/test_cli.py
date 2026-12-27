@@ -187,3 +187,35 @@ def test_real_backends_fail_clearly_without_their_packages(tmp_path: Path) -> No
         open_backend("vllm-metal", model=None, diverge_at=None)
     with pytest.raises(ValueError, match="unknown backend"):
         open_backend("nope", model="x", diverge_at=None)
+
+
+def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> None:
+    divergent = tmp_path / "divergent.jsonl"
+    stable = tmp_path / "stable.jsonl"
+    options = ["run", "--batch-sizes", "1,2,4", "--limit", "2", "--max-tokens", "4"]
+    assert main([*options, "--diverge-at", "0", "--out", str(divergent)]) == 0
+    assert main([*options, "--out", str(stable)]) == 0
+    report = tmp_path / "report.md"
+    output = tmp_path / "report.json"
+    for candidate, identical, gap in ((divergent, 12, 0.0), (stable, 2, 0.5)):
+        assert (
+            main(
+                [
+                    "compare",
+                    str(divergent),
+                    str(candidate),
+                    "--report",
+                    str(report),
+                    "--json",
+                    str(output),
+                ]
+            )
+            == 0
+        )
+        result = json.loads(output.read_bytes())
+        assert result["summary"]["n_pairs"] == 12
+        assert result["summary"]["n_identical"] == identical
+        assert result["summary"]["max_abs_logprob"] == pytest.approx(gap)
+        if candidate == divergent:
+            assert result["summary"]["slowdown"] == 1.0
+        assert all(cell["batch_size_ref"] == cell["batch_size_cand"] for cell in result["cells"])

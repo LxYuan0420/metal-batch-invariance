@@ -205,25 +205,31 @@ def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
     )
 
 
+def _index_cells(
+    records: Sequence[Generation], label: str
+) -> dict[tuple[str, int, int], Generation]:
+    indexed: dict[tuple[str, int, int], Generation] = {}
+    for row in records:
+        key = (row.prompt_id, row.batch_size, row.slot)
+        if key in indexed:
+            raise ValueError(f"duplicate {label} cell {key}: expected one measurement per cell")
+        indexed[key] = row
+    return indexed
+
+
 def compare_to_reference(
     records: Sequence[Generation],
     *,
     reference_batch: int = 1,
 ) -> tuple[PairMetric, ...]:
     """Compare every other row to batch `reference_batch`, slot 0, same prompt."""
-    reference = {
-        record.prompt_id: record
-        for record in records
-        if record.batch_size == reference_batch and record.slot == 0
-    }
+    indexed = _index_cells(records, "run")
     pairs: list[PairMetric] = []
-    for record in records:
-        if record.batch_size == reference_batch:
-            continue
-        baseline = reference.get(record.prompt_id)
-        if baseline is None:
-            continue
-        pairs.append(compare_pair(baseline, record))
+    for (prompt_id, width, _), row in indexed.items():
+        if width != reference_batch:
+            baseline = indexed.get((prompt_id, reference_batch, 0))
+            if baseline is not None:
+                pairs.append(compare_pair(baseline, row))
     return tuple(pairs)
 
 
@@ -231,17 +237,17 @@ def compare_runs(
     reference: Sequence[Generation],
     candidate: Sequence[Generation],
 ) -> tuple[PairMetric, ...]:
-    """Pair two files on `(prompt_id, slot)`, else the reference slot 0."""
-    by_key = {(record.prompt_id, record.slot): record for record in reference}
-    by_prompt = {record.prompt_id: record for record in reference if record.slot == 0}
+    """Match physical cells, allowing a single reference width to serve other widths."""
+    indexed = _index_cells(reference, "reference")
+    widths = {row.batch_size for row in reference}
+    single_width = next(iter(widths)) if len(widths) == 1 else None
     pairs: list[PairMetric] = []
-    for record in candidate:
-        baseline = by_key.get((record.prompt_id, record.slot))
-        if baseline is None:
-            baseline = by_prompt.get(record.prompt_id)
-        if baseline is None:
-            continue
-        pairs.append(compare_pair(baseline, record))
+    for (prompt_id, width, slot), row in _index_cells(candidate, "candidate").items():
+        ref_width = width if single_width is None else single_width
+        ref_slot = 0 if single_width == 1 else slot
+        baseline = indexed.get((prompt_id, ref_width, ref_slot))
+        if baseline is not None:
+            pairs.append(compare_pair(baseline, row))
     return tuple(pairs)
 
 

@@ -303,3 +303,54 @@ def test_empty_summary_and_large_cell_has_no_small_sample_flag() -> None:
     assert large.pooled_repeats_prompts is False
     assert large.small_sample_cells == 0
     assert large.cells[0].small_sample is False
+
+
+def test_compare_partial_grids_use_only_shared_physical_cells() -> None:
+    one, four = sweep(
+        FakeBackend(),
+        build_prompts(2),
+        batch_sizes=(1, 4),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=2),
+        limit=1,
+    )
+    last = replace(four, slot=3, latency_s=42)
+    other_prompt = replace(one, prompt_id="other")
+    candidate = [
+        replace(one, batch_size=2),
+        last,
+        other_prompt,
+        replace(other_prompt, batch_size=4),
+    ]
+    for reference in ([one, four, last, other_prompt], [other_prompt, last, four, one]):
+        pairs = compare_runs(reference, candidate)
+        assert [(p.batch_size_ref, p.slot, p.prompt_id) for p in pairs] == [
+            (4, 3, last.prompt_id),
+            (1, 0, other_prompt.prompt_id),
+        ]
+        assert pairs[0].latency_s_ref == last.latency_s
+    assert compare_runs([one, four], [last]) == ()
+    assert compare_runs([four], [replace(last, batch_size=8)]) == ()
+    across = compare_runs([last], [replace(last, batch_size=8)])
+    assert [(pair.batch_size_ref, pair.batch_size_cand, pair.slot) for pair in across] == [
+        (4, 8, 3)
+    ]
+    assert compare_runs([last], [other_prompt]) == ()
+
+
+def test_duplicate_measurements_cannot_inflate_pair_counts() -> None:
+    rows = sweep(
+        FakeBackend(),
+        build_prompts(2),
+        batch_sizes=(2,),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=1),
+        limit=1,
+    )
+    duplicates = rows + rows
+    with pytest.raises(ValueError, match="duplicate reference cell"):
+        compare_runs(duplicates, rows)
+    with pytest.raises(ValueError, match="duplicate candidate cell"):
+        compare_runs(rows, duplicates)
+    with pytest.raises(ValueError, match="duplicate run cell"):
+        compare_to_reference(duplicates)

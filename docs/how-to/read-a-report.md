@@ -4,6 +4,18 @@
 generation. `mbi compare A B` pairs two files. Use compare when the second
 file was produced with `VLLM_BATCH_INVARIANT=1`.
 
+When the reference file contains several batch sizes, compare uses only the
+prompt IDs, batch sizes and slots present in both files. A missing width or
+slot is skipped, even if that prompt has a batch-one reference elsewhere.
+Check the number of pairs when the grids differ.
+
+A reference file with a single batch size can serve other batch sizes. A batch-one
+baseline always uses slot zero. A larger reference batch must contain the
+candidate's slot. The Cells table shows both widths. For a same-shape
+timing comparison, use the same grid in both files. Both report commands require
+one measurement per prompt, batch size and slot. Use `--repeat-control` to
+measure repeated execution of a cell.
+
 Identical means the token ids match, including length. The first divergence
 is the earliest index that differs, or the shorter length when one sequence
 is a prefix of the other. The max abs logprob is over the chosen token on

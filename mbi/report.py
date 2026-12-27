@@ -111,14 +111,14 @@ def render_markdown(
     if summary.cells:
         lines.append("## Cells")
         lines.append("")
-        lines.append("| Batch | Slot | Identical | Prompts | Note |")
-        lines.append("| --- | --- | --- | --- | --- |")
+        lines.append("| Reference batch | Candidate batch | Slot | Identical | Prompts | Note |")
+        lines.append("| --- | --- | --- | --- | --- | --- |")
         for cell in summary.cells:
             rate = format_rate_ci(cell.n_identical, cell.n_pairs)
             note = f"small sample (n < {SMALL_SAMPLE_THRESHOLD})" if cell.small_sample else ""
             lines.append(
-                f"| {cell.batch_size_cand} | {cell.slot} | {rate} | {cell.n_unique_prompts} | "
-                f"{note} |"
+                f"| {cell.batch_size_ref} | {cell.batch_size_cand} | {cell.slot} | {rate} | "
+                f"{cell.n_unique_prompts} | {note} |"
             )
         lines.append("")
     if repeat_rows:

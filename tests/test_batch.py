@@ -15,6 +15,8 @@ def test_parse_and_named_slots() -> None:
         parse_batch_sizes(" ")
     with pytest.raises(ValueError):
         parse_batch_sizes("0")
+    with pytest.raises(ValueError, match="batch sizes must be unique"):
+        parse_batch_sizes("1,2,2")
     with pytest.raises(ValueError):
         slots_for("40", 8)
     with pytest.raises(ValueError):
