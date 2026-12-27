@@ -179,6 +179,11 @@ The [project roadmap](https://github.com/LxYuan0420/metal-batch-invariance/issue
 See [project support and supported versions](SUPPORT.md) for questions and bug reports.
 Use the [security policy](SECURITY.md) to report a vulnerability privately.
 
+The [maintainer list](MAINTAINERS.md) and [CODEOWNERS](.github/CODEOWNERS)
+identify who reviews changes. See [governance](GOVERNANCE.md) for project
+decisions and the [code of conduct](CODE_OF_CONDUCT.md) for community standards
+and private reporting.
+
 ## License
 
 MIT. Copyright 2026 Lik Xun Yuan.
