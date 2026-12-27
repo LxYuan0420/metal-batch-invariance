@@ -26,6 +26,13 @@ from mbi.types import Completion, Generation, RepeatControl, Sampling, TokenLogp
 _Scalar = TypeVar("_Scalar", str, int, bool)
 
 
+def same_path(left: Path, right: Path) -> bool:
+    """Compare destinations, including existing hard links and symlinks."""
+    return left.resolve() == right.resolve() or (
+        left.exists() and right.exists() and left.samefile(right)
+    )
+
+
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as tmp:

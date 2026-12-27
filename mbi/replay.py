@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -17,7 +16,7 @@ from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
 from mbi.runner import run_to_path
-from mbi.store import read_run
+from mbi.store import read_run, same_path
 from mbi.types import Generation
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -89,11 +88,11 @@ def replay_run(
     report_drift: Callable[[str], None] = _warn_drift,
 ) -> ReplayResult:
     """Rebuild and re-execute a sweep from a saved run manifest."""
-    if _same_path(run_path, out):
+    if same_path(run_path, out):
         raise ValueError("replay output path must differ from the source run path")
     source_manifest, source_records = read_run(run_path)
     prompts = _resolve_prompts_path(run_path, source_manifest.prompts_sha256, prompts_path)
-    if _same_path(prompts, out):
+    if same_path(prompts, out):
         raise ValueError("replay output path must differ from the prompt corpus")
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
@@ -132,12 +131,6 @@ def replay_run(
             stacklevel=2,
         )
     return ReplayResult(manifest=new_manifest, records=records, drifts=drifts)
-
-
-def _same_path(left: Path, right: Path) -> bool:
-    if left.resolve() == right.resolve():
-        return True
-    return left.exists() and right.exists() and os.path.samefile(left, right)
 
 
 def _resolve_prompts_path(

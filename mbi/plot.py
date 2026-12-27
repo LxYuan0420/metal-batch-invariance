@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import matplotlib
 
@@ -12,6 +13,37 @@ matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
 
 from mbi.metrics import PairMetric
+
+if TYPE_CHECKING:
+    from mbi.perf import PerfRun
+
+
+def plot_slowdown(run: PerfRun, path: Path) -> None:
+    """Plot paired median latency ratios and their 95% intervals against batch size."""
+    if not run.comparisons:
+        raise ValueError("a slowdown plot requires paired off/on measurements")
+    comparisons = sorted(run.comparisons, key=lambda row: row.batch_size)
+    positions = range(len(comparisons))
+    estimates = [row.slowdown for row in comparisons]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axis = plt.subplots()
+    try:
+        axis.axhline(1, color="0.5", linewidth=1, linestyle="--", label="Equal latency")
+        axis.vlines(
+            positions,
+            [result.ci_low for result in estimates],
+            [result.ci_high for result in estimates],
+            label="95% bootstrap CI",
+        )
+        axis.scatter(positions, [result.ratio for result in estimates], label="Median paired ratio")
+        axis.set_xticks(list(positions), labels=[str(row.batch_size) for row in comparisons])
+        axis.set_xlabel("Batch size")
+        axis.set_ylabel("Latency ratio (invariant / stock)")
+        axis.legend()
+        figure.tight_layout()
+        figure.savefig(path, format=path.suffix.lstrip(".") or "png")
+    finally:
+        plt.close(figure)
 
 
 def write_plots(directory: Path, pairs: Sequence[PairMetric]) -> tuple[Path, Path, Path]:
