@@ -23,6 +23,8 @@ htmlcov/
 runs/
 results/**
 !results/README.md
+!results/qmm-m2-max-mlx-0.32.4.json.gz
+!results/qmm-m2-max-mlx-0.32.4.png
 
 # Editors and OS
 .DS_Store
