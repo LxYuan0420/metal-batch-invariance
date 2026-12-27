@@ -37,6 +37,7 @@ nav:
       - Reduction order and batch dependence: explanation/reduction-order.md
       - Measurement design: explanation/measurement-design.md
       - Sampling semantics: explanation/sampling.md
+      - Quantized matmul dispatch: explanation/rca-quantized-matmul.md
 validation:
   nav:
     omitted_files: warn

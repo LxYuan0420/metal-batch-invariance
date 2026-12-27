@@ -52,7 +52,7 @@ range of mismatch fractions at that first M.
 The measurement covered every M from 1 through 256. The compressed JSON
 contains all 9,216 comparisons, including the counts for each probe slot,
 random seeds, GPU architecture and release-tag SHA.
-[Full table](qmm-m2-max-mlx-0.32.4.json.gz) · [Mismatch plot](qmm-m2-max-mlx-0.32.4.png) · [Method](../docs/SPEC.md#quantized-matmul-dispatch-sweep)
+[Full table](qmm-m2-max-mlx-0.32.4.json.gz) · [Mismatch plot](qmm-m2-max-mlx-0.32.4.png) · [Method](../docs/SPEC.md#quantized-matmul-dispatch-sweep) · [Dispatch explanation and standalone reproducer](../docs/explanation/rca-quantized-matmul.md)
 
 To reproduce this measurement from the repository root on the same hardware:
 
