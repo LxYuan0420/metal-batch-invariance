@@ -6,28 +6,30 @@ from functools import partial
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import find, given, settings
 from mbi.kernels.reference import sequential_matmul
 from mbi.metal_probe import metal_status
 from mbi.spec_inputs import KernelShape
 
 from kernel_harness import (
+    RowBitsMismatch,
     aligned_shapes,
     assert_close_to_oracle,
     assert_row_invariant,
     stock_must_fail,
 )
 
+Projection = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
-@given(shape=aligned_shapes())
-def test_property_sequential_matmul_is_row_invariant_and_matches_float64(
-    shape: KernelShape,
-) -> None:
+
+def _check_projection(shape: KernelShape, kernel: Projection) -> None:
+    """Exercise the same row invariance and accuracy contracts for any projection."""
     rng = np.random.default_rng(191)
     inputs = rng.uniform(-1, 1, (shape.m, shape.k)).astype(np.float32)
     weight = rng.uniform(-1, 1, (shape.k, shape.n)).astype(np.float32)
-    op = partial(sequential_matmul, weight=weight)
-    assert_row_invariant(op, lambda size: inputs[:size], (1, shape.m))
+
+    def op(batch: np.ndarray) -> np.ndarray:
+        return kernel(batch, weight)
 
     x64, w64 = inputs.astype(np.float64), weight.astype(np.float64)
     actual = op(inputs)
@@ -38,6 +40,47 @@ def test_property_sequential_matmul_is_row_invariant_and_matches_float64(
     gamma_k = ku / (1 - ku)
     scale = np.max(np.abs(x64) @ np.abs(w64))
     assert_close_to_oracle(actual, x64 @ w64, rtol=0.0, atol=float(2 * gamma_k * scale))
+    assert_row_invariant(op, lambda size: inputs[:size], (1, shape.m))
+
+
+@given(shape=aligned_shapes())
+def test_property_sequential_matmul_is_row_invariant_and_matches_float64(
+    shape: KernelShape,
+) -> None:
+    _check_projection(shape, sequential_matmul)
+
+
+def _reverse_batched_k(x: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    if len(x) == 1:
+        return sequential_matmul(x, weight)
+    return sequential_matmul(x[:, ::-1], weight[::-1])
+
+
+def _split_batched_k(x: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    if len(x) == 1:
+        return sequential_matmul(x, weight)
+    split = weight.shape[0] // 2
+    return sequential_matmul(x[:, :split], weight[:split]) + sequential_matmul(
+        x[:, split:], weight[split:]
+    )
+
+
+@pytest.mark.hypothesis
+@pytest.mark.parametrize(
+    "mutant", [_reverse_batched_k, _split_batched_k], ids=["reverse-k", "split-k"]
+)
+def test_detects_batch_dependent_reduction_order(mutant: Projection) -> None:
+    """Require a real row-bit counterexample for each changed reduction schedule."""
+
+    def changes_bits(shape: KernelShape) -> bool:
+        try:
+            _check_projection(shape, mutant)
+        except RowBitsMismatch:
+            return True
+        return False
+
+    witness = find(aligned_shapes(), changes_bits, settings=settings(database=None))
+    _check_projection(witness, sequential_matmul)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

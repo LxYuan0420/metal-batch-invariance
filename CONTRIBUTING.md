@@ -38,6 +38,15 @@ Run `uv run pytest -m hypothesis` for the CPU property suite. The default
 `mbi-nightly`, which draws up to 500 examples per property. To reproduce that
 run locally, use `uv run pytest -m hypothesis --hypothesis-profile=mbi-nightly`.
 
+The default and nightly property suites check that the kernel harness detects two deliberately
+batch-dependent dense reductions. One reverses K, the other adds two partial
+sums. Each must change the stored bits of a probe row on an input where the
+original reference passes. Run these checks alone with the following command.
+
+```bash
+uv run pytest -v tests/test_locked_matmul_reference.py -k batch_dependent_reduction_order
+```
+
 GPU tests use `pytest.mark.metal`. A local run skips them when Metal is unavailable. Set `MBI_REQUIRE_METAL=1` to make a missing device fail the run.
 
 The default branch requires the GitHub Actions checks `ubuntu` and `macos-metal`. The CPU jobs on Ubuntu and macOS run lint, type checks, and the test suite without Metal extras. The `macos-metal` job installs the Metal extras on a macOS 15 ARM runner, requires a working GPU, runs the marked tests, and executes the quick benchmark. Each successful GPU job uploads `metal-results` with the JUnit XML and benchmark JSON. The job summary counts bitwise-equal shapes for each operator. Use physical hardware for performance measurements.
