@@ -1,6 +1,9 @@
 site_name: Metal Batch Invariance
 site_dir: .cache/doc-site
 strict: true
+# The maintainer publishes blog drafts separately.
+exclude_docs: |
+  /blog/
 theme:
   name: material
   font: false
