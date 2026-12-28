@@ -28,3 +28,14 @@ M and M=1. [Dense matmul benchmark](../SPEC.md#dense-matmul-dispatch-sweep)
 The registry is process-wide. Configure it before starting shared inference. Embedded applications can use `enable()` and `disable()` for explicit ownership, or `use_invariant()` around a block. Replacements stay installed until the last scope exits and explicit ownership has been released. `snapshot()` returns the effective flag and the sorted names of installed replacements.
 
 Runs record that snapshot in their manifest. An enabled mode with an empty `swapped_ops` list means the run installed zero replacements. Each kernel needs its own numerical verification.
+
+## Stock RMSNorm and softmax
+
+Keep the stock MLX operations for the fp16 and bf16 shapes measured on the
+M2 Max with MLX 0.32.4. Each operation matched its single-row reference
+in all 1,096,704 output words checked. The sweep sampled the first, middle
+and last slots across 13 row counts from 1 to 4,096 and widths from 896
+to 8,192. The Metal regression moves the same input among different
+neighbors and compares the stored output bits.
+
+[Per-width results and tested slots](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/row-ops-m2-max-mlx-0.32.4.md)
