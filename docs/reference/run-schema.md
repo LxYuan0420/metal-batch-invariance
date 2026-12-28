@@ -13,14 +13,14 @@ Writers reject non-finite floats (`NaN`, `Infinity`, `-Infinity`). If serializat
 
 ## Schema versioning
 
-The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.3"`.
+The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.4"`.
 
 Reader rules in `mbi/store.py`:
 
 - **Legacy integer `1` and `"1.0"`:** accepted as minor `0` of major `1` (normalized to `"1.0"`). Missing optional fields (`notes`, `engine`, `fake`) default cleanly (`notes` defaults to `["partial_kl=unavailable"]` for `mlx-lm`, else `[]`; `engine` and `fake` default to `null`).
-- **Versions `"1.1"` through `"1.3"`** are accepted.
+- **Versions `"1.1"` through `"1.4"`** are accepted.
 - **Unknown major version (for example `2`, `"2.0"`):** rejected with `ValueError`.
-- **Newer minor version on major `1` (for example `"1.4"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
+- **Newer minor version on major `1` (for example `"1.5"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
 - **Malformed values (`bool`, `float`, `0`, negative, non-numeric strings):** rejected with `ValueError`.
 
 ## Manifest record (`record_type = "manifest"`)
@@ -28,10 +28,10 @@ Reader rules in `mbi/store.py`:
 | Field | Type | Since | Description |
 | --- | --- | --- | --- |
 | `record_type` | `"manifest"` | 1.0 | Discriminator for line 1. |
-| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.3"` for new runs). |
+| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.4"` for new runs). |
 | `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
 | `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
-| `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`). |
+| `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`, `"http"`). |
 | `model` | `string \| null` | 1.0 | Model identifier or local checkpoint path. |
 | `quantization` | `string \| null` | 1.0 | Optional quantization label passed on the CLI. |
 | `batch_sizes` | `list[int]` | 1.0 | Positive batch sizes swept, in execution order. |
@@ -53,6 +53,8 @@ Reader rules in `mbi/store.py`:
 | `repeat_control` | `int` | 1.2 | Additional fixed-batch calls per measurement. Defaults to zero in earlier files. |
 | `invariant` | `object` | 1.3 | Effective process mode (`enabled`) and sorted names of installed replacements (`swapped_ops`). Earlier runs use stock mode. |
 | `fake` | `object` (optional) | 1.1 | Synthetic divergence settings (`diverge_at`, `diverge_from_batch`, `slot_flip`) on `fake` runs. |
+
+HTTP runs include a required `http` object with the API `base_url`, response `mode`, distinct `servers` (HTTP Server headers), and distinct `fingerprints` (returned system fingerprints). Empty lists mean the server supplied no such metadata.
 
 ### `engine` object (`vllm-metal` runs)
 
@@ -89,17 +91,21 @@ Legacy `1.0` `fake` manifests predate this object; replaying them uses the origi
 | `prompt_index` | `int` | Zero-based index inside the prompt file. |
 | `slot` | `int` | Zero-based row slot occupied inside the batch. |
 | `batch_size` | `int` | Total number of prompts submitted in the call. |
-| `token_ids` | `list[int]` | Generated token IDs for the target row. |
-| `chosen_logprobs` | `list[float]` | Chosen-token log-probabilities, same length as `token_ids`. |
+| `token_ids` | `list[int] \| null` | Generated IDs, or null when the server supplies only token pieces or text. |
+| `chosen_logprobs` | `list[float \| null]` | Chosen-token log-probabilities, one per observed token when available. HTTP runs use null for an unavailable step and an empty list when the entire field is absent. |
 | `top_logprobs` | `list[list[object]]` | Empty (`[]`) or one list per step of `{"token_id": int, "logprob": float}`. |
 | `text` | `string` | Decoded completion text. |
 | `latency_s` | `float` | Wall-clock seconds for the batched `generate` call. |
-| `output_tokens` | `int` | Length of `token_ids`. |
+| `output_tokens` | `int` | Number of output tokens. Text-only runs use the server’s `usage.completion_tokens`. |
 | `prompt_tokens` | `int \| null` | Optional prompt token count. |
+
+HTTP generations record `comparison_basis` as `token_ids`, `token_pieces`, or `text`. A piece-based record includes the exact wire strings in `token_pieces`. When the server keys top alternatives by piece, `top_piece_logprobs` stores one mapping per step. Text-only records cannot locate a divergent token or supply logprob statistics.
 
 When enabled, each generation also stores a `repeat_control` object with integer `matches` and `trials`. Each trial compares all returned rows in order, including text, token IDs, chosen logprobs and top-k entries. Logprob comparisons preserve the bits of their normalized Python floats. `latency_s` measures the original call. The optional repeats run afterward.
 
 ## Replaying a run
+
+HTTP replay restores the response mode and requires an explicit `--base-url` to select the prompt destination.
 
 `mbi replay RUN.jsonl --out NEW.jsonl [--prompts PATH]` rebuilds `backend`, `model`, `quantization`, `sampling`, `batch_sizes`, `slots`, `limit`, `fake` settings (for `fake`), and `max_num_seqs` (for `vllm-metal`) from line 1 of `RUN.jsonl`:
 

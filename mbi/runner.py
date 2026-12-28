@@ -9,12 +9,19 @@ from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 
-from mbi.backends.base import Backend, PreparesSweep, ReportsEngine, ReportsFake
+from mbi.backends.base import Backend, PreparesSweep, ReportsEngine, ReportsFake, ReportsHttp
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
 from mbi.store import write_run
-from mbi.types import Completion, Generation, Prompt, RepeatControl, Sampling
+from mbi.types import (
+    Generation,
+    HttpCompletion,
+    ObservedCompletion,
+    Prompt,
+    RepeatControl,
+    Sampling,
+)
 
 
 def sweep(
@@ -60,7 +67,7 @@ def sweep(
                         batch_size=batch_size,
                         completion=chosen,
                         latency_s=latency,
-                        output_tokens=len(chosen.token_ids),
+                        output_tokens=chosen.output_count,
                         prompt_tokens=None,
                         repeat_control=control,
                     )
@@ -68,14 +75,18 @@ def sweep(
     return tuple(records)
 
 
-def _generate(backend: Backend, prompts: list[str], sampling: Sampling) -> tuple[Completion, ...]:
+def _generate(
+    backend: Backend, prompts: list[str], sampling: Sampling
+) -> tuple[ObservedCompletion, ...]:
     rows = backend.generate(prompts, sampling=sampling)
     if len(rows) != len(prompts):
         raise RuntimeError(f"{backend.name} returned {len(rows)} rows for {len(prompts)} prompts")
     return rows
 
 
-def _batch_key(rows: tuple[Completion, ...]) -> tuple[tuple[Completion, bytes], ...]:
+def _batch_key(
+    rows: tuple[ObservedCompletion, ...],
+) -> tuple[tuple[ObservedCompletion, bytes], ...]:
     # Completion equality checks row order, text, IDs and top-k groupings. Native
     # double bytes also distinguish signed zero in the normalized Python logprobs.
     return tuple(
@@ -83,7 +94,13 @@ def _batch_key(rows: tuple[Completion, ...]) -> tuple[tuple[Completion, bytes], 
             row,
             array(
                 "d",
-                chain(row.chosen_logprobs, (t.logprob for step in row.top_logprobs for t in step)),
+                chain(
+                    (lp for lp in row.chosen_logprobs if lp is not None),
+                    (t.logprob for step in row.top_logprobs for t in step),
+                    (lp for step in row.top_piece_logprobs for _, lp in step)
+                    if isinstance(row, HttpCompletion)
+                    else (),
+                ),
             ).tobytes(),
         )
         for row in rows
@@ -143,4 +160,5 @@ def with_backend_settings(
         if isinstance(backend, ReportsEngine)
         else None,
         fake=backend.fake_manifest() if isinstance(backend, ReportsFake) else None,
+        http=backend.http_manifest() if isinstance(backend, ReportsHttp) else None,
     )

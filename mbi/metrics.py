@@ -10,9 +10,11 @@ import math
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import TypeVar
 
-from mbi.types import Generation, TokenLogprob
+from mbi.types import Generation, HttpCompletion, TokenLogprob
 
+_Key = TypeVar("_Key", int, str)
 _LOG_FLOOR = -80.0
 WILSON_Z_95 = 1.959963984540054
 SMALL_SAMPLE_THRESHOLD = 100
@@ -33,6 +35,7 @@ class PairMetric:
     latency_s_cand: float
     output_tokens_ref: int
     output_tokens_cand: int
+    comparison_basis: str = "token_ids"
 
 
 @dataclass(frozen=True)
@@ -128,7 +131,7 @@ def format_rate_ci(successes: int, trials: int) -> str:
     return f"{successes}/{trials} (95% CI {low * 100.0:.1f}-{high * 100.0:.1f})"
 
 
-def first_divergence(left: Sequence[int], right: Sequence[int]) -> int | None:
+def first_divergence(left: Sequence[int | str], right: Sequence[int | str]) -> int | None:
     limit = min(len(left), len(right))
     for index in range(limit):
         if left[index] != right[index]:
@@ -139,13 +142,14 @@ def first_divergence(left: Sequence[int], right: Sequence[int]) -> int | None:
 
 
 def logprob_gaps(
-    left: Sequence[float],
-    right: Sequence[float],
+    left: Sequence[float | None],
+    right: Sequence[float | None],
 ) -> tuple[float | None, float | None]:
-    limit = min(len(left), len(right))
-    if limit == 0:
+    gaps = [
+        abs(a - b) for a, b in zip(left, right, strict=False) if a is not None and b is not None
+    ]
+    if not gaps:
         return None, None
-    gaps = [abs(left[index] - right[index]) for index in range(limit)]
     return max(gaps), sum(gaps) / len(gaps)
 
 
@@ -157,12 +161,16 @@ def partial_kl(
 
     Missing ids use a floor, so this is not the full-vocabulary KL.
     """
-    if not reference or not candidate:
+    return _partial_kl_maps(
+        {item.token_id: item.logprob for item in reference},
+        {item.token_id: item.logprob for item in candidate},
+    )
+
+
+def _partial_kl_maps(left: dict[_Key, float], right: dict[_Key, float]) -> float | None:
+    if not left or not right:
         return None
-    ids = {item.token_id for item in reference} | {item.token_id for item in candidate}
-    keys = sorted(ids)
-    left = {item.token_id: item.logprob for item in reference}
-    right = {item.token_id: item.logprob for item in candidate}
+    keys = sorted(left.keys() | right.keys())
     log_p = _log_softmax([left.get(key, _LOG_FLOOR) for key in keys])
     log_q = _log_softmax([right.get(key, _LOG_FLOOR) for key in keys])
     total = 0.0
@@ -173,7 +181,12 @@ def partial_kl(
 
 
 def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
-    diverge = first_divergence(reference.completion.token_ids, candidate.completion.token_ids)
+    ref, cand = reference.completion, candidate.completion
+    basis = ref.comparison_basis
+    if basis != cand.comparison_basis:
+        raise ValueError(f"cannot compare {basis} with {cand.comparison_basis}")
+    diverge = first_divergence(ref.observed_tokens, cand.observed_tokens)
+    identical = ref.text == cand.text if basis == "text" else diverge is None
     max_gap, mean_gap = logprob_gaps(
         reference.completion.chosen_logprobs,
         candidate.completion.chosen_logprobs,
@@ -188,12 +201,20 @@ def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
         value = partial_kl(left, right)
         if value is not None:
             kl_values.append(value)
+    if isinstance(ref, HttpCompletion) and isinstance(cand, HttpCompletion):
+        for ref_step, cand_step in zip(
+            ref.top_piece_logprobs, cand.top_piece_logprobs, strict=False
+        ):
+            value = _partial_kl_maps(dict(ref_step), dict(cand_step))
+            if value is not None:
+                kl_values.append(value)
     return PairMetric(
         prompt_id=reference.prompt_id,
         slot=candidate.slot,
         batch_size_ref=reference.batch_size,
         batch_size_cand=candidate.batch_size,
-        identical=diverge is None,
+        identical=identical,
+        comparison_basis=basis,
         first_divergence=diverge,
         max_abs_logprob=max_gap,
         mean_abs_logprob=mean_gap,
@@ -318,6 +339,8 @@ def summarize_repeat_controls(
 
 
 def summarize(pairs: Sequence[PairMetric]) -> Summary:
+    if len({pair.comparison_basis for pair in pairs}) > 1:
+        raise ValueError("cannot pool comparisons with different token or text evidence")
     n_pairs = len(pairs)
     n_identical = sum(1 for pair in pairs if pair.identical)
     n_unique = len({pair.prompt_id for pair in pairs})

@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from mbi.manifest import EngineManifest, FakeManifest
-from mbi.types import Completion, Generation, Sampling
+from mbi.manifest import EngineManifest, FakeManifest, HttpManifest
+from mbi.types import Generation, ObservedCompletion, Sampling
 
 
 def batch_size(prompts: list[str]) -> int:
@@ -23,7 +23,7 @@ def batch_size(prompts: list[str]) -> int:
 class Backend(Protocol):
     name: str
 
-    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[ObservedCompletion, ...]:
         """Generate one completion per prompt in input order. Reject an empty list."""
 
     def close(self) -> None:
@@ -46,3 +46,9 @@ class ReportsEngine(Protocol):
 class ReportsFake(Protocol):
     def fake_manifest(self) -> FakeManifest:
         """Describe synthetic divergence settings for replay."""
+
+
+@runtime_checkable
+class ReportsHttp(Protocol):
+    def http_manifest(self) -> HttpManifest:
+        """Record client settings and server observations for this run."""

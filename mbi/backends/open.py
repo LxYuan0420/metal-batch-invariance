@@ -16,9 +16,13 @@ def open_backend(
     max_num_seqs: int | None = None,
     diverge_from_batch: int = 2,
     slot_flip: int | None = None,
+    base_url: str | None = None,
+    http_mode: str | None = None,
 ) -> Backend:
     if max_num_seqs is not None and name != "vllm-metal":
         raise ValueError("--max-num-seqs requires --backend vllm-metal")
+    if name != "http" and (base_url is not None or http_mode is not None):
+        raise ValueError("--base-url and --http-mode require --backend http")
     if name == "fake":
         return FakeBackend(
             diverge_at=diverge_at,
@@ -27,6 +31,12 @@ def open_backend(
         )
     if model is None or model == "":
         raise ValueError(f"{name} requires --model")
+    if name == "http":
+        if not base_url:
+            raise ValueError("--backend http requires --base-url")
+        from mbi.backends.http import HttpBackend
+
+        return HttpBackend(model, base_url=base_url, mode=http_mode or "standard")
     if name == "vllm-metal":
         capacity = DEFAULT_MAX_NUM_SEQS if max_num_seqs is None else max_num_seqs
         return VllmMetalBackend(model, max_num_seqs=capacity)

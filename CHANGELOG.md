@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measure greedy completions from an HTTP endpoint under client concurrency. Schema 1.4 records the server identity and the token or text evidence available for each comparison.
+
 - Locate the first differing Qwen2 or Llama prefill operation with `mbi bisect --granularity op`. The report records exact output-word agreement and the largest absolute difference at each tap.
 
 - Measure RMSNorm, softmax, RoPE, embedding and vocabulary projection against each probe row run alone.

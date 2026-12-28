@@ -44,7 +44,7 @@ def _completions(draw: st.DrawFn, max_tokens: int, top_k: int, return_top: bool)
 def _stored_floats(rows: Sequence[Generation]) -> Iterator[float]:
     for row in rows:
         yield row.latency_s
-        yield from row.completion.chosen_logprobs
+        yield from (value for value in row.completion.chosen_logprobs if value is not None)
         for step in row.completion.top_logprobs:
             yield from (item.logprob for item in step)
 

@@ -9,6 +9,25 @@ quadrant: reference
 | `fake` | CPU, base installation | Synthetic token IDs, chosen logprobs and up to two top logprobs | Exercise the harness, introduce a known divergence and test report generation. |
 | `mlx-lm` | Apple Silicon with MLX-LM and a compatible checkpoint | Generated token IDs and chosen logprobs | Compare rows in greedy text generation. Partial KL is unavailable. |
 | `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. |
+| `http` | OpenAI-compatible completions endpoint, base installation | Server-provided IDs, token pieces or decoded text, depending on response mode | Compare one request with concurrent requests sent to the same endpoint. |
+
+## HTTP completions
+
+```sh
+mbi run --backend http --model local-model --base-url http://127.0.0.1:8000/v1 --batch-sizes 1,4 --limit 2 --out run.jsonl
+mbi report run.jsonl --report report.md
+mbi replay run.jsonl --base-url http://127.0.0.1:8000/v1 --out replay.jsonl
+```
+
+Use the model name advertised by your server. A host by itself selects `/v1/completions`. You can also supply the API root or the full text completions endpoint. The adapter sends one greedy request per prompt to the completions endpoint. Batch size is the number of concurrent client requests, up to 128. Slot is the original input position. The server decides which requests share a physical batch.
+
+| `--http-mode` | What the harness compares |
+| --- | --- |
+| `standard` (default) | Numeric IDs when supplied, otherwise returned token pieces and available logprobs. A response with only text and a completion count supports text equality. |
+| `token-ids` | Numeric model IDs from a server that implements the vLLM token-ID extensions. |
+| `text` | Exact decoded text. The server must return `usage.completion_tokens` to measure throughput. |
+
+The run manifest records the destination and any server header or system fingerprint returned with completions. Its chip, packages and invariant settings describe the client process.
 
 The matrix describes measurements the adapter can produce. A guarantee for a
 specific model, weight format, kernel or chip needs evidence for that

@@ -90,6 +90,13 @@ def render_markdown(
         if manifest.engine is not None:
             lines.extend(f"- {note}" for note in manifest.engine.notes)
         lines.append("")
+    basis = pairs[0].comparison_basis if pairs else None
+    if basis == "text":
+        lines.append("- Equality compares decoded text.")
+    elif basis == "token_pieces":
+        lines.append("- Equality compares returned token pieces.")
+    if any(item is not None and item.http is not None for item in (manifest, candidate_manifest)):
+        lines.append("- HTTP batch size and slot describe concurrent client requests.")
     lines.append(_pairs_line(summary))
     lines.append(_identical_line(summary))
     lines.append(f"- Median first divergence: {_fmt(summary.median_first_divergence)}")
@@ -133,7 +140,9 @@ def render_markdown(
         lines.append("")
     lines.append("## Divergence histogram")
     lines.append("")
-    if not summary.divergence_hist:
+    if basis == "text":
+        lines.append("A text-only response cannot identify the first divergent token.")
+    elif not summary.divergence_hist:
         lines.append("No divergent pairs.")
     else:
         lines.append("| Index | Count |")
@@ -171,6 +180,7 @@ def render_json(
     payload = {
         "summary": {
             "n_pairs": summary.n_pairs,
+            "comparison_basis": pairs[0].comparison_basis if pairs else None,
             "n_identical": summary.n_identical,
             "n_unique_prompts": summary.n_unique_prompts,
             "pooled_repeats_prompts": summary.pooled_repeats_prompts,
@@ -228,6 +238,7 @@ def render_json(
                 "batch_size_ref": pair.batch_size_ref,
                 "batch_size_cand": pair.batch_size_cand,
                 "identical": pair.identical,
+                "comparison_basis": pair.comparison_basis,
                 "first_divergence": pair.first_divergence,
                 "max_abs_logprob": pair.max_abs_logprob,
                 "partial_kl": pair.partial_kl,

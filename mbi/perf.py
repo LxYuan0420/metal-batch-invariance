@@ -96,7 +96,7 @@ def _measure(
         raise RuntimeError(f"{backend.name} returned {len(rows)} rows for {len(inputs)} prompts")
     return Trial(
         elapsed,
-        sum(len(row.token_ids) for row in rows),
+        sum(row.output_count for row in rows),
         None if first_token_at is None else first_token_at - start,
         peak.read() if peak is not None else None,
     )

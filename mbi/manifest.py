@@ -22,7 +22,7 @@ _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
 SCHEMA_MAJOR = 1
-SCHEMA_MINOR = 3
+SCHEMA_MINOR = 4
 SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
 
 
@@ -71,6 +71,16 @@ class EngineManifest:
 
 
 @dataclass(frozen=True)
+class HttpManifest:
+    """Client endpoint and server identifiers observed in completion responses."""
+
+    base_url: str
+    mode: str
+    servers: tuple[str, ...] = ()
+    fingerprints: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class FakeManifest:
     """Synthetic divergence settings needed to replay a fake-backend run."""
 
@@ -114,6 +124,7 @@ class RunManifest:
     fake: FakeManifest | None = None
     repeat_control: int = 0
     invariant: InvariantManifest = InvariantManifest()
+    http: HttpManifest | None = None
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:

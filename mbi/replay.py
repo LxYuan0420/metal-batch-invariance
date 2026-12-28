@@ -83,6 +83,7 @@ def replay_run(
     *,
     out: Path,
     prompts_path: Path | None = None,
+    base_url: str | None = None,
     created_at: str | None = None,
     installed: Mapping[str, PackageRevision] | None = None,
     report_drift: Callable[[str], None] = _warn_drift,
@@ -100,7 +101,7 @@ def replay_run(
     expected = source_manifest.invariant
     with (
         invariant.use_invariant() if expected.enabled else nullcontext(),
-        closing(_open_from_manifest(source_manifest)) as backend,
+        closing(_open_from_manifest(source_manifest, base_url=base_url)) as backend,
     ):
         actual = InvariantManifest(*invariant.snapshot())
         if actual != expected:
@@ -160,7 +161,21 @@ def _verify_prompts(path: Path, expected_sha: str) -> Path:
     return path
 
 
-def _open_from_manifest(manifest: RunManifest) -> Backend:
+def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -> Backend:
+    if manifest.http is not None:
+        if base_url is None:
+            raise ValueError(
+                "HTTP replay requires --base-url to select the destination for the prompts"
+            )
+        return open_backend(
+            "http",
+            model=manifest.model,
+            diverge_at=None,
+            base_url=base_url,
+            http_mode=manifest.http.mode,
+        )
+    if base_url is not None:
+        raise ValueError("--base-url is available only for HTTP replay")
     if manifest.backend == "fake":
         if manifest.fake is not None:
             return open_backend(

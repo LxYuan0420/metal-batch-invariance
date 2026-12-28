@@ -16,12 +16,13 @@ from mbi.manifest import (
     SCHEMA_VERSION,
     EngineManifest,
     FakeManifest,
+    HttpManifest,
     InvariantManifest,
     PackageRevision,
     RunManifest,
     parse_schema_version,
 )
-from mbi.types import Completion, Generation, RepeatControl, Sampling, TokenLogprob
+from mbi.types import Completion, Generation, HttpCompletion, RepeatControl, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
 
@@ -33,7 +34,20 @@ def same_path(left: Path, right: Path) -> bool:
     )
 
 
+def _check_http_evidence(manifest: RunManifest, records: Sequence[Generation]) -> None:
+    http = manifest.http
+    required_basis = {"token-ids": "token_ids", "text": "text"}.get(http.mode) if http else None
+    if (manifest.backend == "http") != (manifest.http is not None):
+        raise ValueError("HTTP backend and manifest settings disagree")
+    for row in records:
+        if isinstance(row.completion, HttpCompletion) != (manifest.http is not None):
+            raise ValueError("HTTP output evidence and the run manifest disagree")
+        if required_basis is not None and row.completion.comparison_basis != required_basis:
+            raise ValueError("HTTP output evidence does not match the requested mode")
+
+
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
+    _check_http_evidence(manifest, records)
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as tmp:
         temp_path = Path(tmp) / "run.jsonl"
@@ -70,6 +84,7 @@ def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
             raise ValueError(f"{path}:{line_no} has record_type {kind!r}")
     if manifest is None:
         raise ValueError(f"{path} has no manifest")
+    _check_http_evidence(manifest, records)
     if any(
         (row.repeat_control.trials if row.repeat_control else 0) != manifest.repeat_control
         for row in records
@@ -114,17 +129,29 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
         "notes": list(manifest.notes),
         **({"engine": asdict(manifest.engine)} if manifest.engine is not None else {}),
         **({"fake": asdict(manifest.fake)} if manifest.fake is not None else {}),
+        **({"http": asdict(manifest.http)} if manifest.http is not None else {}),
     }
 
 
 def _generation_json(record: Generation) -> dict[str, object]:
+    completion = record.completion
+    http: dict[str, object] = {}
+    if isinstance(completion, HttpCompletion):
+        http["comparison_basis"] = completion.comparison_basis
+        if completion.token_pieces is not None:
+            http["token_pieces"] = completion.token_pieces
+        if completion.top_piece_logprobs:
+            http["top_piece_logprobs"] = [dict(step) for step in completion.top_piece_logprobs]
     return {
         "record_type": "generation",
         "prompt_id": record.prompt_id,
         "prompt_index": record.prompt_index,
         "slot": record.slot,
         "batch_size": record.batch_size,
-        "token_ids": list(record.completion.token_ids),
+        "token_ids": list(completion.token_ids)
+        if completion.comparison_basis == "token_ids"
+        else None,
+        **http,
         "chosen_logprobs": list(record.completion.chosen_logprobs),
         "top_logprobs": [
             [{"token_id": item.token_id, "logprob": item.logprob} for item in step]
@@ -202,6 +229,7 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
         engine=_engine_from(raw.get("engine")),
         notes=tuple(notes),
         fake=_fake_from(raw.get("fake")),
+        http=_http_from(raw, schema_version),
         repeat_control=_repeat_count(raw.get("repeat_control", 0)),
         invariant=(
             _invariant_from(_required(raw, "invariant"))
@@ -209,6 +237,32 @@ def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
             else InvariantManifest()
         ),
     )
+
+
+def _http_from(manifest: Mapping[str, object], version: str) -> HttpManifest | None:
+    raw = manifest.get("http")
+    if manifest.get("backend") != "http":
+        if raw is not None:
+            raise ValueError("unexpected HTTP settings for a non-HTTP backend")
+        return None
+    if parse_schema_version(version) < (1, 4) or not isinstance(raw, dict):
+        raise ValueError("HTTP runs require schema 1.4 and an HTTP manifest")
+    base_url = _required(raw, "base_url")
+    mode = _required(raw, "mode")
+    if (
+        not isinstance(base_url, str)
+        or not isinstance(mode, str)
+        or mode not in ("standard", "token-ids", "text")
+    ):
+        raise ValueError("invalid HTTP base URL or response mode")
+    return HttpManifest(base_url, mode, _strings(raw, "servers"), _strings(raw, "fingerprints"))
+
+
+def _strings(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
+    values = _as_list(raw, key)
+    if not all(isinstance(value, str) for value in values):
+        raise ValueError(f"{key} must contain strings")
+    return tuple(cast(str, value) for value in values)
 
 
 def _invariant_from(raw: object) -> InvariantManifest:
@@ -298,8 +352,17 @@ def _optional_int(raw: Mapping[str, object], key: str) -> int | None:
 
 
 def _generation_from(raw: Mapping[str, object]) -> Generation:
-    token_ids = tuple(_as_int(token, "token_id") for token in _as_list(raw, "token_ids"))
-    chosen = tuple(_as_float(value, "logprob") for value in _as_list(raw, "chosen_logprobs"))
+    basis = raw.get("comparison_basis", "token_ids")
+    if basis not in ("token_ids", "token_pieces", "text"):
+        raise ValueError("unknown HTTP comparison basis")
+    if basis != "token_ids" and _required(raw, "token_ids") is not None:
+        raise ValueError("token IDs must be null when comparing tokens by piece or text")
+    token_ids = (
+        tuple(_as_int(token, "token_id") for token in _as_list(raw, "token_ids"))
+        if basis == "token_ids"
+        else ()
+    )
+    raw_chosen = _as_list(raw, "chosen_logprobs")
     top: list[tuple[TokenLogprob, ...]] = []
     for step in _as_list(raw, "top_logprobs"):
         if not isinstance(step, list):
@@ -316,7 +379,31 @@ def _generation_from(raw: Mapping[str, object]) -> Generation:
             )
         top.append(tuple(items))
     prompt_tokens = raw.get("prompt_tokens")
-    completion = Completion(token_ids, chosen, tuple(top), str(raw["text"]))
+    output_tokens = _as_int(_required(raw, "output_tokens"), "output_tokens")
+    text = _required(raw, "text")
+    if not isinstance(text, str):
+        raise ValueError("completion text must be a string")
+    if "comparison_basis" in raw:
+        if ("token_pieces" in raw) != (basis == "token_pieces"):
+            raise ValueError("token pieces and comparison basis disagree")
+        piece_top = []
+        for step in _as_list(raw, "top_piece_logprobs") if "top_piece_logprobs" in raw else ():
+            if not isinstance(step, dict):
+                raise ValueError("top_piece_logprobs step must be an object")
+            piece_top.append(tuple((key, _as_float(lp, "logprob")) for key, lp in step.items()))
+        completion = HttpCompletion(
+            token_ids,
+            tuple(None if value is None else _as_float(value, "logprob") for value in raw_chosen),
+            tuple(top),
+            text,
+            _strings(raw, "token_pieces") if basis == "token_pieces" else None,
+            output_tokens if basis == "text" else None,
+            tuple(piece_top),
+        )
+    else:
+        completion = Completion(
+            token_ids, tuple(_as_float(value, "logprob") for value in raw_chosen), tuple(top), text
+        )
     return Generation(
         prompt_id=str(raw["prompt_id"]),
         prompt_index=_as_int(_required(raw, "prompt_index"), "prompt_index"),
@@ -324,7 +411,7 @@ def _generation_from(raw: Mapping[str, object]) -> Generation:
         batch_size=_as_int(_required(raw, "batch_size"), "batch_size"),
         completion=completion,
         latency_s=_as_float(_required(raw, "latency_s"), "latency_s"),
-        output_tokens=_as_int(_required(raw, "output_tokens"), "output_tokens"),
+        output_tokens=output_tokens,
         prompt_tokens=None if prompt_tokens is None else _as_int(prompt_tokens, "prompt_tokens"),
         repeat_control=_repeat_from(raw.get("repeat_control")),
     )

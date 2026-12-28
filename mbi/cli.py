@@ -62,7 +62,11 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mbi")
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="sweep batch size and write JSONL")
-    run.add_argument("--backend", default="fake", choices=("fake", "mlx-lm", "vllm-metal"))
+    run.add_argument("--backend", default="fake", choices=("fake", "mlx-lm", "vllm-metal", "http"))
+    run.add_argument("--base-url", help="HTTP completions API root, e.g. http://localhost:8000/v1")
+    run.add_argument(
+        "--http-mode", choices=("standard", "token-ids", "text"), help="HTTP response capabilities"
+    )
     run.add_argument("--model", default=None)
     run.add_argument("--quantization", default=None)
     run.add_argument("--prompts", type=Path, default=None)
@@ -86,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
     replay.add_argument("run", type=Path)
     replay.add_argument("--out", type=Path, required=True)
     replay.add_argument("--prompts", type=Path)
+    replay.add_argument("--base-url", help="destination for HTTP replay")
     matrix = sub.add_parser("sweep", help="run or resume a TOML measurement matrix")
     matrix.add_argument("config", type=Path)
     matrix.add_argument("--out", type=Path, required=True)
@@ -154,6 +159,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             args.run,
             out=args.out,
             prompts_path=args.prompts,
+            base_url=args.base_url,
             report_drift=lambda message: print(f"warning: {message}", file=sys.stderr),
         )
         print(f"replayed {len(result.records)} generations to {args.out}")
@@ -197,7 +203,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             capacity = max(DEFAULT_MAX_NUM_SEQS, largest)
         elif largest > capacity:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
-    backend = open_backend(args.backend, model=model, diverge_at=diverge_at, max_num_seqs=capacity)
+    backend = open_backend(
+        args.backend,
+        model=model,
+        diverge_at=diverge_at,
+        max_num_seqs=capacity,
+        base_url=args.base_url,
+        http_mode=args.http_mode,
+    )
     try:
         _manifest, records = run_to_path(
             backend,
