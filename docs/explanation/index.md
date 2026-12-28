@@ -9,3 +9,4 @@ quadrant: explanation
 - [Sampling semantics](sampling.md) explains how greedy token selection and returned logprobs depend on logits.
 - [Quantized matmul dispatch](rca-quantized-matmul.md) follows the measured M2 Max projection through the MLX source.
 - [Paged decode dispatch](rca-paged-attention.md) explains the 512-token and batch-size boundaries in native attention.
+- [Dense matmul dispatch](rca-dense-matmul.md) connects a changed output row to the reduction order and its measured cost.

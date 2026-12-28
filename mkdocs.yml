@@ -39,6 +39,7 @@ nav:
       - Sampling semantics: explanation/sampling.md
       - Quantized matmul dispatch: explanation/rca-quantized-matmul.md
       - Paged decode dispatch: explanation/rca-paged-attention.md
+      - Dense matmul dispatch: explanation/rca-dense-matmul.md
 validation:
   nav:
     omitted_files: warn
