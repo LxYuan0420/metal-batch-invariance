@@ -38,6 +38,7 @@ nav:
       - Measurement design: explanation/measurement-design.md
       - Sampling semantics: explanation/sampling.md
       - Quantized matmul dispatch: explanation/rca-quantized-matmul.md
+      - Paged decode dispatch: explanation/rca-paged-attention.md
 validation:
   nav:
     omitted_files: warn

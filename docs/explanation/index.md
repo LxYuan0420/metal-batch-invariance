@@ -8,3 +8,4 @@ quadrant: explanation
 - [Measurement design](measurement-design.md) explains solo references, mixed batches and fixed-batch controls.
 - [Sampling semantics](sampling.md) explains how greedy token selection and returned logprobs depend on logits.
 - [Quantized matmul dispatch](rca-quantized-matmul.md) follows the measured M2 Max projection through the MLX source.
+- [Paged decode dispatch](rca-paged-attention.md) explains the 512-token and batch-size boundaries in native attention.
