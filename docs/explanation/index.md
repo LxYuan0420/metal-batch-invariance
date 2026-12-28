@@ -10,3 +10,5 @@ quadrant: explanation
 - [Quantized matmul dispatch](rca-quantized-matmul.md) follows the measured M2 Max projection through the MLX source.
 - [Paged decode dispatch](rca-paged-attention.md) explains the 512-token and batch-size boundaries in native attention.
 - [Dense matmul dispatch](rca-dense-matmul.md) connects a changed output row to the reduction order and its measured cost.
+
+- [Architecture and decisions](../architecture.md) maps a comparison from its input rows to the saved evidence.

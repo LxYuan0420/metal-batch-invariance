@@ -1,7 +1,7 @@
 # Contributing
 
 For issue selection, commit identity and the PR checklist, see the
-[contributor workflow](docs/AGENTS.md).
+[contributor workflow](docs/AGENTS.md). The [architecture overview](docs/architecture.md) maps measurement, storage, reports and kernel integration to their modules.
 
 ## Setup
 
