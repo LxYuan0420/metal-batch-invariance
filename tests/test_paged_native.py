@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import runpy
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,8 @@ import numpy as np
 import pytest
 from mbi.microbench import paged_native
 from mbi.microbench.paged_decode import DecodeDispatch, Geometry, make_inputs
+
+from kernel_harness import paged_decode_oracle
 
 
 @pytest.mark.parametrize(
@@ -102,6 +105,7 @@ def test_row_geometry_and_diagnostics_restoration_on_missing_encode(initial: boo
         arange=np.arange,
         int32=np.int32,
         take=np.take,
+        full=np.full,
         eval=evaluate,
         gpu="gpu",
         synchronize=lambda stream: transitions.append(f"sync {stream}"),
@@ -128,20 +132,6 @@ def test_row_geometry_and_diagnostics_restoration_on_missing_encode(initial: boo
     assert transitions == ["sync gpu", "set True", "sync gpu", f"set {initial}"] * 2
 
 
-def _oracle(
-    query: np.ndarray, keys: np.ndarray, values: np.ndarray, blocks: np.ndarray, length: int
-) -> np.ndarray:
-    heads, dim = query.shape
-    kv_heads = keys.shape[2]
-    grouped = np.arange(heads) // (heads // kv_heads)
-    k = keys[blocks].reshape(-1, kv_heads, dim)[:length].astype(np.float64)
-    v = values[blocks].reshape(-1, kv_heads, dim)[:length].astype(np.float64)
-    logits = np.einsum("hd,lhd->hl", query.astype(np.float64), k[:, grouped]) / np.sqrt(dim)
-    probabilities = np.exp(logits - logits.max(axis=1, keepdims=True))
-    probabilities /= probabilities.sum(axis=1, keepdims=True)
-    return np.einsum("hl,lhd->hd", probabilities, v[:, grouped])
-
-
 @pytest.mark.metal
 @pytest.mark.parametrize("block", [16, 32])
 @pytest.mark.parametrize("length", [21, 533])
@@ -158,7 +148,12 @@ def test_native_reordered_decode_matches_float64_attention(block: int, length: i
             split = length > 512 and geometry.query_heads * len(rows) < adapter.min_decode_grid
     except paged_native.NativeDecodeUnavailable as error:
         pytest.skip(str(error))
-    expected = np.stack([_oracle(q[row], k, v, tables[row], length) for row in rows])
+    expected = np.stack(
+        [
+            paged_decode_oracle(q[row], k, v, tables[row], length, geometry.head_dim**-0.5)
+            for row in rows
+        ]
+    )
     assert actual.dtype == np.float16
     expected_route = (
         DecodeDispatch("per_token_ps512", 512, 2)
@@ -233,3 +228,62 @@ def test_open_native_checks_distribution_abi_override_and_loaded_binary(
         paged_native.open_native_decode(),
     ):
         pytest.fail("unverified version accepted")
+
+
+def test_bound_native_dispatch_reuses_resident_inputs_and_routing() -> None:
+    q, k, v, tables = make_inputs(2, 21, 16, Geometry(), seed=182)
+    lengths = np.full((len(q),), 21, dtype=np.int32)
+    prepared: list[tuple[np.ndarray, ...]] = []
+    calls: list[tuple[object, ...]] = []
+    routed: list[int] = []
+
+    def encode(*args: object, **kwargs: object) -> object:
+        calls.append(args)
+        assert kwargs == {"window_seqlen_q": 1, "num_decode_requests": 2}
+        return q
+
+    def route(ctx: SimpleNamespace, count: int, _ops: object) -> dict[str, int]:
+        assert ctx.context_lens == lengths.tolist()
+        routed.append(count)
+        return {"num_decode_requests": count}
+
+    mx = SimpleNamespace(
+        int32=np.int32, arange=np.arange, eval=lambda *arrays: prepared.append(arrays)
+    )
+    ops = SimpleNamespace(paged_attention_primitive=encode)
+    adapter = paged_native.NativeDecode(mx, ops, SimpleNamespace, route, "test")
+    dispatch = adapter.bind_uniform(q, k, v, tables, lengths, sequence_length=21, scale=0.125)
+    assert not calls
+    assert dispatch() is q and dispatch() is q
+    assert routed == [2] and len(prepared) == 1
+    offsets = prepared[0][-1]
+    np.testing.assert_array_equal(offsets, [0, 1, 2])
+    for args in calls:
+        assert all(
+            args[i] is array
+            for i, array in ((0, q), (1, k), (2, v), (6, tables), (7, lengths), (8, offsets))
+        )
+
+
+def test_timing_pairs_alternate_and_wait_for_completion(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = Path(__file__).resolve().parents[1] / "examples" / "bench_fixed_paged_decode.py"
+    time_pairs = runpy.run_path(str(example))["_time_pair_series"]
+    elapsed = 0
+    calls = []
+
+    def sync(_stream: object) -> None:
+        nonlocal elapsed
+        elapsed += 1
+        calls.append("sync")
+
+    def evaluate(arm: str) -> None:
+        nonlocal elapsed
+        elapsed += 2 if arm == "stock" else 4
+        calls.append(arm)
+
+    monkeypatch.setitem(time_pairs.__globals__, "perf_counter_ns", lambda: elapsed)
+    mx = SimpleNamespace(gpu="gpu", synchronize=sync, eval=evaluate)
+    assert time_pairs(mx, lambda: "stock", lambda: "fixed", 2) == ([3, 3], [5, 5])
+    assert calls == [
+        event for arm in ("stock", "fixed", "fixed", "stock") for event in ("sync", arm, "sync")
+    ]

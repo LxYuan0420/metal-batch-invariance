@@ -81,6 +81,56 @@ class NativeDecode:
         """Return the native occupancy threshold in threadgroups."""
         return self.ops.min_decode_grid()
 
+    def bind_uniform(
+        self,
+        query: Any,
+        key: Any,
+        value: Any,
+        block_tables: Any,
+        context_lens: Any,
+        *,
+        sequence_length: int,
+        scale: float,
+    ) -> Callable[[], Any]:
+        """Bind a one-token batch of resident arrays with every context length equal.
+
+        The caller supplies int32 context_lens filled with sequence_length. Stock routing
+        and prefix offsets are prepared once. Each call returns a fresh lazy native output.
+        """
+        mx, ops = self.mx, self.ops
+        count = query.shape[0]
+        _, block_size, kv_heads, _ = key.shape
+        ctx = self.context_type(
+            slot_mapping=[],
+            context_lens=[sequence_length] * count,
+            num_decode_requests=count,
+            num_decode_tokens=count,
+            max_decode_context_len=sequence_length,
+        )
+        routing = self.routing_kwargs(ctx, count, ops)
+        offsets = mx.arange(count + 1, dtype=mx.int32)
+        mx.eval(query, key, value, block_tables, context_lens, offsets)
+
+        def dispatch() -> Any:
+            return ops.paged_attention_primitive(
+                query,
+                key,
+                value,
+                kv_heads,
+                scale,
+                0.0,
+                block_tables,
+                context_lens,
+                offsets,
+                block_size,
+                sequence_length,
+                -1,
+                window_seqlen_q=1,
+                **routing,
+            )
+
+        return dispatch
+
     def prepare(
         self,
         query: np.ndarray,
@@ -126,38 +176,21 @@ class NativeDecode:
         def run(row_ids: tuple[int, ...]) -> tuple[np.ndarray, DecodeDispatch]:
             if not row_ids or min(row_ids) < 0 or max(row_ids) >= batch:
                 raise ValueError("decode row IDs must select rows from the prepared queries")
-            count = len(row_ids)
-            lengths = [sequence_length] * count
-            # The cache is already populated; this primitive only reads it.
-            ctx = self.context_type(
-                slot_mapping=[],
-                context_lens=lengths,
-                num_decode_requests=count,
-                num_decode_tokens=count,
-                max_decode_context_len=sequence_length,
-            )
-            routing = self.routing_kwargs(ctx, count, ops)
             indices = mx.array(row_ids, dtype=mx.int32)
+            dispatch = self.bind_uniform(
+                mx.take(queries, indices, axis=0),
+                keys,
+                values,
+                mx.take(blocks, indices, axis=0),
+                mx.full((len(row_ids),), sequence_length, dtype=mx.int32),
+                sequence_length=sequence_length,
+                scale=scale,
+            )
             # Clear the previous observation so a missing encode cannot inherit its family.
             mx.synchronize(mx.gpu)
             previous = ops._set_paged_dispatch_diagnostics(True)
             try:
-                out = ops.paged_attention_primitive(
-                    mx.take(queries, indices, axis=0),
-                    keys,
-                    values,
-                    kv_heads,
-                    scale,
-                    0.0,
-                    mx.take(blocks, indices, axis=0),
-                    mx.array(lengths, dtype=mx.int32),
-                    mx.arange(count + 1, dtype=mx.int32),
-                    block_size,
-                    sequence_length,
-                    -1,
-                    window_seqlen_q=1,
-                    **routing,
-                )
+                out = dispatch()
                 mx.eval(out)
                 return np.asarray(out), _dispatch(ops, sequence_length)
             finally:

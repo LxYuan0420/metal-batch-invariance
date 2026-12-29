@@ -72,6 +72,7 @@ may change. Use the run JSONL contract for long-lived data integrations.
   `centered_logits` and `chosen_logprobs`. [Sampling semantics](../explanation/sampling.md)
 - **Provisional kernel helpers.** Import `tile_spans` and `kv_chunks` from
   `mbi.kernels.plan` and `sequential_matmul` from `mbi.kernels.reference`.
+  Use `fixed_paged_decode` from `mbi.kernels.paged_decode` for one-token attention.
   Other Python modules and unlisted names are implementation details.
 
 ## Run files

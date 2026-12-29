@@ -83,6 +83,27 @@ def assert_row_invariant(
                     )
 
 
+def paged_decode_oracle(
+    query: np.ndarray,
+    keys: np.ndarray,
+    values: np.ndarray,
+    blocks: np.ndarray,
+    length: int,
+    scale: float,
+) -> np.ndarray:
+    """Gather live tokens for one request and compute full-context attention in float64."""
+    heads = query.shape[0]
+    kv_heads = keys.shape[2]
+    grouped = np.arange(heads) // (heads // kv_heads)
+    pages, offsets = np.divmod(np.arange(length), keys.shape[1])
+    k = keys[blocks[pages], offsets].astype(np.float64)
+    v = values[blocks[pages], offsets].astype(np.float64)
+    logits = np.einsum("hd,lhd->hl", query.astype(np.float64), k[:, grouped]) * scale
+    probabilities = np.exp(logits - logits.max(axis=1, keepdims=True))
+    probabilities /= probabilities.sum(axis=1, keepdims=True)
+    return np.einsum("hl,lhd->hd", probabilities, v[:, grouped])
+
+
 def assert_close_to_oracle(
     actual: np.ndarray, expected: np.ndarray, *, rtol: float, atol: float
 ) -> None:

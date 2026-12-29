@@ -6,10 +6,11 @@ The audit covers the source shipped under `mbi/kernels/`.
 | File | Recorded origin | External source or dependency |
 | --- | --- | --- |
 | `__init__.py` | Package initializer added in `1ec2fda`. Public exports declared in `5948ea7`. | Project packaging code. |
+| `paged_decode.py` | Original implementation of online softmax over fixed 512-token KV partitions. | Uses the MLX custom-kernel API and Metal SIMD reductions. |
 | `plan.py` | The project's fixed row-tile and KV-chunk schedules in `caa262d`, brought onto main in `1ec2fda`. | Project implementation using Python integer arithmetic. The introducing change cites no external source file. |
 | `reference.py` | The fixed-order CPU matrix product in `caa262d`, brought onto main and vectorized across independent outputs in `3835bdd`. | Project implementation using the installed NumPy array API. The introducing changes contain no vendored NumPy source. |
 
-The dispatch sources described in B6 of the project roadmap explain the behavior these references measure. The kernel files above implement CPU schedules and a numerical oracle. Their recorded history contains no adapted engine or MLX implementation.
+The dispatch sources described in B6 of the project roadmap explain the behavior these references measure. The kernel files above implement CPU schedules, a numerical oracle and paged decode. Their recorded history contains no adapted engine or MLX implementation.
 
 ## Adding or porting a kernel
 

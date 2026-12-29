@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Provenance: Project package exports; see THIRD_PARTY.md.
 
-"""Provisional CPU schedules and numerical references for invariant kernels."""
+"""Provisional Metal kernels, CPU schedules and numerical references."""
 
-from . import plan, reference
+from . import paged_decode, plan, reference
 
-__all__ = ["plan", "reference"]
+__all__ = ["paged_decode", "plan", "reference"]

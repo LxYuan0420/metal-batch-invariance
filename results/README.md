@@ -187,6 +187,39 @@ Of 126 cells, 20 changed, covering 960 mismatching request rows. The heatmap
 labels show the batched and solo partition counts for each cell.
 [Partition heatmap](paged-decode-m2-max-v0.34.0.png) · [Native dispatch and row results](paged-decode-m2-max-v0.34.0.json.gz) · [Method](../docs/SPEC.md#native-paged-attention-decode)
 
+### Fixed-partition decode on M2 Max
+
+The 513-token stock case changed output words at batch 18. With fixed
+512-token partitions, each row matched its solo result bit for bit
+across batch sizes 1–64 and mixed lengths in the fp16 and bf16 tests.
+The latency comparison used fp16, 14 query heads, two KV heads, a head
+dimension of 64 and 16-token pages. The native path used vLLM-Metal
+0.34.0 with MLX and MLX-Metal 0.32.4 on a 30-core GPU.
+
+Each row uses the same resident fp16 pages and alternates which implementation
+runs first. Times are medians over 12 synchronized calls per implementation
+after two warmups. The last column takes the median of the 12 paired ratios.
+A ratio above one means fixed decode took longer.
+
+| Batch | Tokens | Native (ms) | Fixed (ms) | Fixed / native |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 512 | 0.3286 | 0.3649 | 1.122 |
+| 1 | 2048 | 0.3308 | 0.3954 | 1.166 |
+| 1 | 4096 | 0.3853 | 0.4260 | 1.111 |
+| 8 | 512 | 0.3427 | 0.4047 | 1.187 |
+| 8 | 2048 | 0.5863 | 0.8374 | 1.435 |
+| 8 | 4096 | 0.9057 | 1.3791 | 1.507 |
+| 32 | 512 | 0.5704 | 0.8439 | 1.473 |
+| 32 | 2048 | 1.3676 | 1.6134 | 1.270 |
+| 32 | 4096 | 1.6291 | 2.1360 | 1.291 |
+| 64 | 512 | 0.8844 | 1.3809 | 1.518 |
+| 64 | 2048 | 1.5341 | 2.1315 | 1.376 |
+| 64 | 4096 | 3.0852 | 3.9547 | 1.279 |
+
+The ratios describe one decode operation, excluding page preparation
+and compilation. They do not measure serving throughput.
+[Raw samples, runtime and source hashes](fixed-paged-decode-m2-max-v0.34.0.json.gz) · [Method and port plan](../docs/explanation/fixed-paged-decode.md)
+
 ### Row-wise operators and vocabulary projection on M2 Max
 
 On MLX 0.32.4, RMSNorm, softmax, RoPE and embedding lookups each matched all
