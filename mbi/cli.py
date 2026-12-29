@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from mbi import invariant
+from mbi.ablate import ablate
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
@@ -87,6 +88,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    experiment = sub.add_parser("ablate", help="compare MLX-LM projection subsets")
+    experiment.add_argument("--model", required=True)
+    experiment.add_argument("--ops", default="all", help="all applicable projections or qmm,matmul")
+    experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
+    experiment.add_argument("--batch-size", type=int, default=32)
+    experiment.add_argument("--slot", type=int, default=0)
+    experiment.add_argument("--max-tokens", type=int, default=64)
+    experiment.add_argument("--limit", type=int)
+    experiment.add_argument("--out", type=Path, required=True)
     replay = sub.add_parser("replay", help="replay a run from its manifest")
     replay.add_argument("run", type=Path)
     replay.add_argument("--out", type=Path, required=True)
@@ -157,6 +167,19 @@ def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
     if command == "run":
         return _cmd_run(args)
+    if command == "ablate":
+        report = ablate(
+            model=args.model,
+            ops=args.ops,
+            prompts=args.prompts,
+            batch_size=args.batch_size,
+            slot=args.slot,
+            sampling=Sampling(max_tokens=args.max_tokens),
+            limit=args.limit,
+            out=args.out,
+        )
+        print(f"wrote ablation report to {report}")
+        return 0
     if command == "replay":
         result = replay_run(
             args.run,

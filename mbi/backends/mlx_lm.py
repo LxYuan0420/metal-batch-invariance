@@ -15,8 +15,11 @@ from collections.abc import Callable, Sequence
 from contextlib import closing
 from typing import Protocol, cast
 
+from mbi import invariant
 from mbi.backends import mlx_sampling
 from mbi.backends.base import batch_size
+from mbi.invariant.ops import ProjectionPlan
+from mbi.manifest import InvariantManifest
 from mbi.types import Completion, Sampling
 
 _PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
@@ -39,11 +42,14 @@ class MlxLmBackend:
         self.model_id = model
         self._model: object | None = None
         self._tokenizer: object | None = None
+        self._projections: ProjectionPlan | None = None
         self._sampling_binding = mlx_sampling.bind(self)
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         model, tokenizer, encoded = self._prepare_inputs(prompts)
         response = _batch_generate(model, tokenizer, encoded, sampling)
+        if self._projections is not None:
+            self._projections.check_generation()
         return completions_from_batch(
             getattr(response, "token_ids", None),
             getattr(response, "logprobs", None),
@@ -105,7 +111,19 @@ class MlxLmBackend:
         model, tokenizer = self._loaded()
         return model, cast(_BatchTokenizer, tokenizer), [_encode(tokenizer, p) for p in prompts]
 
+    def projections(self) -> ProjectionPlan:
+        """Discover swap points on the same checkpoint used by batch_generate."""
+        if self._projections is None:
+            self._projections = ProjectionPlan(self._loaded()[0])
+        return self._projections
+
+    def invariant_manifest(self) -> InvariantManifest:
+        if self._projections is not None and self._projections.active:
+            return InvariantManifest(True, tuple(f"mlx_lm.{op}" for op in self._projections.active))
+        return InvariantManifest(*invariant.snapshot())
+
     def close(self) -> None:
+        self._projections = None
         self._sampling_binding()
         if self._model is None:
             return

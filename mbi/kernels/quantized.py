@@ -16,6 +16,12 @@ __all__ = ["invariant_qmm"]
 _TILE_ROWS = 16
 
 
+def validate_affine_format(group_size: int, bits: int) -> None:
+    """Check a checkpoint's affine format without submitting a projection."""
+    if bits not in (4, 8) or group_size not in (32, 64, 128):
+        raise ValueError("affine QMM requires 4 or 8 bits and group size 32, 64 or 128")
+
+
 def invariant_qmm(
     x: Any,
     w: Any,
@@ -35,8 +41,7 @@ def invariant_qmm(
     mx = import_module("mlx.core")
     if strategy not in ("padded", "dequant_locked"):
         raise ValueError(f"unknown invariant QMM strategy: {strategy!r}")
-    if bits not in (4, 8) or group_size not in (32, 64, 128):
-        raise ValueError("affine QMM requires 4 or 8 bits and group size 32, 64 or 128")
+    validate_affine_format(group_size, bits)
     if x.ndim != 2 or w.ndim != 2:
         raise ValueError("expected two matrices x[M,K] and packed w[N,K*bits/32]")
     m, k = x.shape

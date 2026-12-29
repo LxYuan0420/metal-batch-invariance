@@ -29,6 +29,44 @@ The registry is process-wide. Configure it before starting shared inference. Emb
 
 Runs record that snapshot in their manifest. An enabled mode with an empty `swapped_ops` list means the run installed zero replacements. Each kernel needs its own numerical verification.
 
+## Compare projection replacements
+
+Run a stock control and every subset of the projection types present on a
+Llama, Qwen2 or Qwen3 checkpoint. Start with a short smoke test on a Mac.
+
+```bash
+uv run --extra metal mbi ablate --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+  --ops all --batch-size 32 --slot 31 --limit 2 --max-tokens 8 --out runs/ablate
+cat runs/ablate/ablation.md
+uv run --extra metal mbi replay runs/ablate/qmm.jsonl --out runs/replayed.jsonl
+```
+
+Omit `--limit` for all 100 bundled prompts. Use a new output directory for
+each slot or corpus. The directory includes the prompt bytes and one JSONL
+run per subset. A replay of a moved directory can find the same prompts by
+their SHA-256 digest.
+
+The experiment uses the stock greedy sampler throughout. Unset
+`VLLM_BATCH_INVARIANT` before running it. Swaps apply only to the loaded
+model and include the vocabulary projection when embeddings are tied.
+Input lookups stay unchanged.
+
+- `qmm` uses 16-row tiles for affine 4-bit and 8-bit projections.
+- `matmul` uses the fixed-order dense kernel. A linear bias is added after
+  the projection, which can round differently from a fused bias.
+- `all` discovers the projection types on the checkpoint. Request
+  `--ops qmm,matmul` explicitly to require both. A fully quantized model
+  has no dense projection to replace. RMSNorm, softmax and attention stay
+  stock. Paged decode belongs to the engine backend.
+
+Each row compares its own single-prompt output against the chosen batch
+slot. A sufficient subset preserves every measured token sequence. The
+report lists all such subsets that have no smaller passing subset within
+them. If stock already passes, the experiment shows no need for a swap
+on that workload. Check the separate comparison to stock at B=1, output
+lengths and logprob gaps before attributing an improvement to a kernel.
+Equal token IDs can hide changes in the scores.
+
 ## Stock RMSNorm and softmax
 
 Keep the stock MLX operations for the fp16 and bf16 shapes measured on the

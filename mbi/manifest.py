@@ -91,7 +91,7 @@ class FakeManifest:
 
 @dataclass(frozen=True)
 class InvariantManifest:
-    """Process mode and operation bindings installed at measurement time."""
+    """Effective mode and operation bindings installed at measurement time."""
 
     enabled: bool = False
     swapped_ops: tuple[str, ...] = ()

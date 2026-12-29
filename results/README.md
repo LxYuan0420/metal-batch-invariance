@@ -35,6 +35,38 @@ Flag on, same command with `VLLM_BATCH_INVARIANT=1`:
 | --- | --- | --- | --- |
 | 32 | 0 |  |  |
 
+### MLX-LM projection ablation on M2 Max
+
+For each of the 100 bundled prompts, compare the eight greedy tokens
+generated alone with the same prompt at slot 31 of a batch of 32. Each
+setting uses its own singleton reference. The checkpoint has only affine
+quantized projections, including its tied vocabulary head.
+
+| Projection | Identical sequences | First differing token (one-based) | Max absolute logprob gap, first / all |
+| --- | ---: | --- | ---: |
+| Stock | 98/100 | `p006` at 2, `p058` at 6 | 0.03125 / 1.016 |
+| Fixed 16-row QMM | 98/100 | `p041` at 6, `p055` at 5 | 0.03125 / 2.211 |
+
+The two settings agreed on all 100 standalone token sequences. Fixed
+QMM resolved both stock failures and introduced two others. Neither
+setting was sufficient for this workload. The maximum gap includes
+positions after a token changed. Attention, normalization and sampling
+remained stock.
+
+The run used MLX 0.32.4 and MLX-LM `0.32.3.dev12+g4cfc64784`.
+Set `MODEL` to a local copy of `mlx-community/Qwen2.5-0.5B-Instruct-4bit`
+at revision `a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3`.
+
+```bash
+uv run --extra metal mbi ablate --model "$MODEL" --ops all \
+  --batch-size 32 --slot 31 --max-tokens 8 --out runs/ablate
+```
+
+The [comparison data](projection-ablation-m2-max-mlx-0.32.4.json.gz)
+include both manifests, the checkpoint revision, token IDs and chosen
+logprobs. The public model ID replaces the local path. Use the command
+above to generate replayable JSONL files on your machine.
+
 ## Operators
 
 On an Apple M2 Max with 32 GiB of unified memory (macOS 27.2.1, MLX and

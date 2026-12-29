@@ -121,8 +121,13 @@ def dumps_prompts(prompts: tuple[Prompt, ...] | list[Prompt]) -> str:
 
 
 def load_prompts(path: Path) -> tuple[Prompt, ...]:
+    return parse_prompts(path.read_bytes(), path)
+
+
+def parse_prompts(payload: bytes, path: Path) -> tuple[Prompt, ...]:
+    """Parse the exact UTF-8 bytes recorded in a corpus snapshot."""
     prompts: list[Prompt] = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_no, line in enumerate(payload.decode("utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         raw = json.loads(line)

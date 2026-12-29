@@ -9,7 +9,14 @@ from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 
-from mbi.backends.base import Backend, PreparesSweep, ReportsEngine, ReportsFake, ReportsHttp
+from mbi.backends.base import (
+    Backend,
+    PreparesSweep,
+    ReportsEngine,
+    ReportsFake,
+    ReportsHttp,
+    ReportsInvariant,
+)
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
@@ -156,6 +163,9 @@ def with_backend_settings(
     """Record resolved generation settings after the backend has run."""
     return replace(
         manifest,
+        invariant=backend.invariant_manifest()
+        if isinstance(backend, ReportsInvariant)
+        else manifest.invariant,
         engine=backend.engine_manifest(records, manifest.sampling)
         if isinstance(backend, ReportsEngine)
         else None,

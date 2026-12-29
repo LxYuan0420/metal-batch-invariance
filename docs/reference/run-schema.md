@@ -51,7 +51,7 @@ Reader rules in `mbi/store.py`:
 | `notes` | `list[str]` | 1.0 | Run-level capability notes (for example `["partial_kl=unavailable"]`). |
 | `engine` | `object` (optional) | 1.0 | Resolved vLLM engine settings (present on `vllm-metal` runs only). |
 | `repeat_control` | `int` | 1.2 | Additional fixed-batch calls per measurement. Defaults to zero in earlier files. |
-| `invariant` | `object` | 1.3 | Effective process mode (`enabled`) and sorted names of installed replacements (`swapped_ops`). Earlier runs use stock mode. |
+| `invariant` | `object` | 1.3 | Effective run mode (`enabled`) and sorted names of installed replacements (`swapped_ops`). Earlier runs use stock mode. |
 | `fake` | `object` (optional) | 1.1 | Synthetic divergence settings (`diverge_at`, `diverge_from_batch`, `slot_flip`) on `fake` runs. |
 
 HTTP runs include a required `http` object with the API `base_url`, response `mode`, distinct `servers` (HTTP Server headers), and distinct `fingerprints` (returned system fingerprints). Empty lists mean the server supplied no such metadata.
@@ -104,6 +104,10 @@ HTTP generations record `comparison_basis` as `token_ids`, `token_pieces`, or `t
 When enabled, each generation also stores a `repeat_control` object with integer `matches` and `trials`. Each trial compares all returned rows in order, including text, token IDs, chosen logprobs and top-k entries. Logprob comparisons preserve the bits of their normalized Python floats. `latency_s` measures the original call. The optional repeats run afterward.
 
 ## Replaying a run
+
+Projection ablation records model-local swaps as `mlx_lm.matmul` and
+`mlx_lm.qmm`. Replay installs those projections on the loaded model and
+keeps stock sampling. See [projection comparisons](invariant-mode.md#compare-projection-replacements).
 
 HTTP replay restores the response mode and requires an explicit `--base-url` to select the prompt destination.
 

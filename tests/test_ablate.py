@@ -1,0 +1,102 @@
+"""End-to-end controls for projection subset measurements."""
+
+import importlib
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from mbi import invariant
+from mbi.backends import mlx_sampling
+from mbi.cli import main
+from mbi.invariant.ops import parse_ops
+from mbi.manifest import InvariantManifest
+from mbi.store import read_run
+
+
+@pytest.mark.parametrize(
+    ("ops", "reason"),
+    [("qmm,missing", "unknown"), ("qmm,qmm", "duplicate"), ("softmax", "no MLX-LM")],
+)
+def test_invalid_projection_request_fails_before_model_load(
+    tmp_path: Path, ops: str, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ablate", "--model", "missing", "--ops", ops, "--out", str(tmp_path)]) == 2
+    assert reason in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_projection_order_is_canonical() -> None:
+    assert parse_ops("qmm, matmul") == ("matmul", "qmm")
+    assert parse_ops("all") == ()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--batch-size", "1"], "batch-size"),
+        (["--slot", "32"], "slot"),
+        (["--limit", "0"], "limit"),
+    ],
+)
+def test_ablation_requires_comparable_batches(
+    tmp_path: Path, args: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ablate", "--model", "missing", "--out", str(tmp_path), *args]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_ablation_refuses_active_sampling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(invariant.ENV_VAR, "1")
+    assert main(["ablate", "--model", "missing", "--out", str(tmp_path)]) == 2
+    assert "stock sampling" in capsys.readouterr().err
+
+
+@pytest.mark.metal
+def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
+    """Load a real affine checkpoint and replay the arm with the original sampler."""
+    nn = importlib.import_module("mlx.nn")
+    mlx_lm = importlib.import_module("mlx_lm")
+    utils = importlib.import_module("mlx_lm.utils")
+    model, _ = mlx_lm.load(str(tiny_llama))
+    checkpoint = tmp_path / "quantized"
+    shutil.copytree(tiny_llama, checkpoint)
+    config_file = checkpoint / "config.json"
+    config = json.loads(config_file.read_text())
+    config["quantization"] = {"group_size": 64, "bits": 4}
+    nn.quantize(model, **config["quantization"])
+    config_file.write_text(json.dumps(config))
+    utils.save_model(checkpoint, model)
+    original = mlx_sampling.batch_options
+    out = tmp_path / "matrix"
+    args = [
+        "ablate",
+        "--model",
+        str(checkpoint),
+        "--out",
+        str(out),
+        "--limit",
+        "2",
+        "--max-tokens",
+        "2",
+        "--batch-size",
+        "3",
+        "--slot",
+        "2",
+    ]
+    assert main(args) == 0
+    assert "stock (all operators off)" in (out / "ablation.md").read_text()
+    stock, _ = read_run(out / "stock.jsonl")
+    active, rows = read_run(out / "qmm.jsonl")
+    assert stock.invariant == InvariantManifest()
+    assert active.invariant == InvariantManifest(True, ("mlx_lm.qmm",))
+    assert len(rows) == 4
+    replay = tmp_path / "replay.jsonl"
+    assert main(["replay", str(out / "qmm.jsonl"), "--out", str(replay)]) == 0
+    manifest, replayed = read_run(replay)
+    assert manifest.invariant == active.invariant
+    assert [r.completion for r in rows] == [r.completion for r in replayed]
+    assert mlx_sampling.batch_options is original
+    assert not invariant.is_enabled()

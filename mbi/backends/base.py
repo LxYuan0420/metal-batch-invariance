@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from mbi.manifest import EngineManifest, FakeManifest, HttpManifest
+from mbi.manifest import EngineManifest, FakeManifest, HttpManifest, InvariantManifest
 from mbi.types import Generation, ObservedCompletion, Sampling
 
 
@@ -34,6 +34,12 @@ class Backend(Protocol):
 class PreparesSweep(Protocol):
     def prepare(self, batch_size: int, sampling: Sampling) -> None:
         """Initialize the backend before measuring the first generation."""
+
+
+@runtime_checkable
+class ReportsInvariant(Protocol):
+    def invariant_manifest(self) -> InvariantManifest:
+        """Describe the effective mode, including model-local replacements."""
 
 
 @runtime_checkable

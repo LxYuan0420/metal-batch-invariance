@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `mbi ablate` to compare MLX-LM projection subsets with stock sampling and replay each measurement from its manifest.
+
 - Check model and weight formats before the first invariant vLLM-Metal request. Unsupported configurations require an explicit opt-in.
 
 - Trace the target prompt's last real token at each native paged transformer block with `mbi bisect --backend vllm-metal`.

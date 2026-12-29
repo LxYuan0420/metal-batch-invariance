@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mbi import invariant
-from mbi.backends.base import Backend
+from mbi.backends.base import Backend, ReportsInvariant
+from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
+from mbi.invariant.ops import PROJECTIONS
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
 from mbi.runner import run_to_path
@@ -99,11 +101,19 @@ def replay_run(
     if drifts:
         report_drift(format_drift_warning(drifts))
     expected = source_manifest.invariant
+    local_ops = tuple(op for op in PROJECTIONS if f"mlx_lm.{op}" in expected.swapped_ops)
     with (
-        invariant.use_invariant() if expected.enabled else nullcontext(),
+        invariant.use_invariant() if expected.enabled and not local_ops else nullcontext(),
         closing(_open_from_manifest(source_manifest, base_url=base_url)) as backend,
+        backend.projections().use(local_ops)
+        if local_ops and isinstance(backend, MlxLmBackend)
+        else nullcontext(),
     ):
-        actual = InvariantManifest(*invariant.snapshot())
+        actual = (
+            backend.invariant_manifest()
+            if isinstance(backend, ReportsInvariant)
+            else InvariantManifest(*invariant.snapshot())
+        )
         if actual != expected:
             raise ValueError(f"invariant mode mismatch: recorded {expected}, available {actual}")
         new_manifest, records = run_to_path(
