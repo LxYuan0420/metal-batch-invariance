@@ -1,0 +1,144 @@
+{
+  "device": "Device(cpu, 0)",
+  "chip": "Apple M2 Max",
+  "runtime": {
+    "mlx_version": "0.32.4",
+    "source_sha": "36969c094354086e15d2a327a9c50feb20b9cf11",
+    "source_kind": "release_tag",
+    "architecture": null,
+    "device_name": null,
+    "mlx_metal_version": "0.32.4"
+  },
+  "attention": {
+    "batch": 3,
+    "query_heads": 14,
+    "kv_heads": 2,
+    "head_dim": 64,
+    "dtype": "float16",
+    "live": 9,
+    "padded": 16,
+    "mismatched_words": [
+      {
+        "seed": 196,
+        "words": 24192,
+        "key_value_width": 0,
+        "query_width": 1,
+        "both_widths": 1,
+        "masked_contents": 0
+      },
+      {
+        "seed": 197,
+        "words": 24192,
+        "key_value_width": 1,
+        "query_width": 1,
+        "both_widths": 1,
+        "masked_contents": 0
+      },
+      {
+        "seed": 198,
+        "words": 24192,
+        "key_value_width": 1,
+        "query_width": 0,
+        "both_widths": 1,
+        "masked_contents": 0
+      },
+      {
+        "seed": 199,
+        "words": 24192,
+        "key_value_width": 2,
+        "query_width": 1,
+        "both_widths": 2,
+        "masked_contents": 0
+      },
+      {
+        "seed": 200,
+        "words": 24192,
+        "key_value_width": 2,
+        "query_width": 0,
+        "both_widths": 2,
+        "masked_contents": 0
+      },
+      {
+        "seed": 201,
+        "words": 24192,
+        "key_value_width": 3,
+        "query_width": 0,
+        "both_widths": 4,
+        "masked_contents": 0
+      },
+      {
+        "seed": 202,
+        "words": 24192,
+        "key_value_width": 0,
+        "query_width": 0,
+        "both_widths": 0,
+        "masked_contents": 0
+      },
+      {
+        "seed": 203,
+        "words": 24192,
+        "key_value_width": 1,
+        "query_width": 1,
+        "both_widths": 1,
+        "masked_contents": 0
+      },
+      {
+        "seed": 204,
+        "words": 24192,
+        "key_value_width": 0,
+        "query_width": 0,
+        "both_widths": 0,
+        "masked_contents": 0
+      },
+      {
+        "seed": 205,
+        "words": 24192,
+        "key_value_width": 3,
+        "query_width": 0,
+        "both_widths": 3,
+        "masked_contents": 0
+      }
+    ]
+  },
+  "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+  "mlx_lm": {
+    "version": "0.32.3.dev12+g4cfc64784",
+    "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+  },
+  "prompts_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+  "batch_size": 3,
+  "cache": [
+    {
+      "prompt_index": 0,
+      "slot": 0,
+      "prefix_tokens": 15,
+      "k_words": 46080,
+      "v_words": 46080,
+      "k_mismatches": 22220,
+      "v_mismatches": 24814,
+      "first_differing_layer": 1
+    },
+    {
+      "prompt_index": 1,
+      "slot": 1,
+      "prefix_tokens": 9,
+      "k_words": 27648,
+      "v_words": 27648,
+      "k_mismatches": 3663,
+      "v_mismatches": 4066,
+      "first_differing_layer": 1
+    },
+    {
+      "prompt_index": 2,
+      "slot": 2,
+      "prefix_tokens": 16,
+      "k_words": 49152,
+      "v_words": 49152,
+      "k_mismatches": 0,
+      "v_mismatches": 0,
+      "first_differing_layer": null
+    }
+  ],
+  "numpy_version": "2.5.5",
+  "model_revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3"
+}

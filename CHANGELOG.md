@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a checkpoint-free attention padding probe and compare each MLX-LM prompt’s logical cache with its solo prefill.
+
 - Measure greedy completions from an HTTP endpoint under client concurrency. Schema 1.4 records the server identity and the token or text evidence available for each comparison.
 
 - Locate the first differing Qwen2 or Llama prefill operation with `mbi bisect --granularity op`. The report records exact output-word agreement and the largest absolute difference at each tap.

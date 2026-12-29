@@ -99,6 +99,80 @@ tokens, causal and 128-token sliding masks, and batch sizes up to 32.
 Across 9,072 row comparisons, all 1,013,935,104 output words matched.
 [Results by length, mask and head shape](sdpa-m2-max-mlx-0.32.4.md) · [Per-row counts](sdpa-m2-max-mlx-0.32.4.json.gz)
 
+### Masked prefill width on MLX CPU
+
+The fixed-length Metal sweep above varied batch size. This separate CPU
+control holds the batch at three rows and keeps the nine live query, key
+and value vectors unchanged. It extends an axis to 16 positions and masks
+the extra keys. Each of ten seeds contributes 24,192 live fp16 words
+(three rows, 14 query heads, nine positions and 64 channels). Two KV heads
+serve seven query heads each.
+
+On an M2 Max with MLX 0.32.4 and NumPy 2.5.5, widening the KV axis changed
+13 of 241,920 words. Widening only the query axis changed four, and widening
+both changed 15. Switching the masked KV contents from zero to seven at
+the same physical width changed zero words.
+
+The first three bundled prompts also exercise the actual MLX-LM cache.
+The last prompt token starts decode, leaving 15, 9 and 16 tokens in the
+three prefixes. In the 4-bit Qwen2.5-0.5B-Instruct CPU run, the two shorter
+rows first differed from their own solo cache at layer 1 (zero-based).
+The longest row matched throughout. A cache mismatch can start upstream
+of attention. The width control isolates the attention call.
+
+[Counts, runtime and checkpoint revision](prefill-cpu-m2-max-mlx-0.32.4.json)
+
+Run the control without a checkpoint, then compare a local model.
+
+```bash
+uv run --extra metal python -m examples.bench_prefill --cpu
+uv run --extra metal python -m examples.bench_prefill --cpu \
+  --model "$MODEL" --batch-size 3 --limit 3
+```
+
+### Masked prefill width and live KV caches on Metal
+
+On the same M2 Max, padding from 9 to 16 positions on Metal preserved
+every live fp16 word. All 241,920 words matched in each of the four
+comparisons using the same ten seeds, shapes and masks as the CPU control.
+
+The full model gave a different result. **All 100 prompts had at least one
+cache difference** when prefilled in 25 mixed-length groups of four, compared
+with fresh single-prompt caches. The comparison used the stock 4-bit
+Qwen2.5-0.5B-Instruct checkpoint at `a5339a4` with MLX and MLX-Metal 0.32.4
+and MLX-LM `4cfc64784`. It excluded padding and the final token reserved
+for decode. Across 24 layers, 6,554,769 of 9,744,384 key words and
+7,632,175 of 9,744,384 value words differed.
+
+For 67 prompts the first difference was in layer 0. The other 33 first
+differed in layer 1. Qwen2 writes each layer's keys and values before
+computing that layer's attention output. Changing the attention reduction
+alone cannot prevent a layer 0 cache difference. The measurements leave
+the source of these differences open.
+
+A separate stock timing run used equal-length prefixes and fresh caches.
+Throughput counts all prefilled tokens in the batch. The range shows the
+shortest and longest of seven synchronized calls after one warmup.
+
+| Tokens per row | Batch | Median (ms) | Range (ms) | Tokens per second |
+| ---: | ---: | ---: | ---: | ---: |
+| 512 | 1 | 482.870 | 336.409–496.911 | 1060.3 |
+| 512 | 4 | 1375.925 | 990.631–1859.074 | 1488.5 |
+| 2048 | 1 | 1629.215 | 1532.991–1711.958 | 1257.0 |
+| 2048 | 4 | 5586.870 | 4918.972–6563.466 | 1466.3 |
+
+Each sample includes cache creation and MLX-LM prompt processing.
+Tokenization, cache comparison and decode are outside the timer.
+The cache check requires nonrotating MLX-LM batch KV caches.
+
+[Per-seed controls, cache counts, timings and revisions](prefill-metal-m2-max-mlx-0.32.4.json.gz)
+
+To repeat the Metal run, set `MODEL` to the local checkpoint directory.
+
+```bash
+uv run --extra metal python -m examples.bench_prefill --model "$MODEL" --timing
+```
+
 ### Native paged decode on M2 Max
 
 At 512 tokens, every batched result matched its single-request output. From
