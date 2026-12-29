@@ -132,7 +132,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
     bench.add_argument(
-        "--compare-locked", action="store_true", help="also compare a registered dense matmul"
+        "--compare-locked",
+        action="store_true",
+        help="compare fixed-order dense matmul, using a registered override when present",
     )
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
@@ -307,7 +309,12 @@ def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None
 
 def _bench_row_range(args: argparse.Namespace) -> range:
     if args.repeats is not None:
-        raise ValueError("--repeats applies to the timed operator benchmark")
+        if args.op != "matmul" or not args.compare_locked:
+            raise ValueError(
+                "--repeats applies to the timed operator benchmark or --compare-locked matmul"
+            )
+        if args.repeats < 1:
+            raise ValueError("--repeats must be >= 1")
     spec = args.m_range if args.m_range is not None else ("1:4" if args.quick else "1:256")
     bounds = re.fullmatch(r"([0-9]{1,3}):([0-9]{1,3})", spec)
     if bounds is None:
@@ -374,9 +381,12 @@ def _cmd_dense_bench(args: argparse.Namespace) -> int:
     path = Path(args.out)
     if path.suffix.lower() != ".json":
         raise ValueError("the dense matmul sweep needs a .json output")
+    _check_output_files([path])
     with _bench_import("dense matmul"):
         from mbi.microbench.dense_sweep import measure
-    study = measure(rows, quick=args.quick, compare_locked=args.compare_locked)
+    study = measure(
+        rows, quick=args.quick, compare_locked=args.compare_locked, repeats=args.repeats
+    )
     with _staged_outputs([path]) as staged:
         staged[path].write_text(
             json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8"

@@ -128,11 +128,17 @@ requires GPU generation 15 or later. An unverified source or ambiguous path
 is labeled `unknown`. A predicted family can use more than one reduction
 order. A kernel trace is needed to identify the actual dispatch.
 
-Add `--compare-locked` to measure a registered `matmul` replacement on the
-same inputs. Its support predicate receives (M,N,K), the MLX dtype name, and
-`None` for quantization. Each supported batch is compared with that
-replacement's own single-row results. When the replacement is missing or
-does not support either shape, its per-shape equality and counts are null.
+Add `--compare-locked` to compare the built-in fixed-order dense projection on
+the same inputs. The built-in kernel requests safe Metal math explicitly. This
+requires an MLX release with custom-kernel compiler options, such as 0.32.4.
+It uses one fp32 accumulator per output, visits K in ascending
+order, and casts once to the input dtype. `compare_locked` records `builtin`.
+A registered `matmul` replacement takes precedence and records `registered`.
+Its support predicate receives (M,N,K), the dtype name and `None` for
+quantization. Each supported batch is compared with that implementation's
+own single-row result. Unsupported comparisons have null counts. Add `--repeats N`
+to time N warmed, alternating stock and locked calls on resident inputs. The
+per-shape `timing` object records both median latencies in milliseconds.
 
 ### Stock scaled dot-product attention
 

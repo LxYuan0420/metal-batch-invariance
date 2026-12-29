@@ -12,6 +12,8 @@
 
 - Measure greedy completions from an HTTP endpoint under client concurrency. Schema 1.4 records the server identity and the token or text evidence available for each comparison.
 
+- Compare stock Metal matmul with a fixed-order fp16 or bf16 projection through `mbi bench --op matmul --compare-locked`. Add `--repeats` for paired latency measurements.
+
 - Locate the first differing Qwen2 or Llama prefill operation with `mbi bisect --granularity op`. The report records exact output-word agreement and the largest absolute difference at each tap.
 
 - Measure RMSNorm, softmax, RoPE, embedding and vocabulary projection against each probe row run alone.

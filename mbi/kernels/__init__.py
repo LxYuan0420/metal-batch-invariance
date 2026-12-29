@@ -3,6 +3,6 @@
 
 """Provisional Metal kernels, CPU schedules and numerical references."""
 
-from . import paged_decode, plan, reference
+from . import metal_ops, paged_decode, plan, reference
 
-__all__ = ["paged_decode", "plan", "reference"]
+__all__ = ["metal_ops", "paged_decode", "plan", "reference"]

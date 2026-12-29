@@ -11,13 +11,39 @@ import pytest
 from mbi import invariant
 from mbi.cli import main
 from mbi.metal_probe import metal_status
-from mbi.microbench.dense_sweep import _compare_rows, _measurement, measure
+from mbi.microbench.dense_sweep import _compare_rows, _measurement, _paired_timings, measure
 
 
 @pytest.mark.parametrize("rows", [range(0), range(0, 3), range(3, 0, -1)])
 def test_invalid_dense_rows_fail_before_loading_mlx(rows: range) -> None:
     with pytest.raises(ValueError, match="positive"):
         measure(rows, quick=True)
+
+
+@pytest.mark.parametrize(("compare_locked", "repeats"), [(False, 2), (True, 0)])
+def test_invalid_dense_timing_fails_before_loading_mlx(compare_locked: bool, repeats: int) -> None:
+    with pytest.raises(ValueError, match="dense timing"):
+        measure(range(1, 3), quick=True, compare_locked=compare_locked, repeats=repeats)
+
+
+def test_timing_warms_both_arms_and_alternates_completed_products() -> None:
+    a = np.array([[2, 3]])
+    b = np.array([[4], [5]])
+    calls = []
+
+    def locked(x: np.ndarray, right: np.ndarray) -> np.ndarray:
+        calls.append("locked")
+        return x @ right
+
+    def evaluate(value: np.ndarray) -> None:
+        assert value.item() == 23
+        calls.append("done")
+
+    timing = _paired_timings(evaluate, a, b, locked, 2)
+    # Warm stock then locked, time stock then locked, reverse the second pair.
+    assert calls == ["done", "locked", "done", "done", "locked", "done", "locked", "done", "done"]
+    assert timing["repeats"] == 2
+    assert timing["stock_median_ms"] > 0 and timing["locked_median_ms"] > 0
 
 
 def test_every_row_has_its_own_reference_and_signed_zero_counts_as_a_difference() -> None:

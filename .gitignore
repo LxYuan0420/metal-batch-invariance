@@ -29,6 +29,8 @@ results/**
 !results/bisect-engine-m2-max-v0.34.0.json
 !results/qmm-m2-max-mlx-0.32.4.json.gz
 !results/dense-m2-max-mlx-0.32.4.json.gz
+!results/locked-matmul-m2-max-mlx-0.32.4.json.gz
+!results/locked-matmul-m2-max-mlx-0.32.4.md
 !results/sdpa-m2-max-mlx-0.32.4.json.gz
 !results/sdpa-m2-max-mlx-0.32.4.md
 !results/paged-decode-m2-max-v0.34.0.json.gz

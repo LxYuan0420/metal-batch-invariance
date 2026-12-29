@@ -84,11 +84,27 @@ mismatching row and word counts for each comparison. No locked replacement
 was registered for this run, so its comparison fields are null.
 [Full dense table](dense-m2-max-mlx-0.32.4.json.gz) · [Method](../docs/SPEC.md#dense-matmul-dispatch-sweep)
 
-Reproduce the stock comparisons and record locked results when available:
+The fixed-order kernel matched its own single-row output across all 8,192
+shapes. Stock MLX differed on 8,070. A second test moved one input between
+the first, middle and last rows. All 24,480 distinct placements matched
+the fixed-order singleton bit for bit.
+
+The median fixed-order to stock latency ratio across the 32 combinations
+of K, N and dtype was 3.06× at M=1, 17.88× at M=32 and 44.42× at M=256.
+Use this sequential reduction as a correctness reference. The timings
+cover one dense projection and exclude model loading and decoding.
+[Paired timings](locked-matmul-m2-max-mlx-0.32.4.md) · [Per-shape counts](locked-matmul-m2-max-mlx-0.32.4.json.gz)
+
+Reproduce the row comparisons and the three timed sizes on Metal.
 
 ```bash
 uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
   --with numpy==2.5.5 python -m mbi bench --op matmul --compare-locked --out runs/dense.json
+for m in 1 32 256; do
+  uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
+    --with numpy==2.5.5 python -m mbi bench --op matmul --compare-locked \
+    --m-range "$m:$m" --repeats 7 --out "runs/dense-$m.json"
+done
 ```
 
 ### Scaled dot-product attention on M2 Max

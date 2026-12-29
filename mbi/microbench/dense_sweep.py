@@ -7,11 +7,14 @@ import operator
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from itertools import product
+from statistics import median
+from time import perf_counter_ns
 from typing import Any
 
 import numpy as np
 
 from mbi import invariant
+from mbi.kernels.metal_ops import locked_matmul, supports_matmul
 from mbi.metal_probe import metal_status
 from mbi.microbench.dense_dispatch import predict_path
 from mbi.microbench.mlx_eval import output_bits
@@ -43,23 +46,49 @@ def _compare_rows(
     return result
 
 
+def _paired_timings(
+    evaluate: Callable[[Any], Any],
+    x: Any,
+    right: Any,
+    locked: Callable[[Any, Any], Any],
+    repeats: int,
+) -> dict[str, float | int]:
+    """Time resident inputs, synchronizing each call and alternating which arm runs first."""
+    arms = (operator.matmul, locked)
+    samples: tuple[list[int], list[int]] = ([], [])
+    for op in arms:
+        evaluate(op(x, right))
+    for pair in range(repeats):
+        for index in (0, 1) if pair % 2 == 0 else (1, 0):
+            start = perf_counter_ns()
+            evaluate(arms[index](x, right))
+            samples[index].append(perf_counter_ns() - start)
+    stock_ns, locked_ns = map(median, samples)
+    return {
+        "repeats": repeats,
+        "stock_median_ms": stock_ns / 1e6,
+        "locked_median_ms": locked_ns / 1e6,
+    }
+
+
 def _series(
     mx: Any,
-    rows: range,
+    rows: Sequence[int],
     k: int,
     n: int,
     dtype: str,
     runtime: MlxRuntime,
     compare_locked: bool,
     locked: invariant.OpReplacement | None,
+    repeats: int | None = None,
 ) -> dict[str, object]:
     scalar = getattr(mx, dtype)
     # NumPy's stream keeps each input row independent of the requested M range.
     rng = np.random.default_rng(_INPUT_SEED)
     inputs = mx.array(2 * rng.random((max(rows), k), dtype=np.float32) - 1, dtype=scalar)
     weights = mx.random.uniform(-1, 1, shape=(n, k), dtype=scalar, key=mx.random.key(_WEIGHT_SEED))
-    mx.eval(inputs, weights)
     right = weights.T
+    mx.eval(inputs, right)
 
     def compare(sizes: Sequence[int], op: Callable[[Any, Any], Any]) -> dict[int, tuple[int, int]]:
         def project(batch: Any) -> np.ndarray:
@@ -75,9 +104,15 @@ def _series(
     # MLX's native array @ binding calls stock matmul even if mx.matmul was patched.
     stock = compare(rows, operator.matmul)
     locked_counts = {}
+    timings = {}
     if locked is not None and locked.supports((1, n, k), dtype, None):
         supported = [m for m in rows if locked.supports((m, n, k), dtype, None)]
         locked_counts = compare(supported, locked.replacement)
+        if repeats is not None:
+            for m in supported:
+                batch = inputs[:m]
+                mx.eval(batch)
+                timings[m] = _paired_timings(mx.eval, batch, right, locked.replacement, repeats)
 
     return {
         "k": k,
@@ -90,6 +125,7 @@ def _series(
                 counts,
                 compare_locked,
                 locked_counts.get(m),
+                timings.get(m),
             )
             for m, counts in stock.items()
         ],
@@ -102,6 +138,7 @@ def _measurement(
     stock: tuple[int, int],
     compare_locked: bool,
     locked: tuple[int, int] | None,
+    timing: dict[str, float | int] | None = None,
 ) -> dict[str, object]:
     """Report unequal words and rows for each independent comparison arm."""
     words, affected = stock
@@ -118,24 +155,38 @@ def _measurement(
             locked_mismatches=locked[0] if locked is not None else None,
             locked_mismatching_rows=locked[1] if locked is not None else None,
         )
+    if timing is not None:
+        row["timing"] = timing
     return row
 
 
-def measure(rows: range, *, quick: bool, compare_locked: bool = False) -> dict[str, object]:
-    """Measure X[M,K] @ W[N,K].T for each M and optionally a registered matmul."""
+def measure(
+    rows: range, *, quick: bool, compare_locked: bool = False, repeats: int | None = None
+) -> dict[str, object]:
+    """Measure stock X[M,K] @ W[N,K].T and optionally the selected fixed-order projection."""
     if not rows or rows.start < 1 or rows.step < 1:
         raise ValueError("dense rows must be a nonempty increasing range of positive batch sizes")
+    if repeats is not None and (not compare_locked or repeats < 1):
+        raise ValueError("dense timing requires --compare-locked and --repeats >= 1")
     available, reason = metal_status()
     if not available:
         raise RuntimeError(f"dense sweep requires Metal: {reason}")
     mx = importlib.import_module("mlx.core")
     runtime = collect_runtime(mx.device_info(mx.gpu))
-    locked = invariant.get("matmul") if compare_locked else None
+    locked = None
+    source = "not_requested"
+    if compare_locked:
+        locked = invariant.get("matmul")
+        if locked is None:
+            locked = invariant.OpReplacement("matmul", mx, "matmul", locked_matmul, supports_matmul)
+            source = "builtin"
+        else:
+            source = "registered"
     k_values = _INPUT_WIDTHS[:1] if quick else _INPUT_WIDTHS
     n_values = _OUTPUT_WIDTHS[:1] if quick else _OUTPUT_WIDTHS
     with mx.stream(mx.gpu):
         series = [
-            _series(mx, rows, k, n, dtype, runtime, compare_locked, locked)
+            _series(mx, rows, k, n, dtype, runtime, compare_locked, locked, repeats)
             for k, n, dtype in product(k_values, n_values, _DTYPES)
         ]
     return {
@@ -144,8 +195,6 @@ def measure(rows: range, *, quick: bool, compare_locked: bool = False) -> dict[s
         "input_seed": _INPUT_SEED,
         "weight_seed": _WEIGHT_SEED,
         "runtime": asdict(runtime),
-        "compare_locked": ("registered" if locked else "unregistered")
-        if compare_locked
-        else "not_requested",
+        "compare_locked": source,
         "series": series,
     }
