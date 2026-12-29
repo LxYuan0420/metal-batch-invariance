@@ -1,0 +1,181 @@
+"""Exercise real affine projections across row counts, slot positions and weight formats."""
+
+from __future__ import annotations
+
+from importlib import import_module
+from importlib.metadata import version
+from typing import Any, Literal
+
+import numpy as np
+import pytest
+from mbi.kernels.quantized import invariant_qmm
+from mbi.metal_probe import metal_status
+from mbi.microbench.mlx_eval import output_bits
+
+from kernel_harness import assert_row_invariant, stock_must_fail
+
+Strategy = Literal["padded", "dequant_locked"]
+
+
+@pytest.fixture(scope="module")
+def mx() -> Any:
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    return import_module("mlx.core")
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize("strategy", ["padded", "dequant_locked"])
+@pytest.mark.parametrize("bits", [4, 8])
+@pytest.mark.parametrize("group", [32, 64, 128])
+def test_all_row_counts(mx: Any, strategy: Strategy, bits: int, group: int) -> None:
+    # A different cyclic permutation at each M moves rows across tile boundaries.
+    # Compare every output word with the corresponding row's own singleton.
+    rng = np.random.default_rng(193)
+    rows, k, n = 256, 128, 32
+    with mx.stream(mx.gpu):
+        inputs = mx.array(rng.normal(size=(rows, k)), dtype=mx.float16)
+        weight = mx.array(rng.normal(size=(n, k)), dtype=mx.float16)
+        packed = mx.quantize(weight, group_size=group, bits=bits)
+
+        def words(x: Any) -> np.ndarray:
+            result = invariant_qmm(x, *packed, group_size=group, bits=bits, strategy=strategy)
+            return np.asarray(output_bits(mx, result))
+
+        expected = np.concatenate([words(inputs[i : i + 1]) for i in range(rows)])
+        for m in range(1, rows + 1):
+            order = (np.arange(m, dtype=np.int32) + m) % rows
+            np.testing.assert_array_equal(
+                words(inputs[mx.array(order)]), expected[order], err_msg=f"M={m}"
+            )
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("strategy", ["padded", "dequant_locked"])
+def test_strided_affine_values_and_nan_neighbors(mx: Any, dtype: str, strategy: Strategy) -> None:
+    # Construct known packed nibbles independently of MLX quantize/dequantize.
+    # Dyadic scale/bias and small integer inputs keep these dot products exact.
+    rng = np.random.default_rng(193)
+    n, k, group = 7, 128, 32
+    codes = rng.integers(0, 16, (n, k), dtype=np.uint32)
+    shifts = np.arange(8, dtype=np.uint32) * 4
+    words = np.sum(codes.reshape(n, -1, 8) << shifts, axis=-1, dtype=np.uint32)
+    scales = rng.choice([0.125, 0.25], (n, k // group))
+    biases = rng.choice([-1.0, 0.5], (n, k // group))
+    x = rng.integers(-2, 3, (17, 2 * k))
+    dense = codes * scales.repeat(group, axis=1) + biases.repeat(group, axis=1)
+    with mx.stream(mx.gpu):
+        scalar = getattr(mx, dtype)
+        packed = mx.array(words), mx.array(scales, dtype=scalar), mx.array(biases, dtype=scalar)
+        inputs = mx.array(x, dtype=scalar)[:, ::2]
+        options = {"group_size": group, "bits": 4, "strategy": strategy}
+        result = invariant_qmm(inputs, *packed, **options)
+        expected = mx.array(x[:, ::2] @ dense.T, dtype=scalar)
+        np.testing.assert_array_equal(output_bits(mx, result), output_bits(mx, expected))
+        padded = mx.pad(inputs, ((0, 15), (0, 0)), constant_values=float("nan"))
+        poisoned = invariant_qmm(padded, *packed, **options)
+        np.testing.assert_array_equal(output_bits(mx, poisoned)[:17], output_bits(mx, result))
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize(
+    "arm",
+    [
+        "padded",
+        "dequant_locked",
+        pytest.param(
+            "stock", marks=stock_must_fail(reason="M2 Max MLX 0.32.4 changes QMM at M=14")
+        ),
+    ],
+)
+def test_recorded_qmm_dispatch_witness(mx: Any, arm: Any) -> None:
+    if arm == "stock" and (
+        version("mlx") != "0.32.4" or mx.device_info(mx.gpu)["device_name"] != "Apple M2 Max"
+    ):
+        pytest.skip("stock witness pinned to M2 Max and MLX 0.32.4")
+    width = 2048
+    with mx.stream(mx.gpu):
+        weights = mx.random.uniform(-1, 1, (width, width), dtype=mx.float16, key=mx.random.key(0))
+        pool = mx.random.uniform(-1, 1, (34, width), dtype=mx.float16, key=mx.random.key(1))
+        packed = mx.quantize(weights, group_size=64, bits=4)
+
+        def project(indices: np.ndarray) -> np.ndarray:
+            x = pool[mx.array(indices)]
+            if arm == "stock":
+                out = mx.quantized_matmul(x, *packed, transpose=True, group_size=64, bits=4)
+            else:
+                out = invariant_qmm(x, *packed, group_size=64, bits=4, strategy=arm)
+            return np.asarray(output_bits(mx, out))
+
+        assert_row_invariant(project, np.arange, [2, 14, 17, 33], probe_rows=[0])
+
+
+def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Observe every underlying dispatch shape, including a noncontiguous tail."""
+    from types import SimpleNamespace
+
+    from mbi.kernels import quantized
+
+    calls = []
+
+    def capture(block: np.ndarray, *weights: Any, **kwargs: Any) -> np.ndarray:
+        assert block.flags.c_contiguous
+        assert all(left is right for left, right in zip(weights, packed, strict=True))
+        assert kwargs == {"transpose": True, "group_size": 64, "bits": 4}
+        calls.append(block.copy())
+        return block[:, :1]
+
+    api = SimpleNamespace(
+        uint32=np.uint32,
+        float16=np.float16,
+        bfloat16=object(),
+        zeros=np.zeros,
+        contiguous=np.ascontiguousarray,
+        pad=np.pad,
+        concatenate=np.concatenate,
+        quantized_matmul=capture,
+    )
+    monkeypatch.setattr(quantized, "import_module", lambda _: api)
+    x = np.arange(33 * 128, dtype=np.int32).astype(np.float16).reshape(33, 128)[:, ::2]
+    scales = np.ones((1, 1), dtype=np.float16)
+    packed = np.zeros((1, 8), dtype=np.uint32), scales, scales
+    for m in (0, 1, 16, 17, 32, 33):
+        calls.clear()
+        out = invariant_qmm(x[:m], *packed, group_size=64, bits=4)
+        np.testing.assert_array_equal(out, x[:m, :1])
+        assert [block.shape for block in calls] == [(16, 64)] * ((m + 15) // 16)
+        if m % 16:
+            np.testing.assert_array_equal(calls[-1][m % 16 :], 0)
+
+
+def test_affine_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from mbi.kernels import quantized
+
+    api = SimpleNamespace(uint32=np.uint32, float16=np.float16, bfloat16=object())
+    monkeypatch.setattr(quantized, "import_module", lambda _: api)
+    x = np.ones((1, 64), dtype=np.float16)
+    w = np.zeros((2, 8), dtype=np.uint32)
+    scale = np.ones((2, 1), dtype=np.float16)
+    inputs: dict[str, Any] = dict(x=x, w=w, scales=scale, biases=scale, group_size=64, bits=4)
+    cases: list[tuple[dict[str, Any], str]] = [
+        ({"strategy": "unknown"}, "strategy"),
+        ({"bits": 3}, "4 or 8"),
+        ({"group_size": 16}, "group size"),
+        ({"x": x[0]}, "two matrices"),
+        ({"w": w[0]}, "two matrices"),
+        ({"x": x[:, 1:]}, "input K"),
+        ({"w": w[:, 1:]}, "input K"),
+        ({"scales": scale.T}, "one scale"),
+        ({"biases": scale.T}, "one scale"),
+        ({"w": w.astype(np.int32)}, "uint32"),
+        ({"x": x.astype(np.float32)}, "float16"),
+        ({"scales": scale.astype(np.float32)}, "share a dtype"),
+        ({"biases": scale.astype(np.float32)}, "share a dtype"),
+    ]
+    for changes, reason in cases:
+        with pytest.raises(ValueError, match=reason):
+            invariant_qmm(**(inputs | changes))

@@ -39,9 +39,10 @@ _EXPORTS = {
         "env_requested",
     },
     "mbi.invariant.sampling": {"GreedySample", "greedy_sample", "supports"},
-    "mbi.kernels": {"metal_ops", "paged_decode", "plan", "reference"},
+    "mbi.kernels": {"metal_ops", "paged_decode", "plan", "quantized", "reference"},
     "mbi.kernels.metal_ops": {"locked_matmul", "supports_matmul"},
     "mbi.kernels.paged_decode": {"fixed_paged_decode"},
+    "mbi.kernels.quantized": {"invariant_qmm"},
     "mbi.kernels.plan": {"kv_chunks", "tile_spans"},
     "mbi.kernels.reference": {"sequential_matmul"},
 }

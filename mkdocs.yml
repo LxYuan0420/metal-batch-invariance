@@ -47,6 +47,7 @@ nav:
       - Reduction order and batch dependence: explanation/reduction-order.md
       - Measurement design: explanation/measurement-design.md
       - Sampling semantics: explanation/sampling.md
+      - Batch-independent quantized matmul: explanation/design-quantized-matmul.md
       - Quantized matmul dispatch: explanation/rca-quantized-matmul.md
       - Paged decode dispatch: explanation/rca-paged-attention.md
       - Fixed-partition decode: explanation/fixed-paged-decode.md

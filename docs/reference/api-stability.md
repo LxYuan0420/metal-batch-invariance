@@ -74,7 +74,8 @@ may change. Use the run JSONL contract for long-lived data integrations.
   `mbi.kernels.plan` and `sequential_matmul` from `mbi.kernels.reference`.
   Use `fixed_paged_decode` from `mbi.kernels.paged_decode` for one-token attention.
   Metal callers can import `locked_matmul` and its capability predicate
-  `supports_matmul` from `mbi.kernels.metal_ops`.
+  `supports_matmul` from `mbi.kernels.metal_ops`. Compare affine projections with
+  `invariant_qmm` from `mbi.kernels.quantized`.
   Other Python modules and unlisted names are implementation details.
 
 ## Run files
