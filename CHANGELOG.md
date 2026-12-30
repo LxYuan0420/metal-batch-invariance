@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measure paired stock and invariant vLLM-Metal generation with `mbi perf --compare`. Each trial excludes worker startup, warmups and teardown.
+
 - Enable fixed projections and one-token paged decode in eligible offline vLLM-Metal workers with `VLLM_BATCH_INVARIANT=1`. Runs and sweeps record the operations confirmed by the workers.
 
 - Use fixed 32-row affine projections in new invariant Metal workers. Replay retains the original 16-row schedule for `vllm_metal.qmm` recordings.

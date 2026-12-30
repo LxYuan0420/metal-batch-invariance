@@ -35,6 +35,16 @@ Flag on, same command with `VLLM_BATCH_INVARIANT=1`:
 | --- | --- | --- | --- |
 | 32 | 0 |  |  |
 
+### Offline engine acceptance on M2 Max
+
+With a 4-bit Qwen2.5-0.5B checkpoint, batch 32 matched solo generation
+on 82/100 prompts with stock operations and 100/100 with fixed QMM and
+paged decode. The flag changed 11 solo answers. Across all 100 batched
+calls, the 16-row schedule took 1.730× as long as stock. The
+[32-row worker](projection-schedules/README.md) reduced this to 1.311×
+and retained all 100 matches.
+[Manifests, first differing tokens and paired timings](acceptance/README.md)
+
 ### MLX-LM projection ablation on M2 Max
 
 For each of the 100 bundled prompts, compare the eight greedy tokens

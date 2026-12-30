@@ -50,6 +50,11 @@ results/**
 !results/row-ops-m2-max-mlx-0.32.4.json.gz
 !results/row-ops-m2-max-mlx-0.32.4.md
 !results/qmm-m2-max-mlx-0.32.4.png
+!results/acceptance/
+!results/acceptance/README.md
+!results/acceptance/off.jsonl.gz
+!results/acceptance/on.jsonl.gz
+!results/acceptance/perf.json.gz
 
 # Editors and OS
 .DS_Store

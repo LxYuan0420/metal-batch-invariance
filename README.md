@@ -93,8 +93,19 @@ MLX-LM's first-token time ends when the first non-stop output token reaches the
 host. Peak memory is the process's MLX allocator high-water mark for the call,
 including resident model weights. Unsupported observations appear as `null` in JSON.
 Use `--mode off` or `--mode on` for a single mode. Fake comparisons exercise the
-reporting path with zero installed operations. vLLM-Metal supports only stock
-measurements until its engine can apply invariant operations.
+reporting path with zero installed operations.
+
+For [eligible vLLM-Metal workers](docs/reference/invariant-mode.md#offline-vllm-metal-workers),
+leave `VLLM_BATCH_INVARIANT` unset and use `--compare`. Each pair starts one
+worker per mode, one at a time. Each worker warms up and times one batch
+of each requested size before shutdown. The first pair starts with mode on.
+Startup and shutdown add wall time outside the reported latency. The on
+measurement requires worker-confirmed replacements and refuses a stock fallback.
+
+```bash
+mbi perf --backend vllm-metal --model "$MODEL" --compare \
+  --batch-sizes 32 --max-tokens 64 --out runs/paired.json
+```
 
 On a Mac, after `uv sync --group dev --extra metal`:
 

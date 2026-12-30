@@ -10,6 +10,7 @@ from mbi import invariant
 from mbi.backends import vllm_metal
 from mbi.backends.vllm_metal import VllmMetalBackend, completion_from_output
 from mbi.cli import main
+from mbi.perf import run_perf
 from mbi.prompts import build_prompts
 from mbi.runner import sweep
 from mbi.store import read_run
@@ -321,6 +322,72 @@ def test_worker_disagreement_prevents_measurement(
     with invariant.use_invariant(), pytest.raises(RuntimeError, match="same active replacements"):
         VllmMetalBackend("toy").generate(["hello"], sampling=Sampling())
     assert not stub_engine.calls and stub_engine.shutdowns == 1
+
+
+def test_compare_times_only_warmed_calls_on_separate_workers(stub_engine: _EngineCalls) -> None:
+    stub_engine.model_settings = Model()
+    endpoints = []
+
+    def clock() -> float:
+        engines = len(stub_engine.constructors)
+        assert stub_engine.shutdowns == engines - 1
+        endpoints.append((engines, len(stub_engine.calls)))
+        return float(len(stub_engine.calls))
+
+    run = run_perf(
+        VllmMetalBackend("toy"),
+        build_prompts(2),
+        model="toy",
+        batch_sizes=(1, 2),
+        sampling=Sampling(),
+        mode="compare",
+        warmups=2,
+        repeats=6,
+        clock=clock,
+    )
+    modes = ["worker_cls" in args for args in stub_engine.constructors]
+    assert modes == [True, False, False, True] * 3
+    assert stub_engine.shutdowns == 12 and stub_engine.startup_calls == 6
+    # Every engine warms and then measures each size. Only calls 3 and 6 are timed.
+    assert endpoints == [
+        (engine, (engine - 1) * 6 + offset) for engine in range(1, 13) for offset in (2, 3, 5, 6)
+    ]
+    assert len({tuple(prompts) for prompts, _, _ in stub_engine.calls}) == 2
+    assert [mode.batch_size for mode in run.modes] == [1, 1, 2, 2]
+    for mode in run.modes:
+        expected = ("vllm_metal.paged_decode", "vllm_metal.qmm") if mode.mode == "on" else ()
+        assert mode.swapped_ops == expected and len(mode.trials) == 6
+
+
+def test_perf_rejects_stock_override_before_timing_either_mode(
+    stub_engine: _EngineCalls,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("MBI_ALLOW_UNSUPPORTED", "1")
+    out = tmp_path / "perf.json"
+    command = ["perf", "--backend", "vllm-metal", "--model", "toy", "--compare"]
+    with pytest.warns(UserWarning, match="Running stock"):
+        result = main([*command, "--batch-sizes", "2", "--out", str(out)])
+    assert result == 2 and "no active invariant operation" in capsys.readouterr().err
+    assert not stub_engine.calls and stub_engine.shutdowns == 1
+    assert not out.exists() and not invariant.is_enabled()
+
+
+def test_perf_invariant_only_starts_no_stock_worker(
+    stub_engine: _EngineCalls, tmp_path: Path
+) -> None:
+    stub_engine.model_settings = Model()
+    out = tmp_path / "perf.json"
+    command = ["perf", "--backend", "vllm-metal", "--model", "toy", "--mode", "on"]
+    options = ["--batch-sizes", "1,2", "--warmups", "1", "--repeats", "2"]
+    assert main([*command, *options, "--out", str(out)]) == 0
+    assert len(stub_engine.constructors) == stub_engine.startup_calls == stub_engine.shutdowns == 1
+    assert len(stub_engine.calls) == 6
+    results = json.loads(out.read_text())["modes"]
+    assert [r["batch_size"] for r in results] == [1, 2]
+    assert all(r["swapped_ops"] == ["vllm_metal.paged_decode", "vllm_metal.qmm"] for r in results)
 
 
 def test_sweep_records_engine_settings_and_shortfall(

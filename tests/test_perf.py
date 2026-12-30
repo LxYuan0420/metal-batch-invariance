@@ -114,7 +114,7 @@ def test_vllm_comparison_rejects_another_backends_binding_before_loading_weights
     monkeypatch.setattr(VllmMetalBackend, "prepare", lambda *_: pytest.fail("engine prepared"))
     with closing(MlxLmBackend("mlx-model")), closing(VllmMetalBackend("vllm-model")) as backend:
         assert OPERATION in invariant.registered_ops()
-        with pytest.raises(ValueError, match="vllm-metal supports only --mode off"):
+        with pytest.raises(ValueError, match="empty driver registry"):
             run_perf(
                 backend,
                 build_prompts(2),
@@ -127,13 +127,13 @@ def test_vllm_comparison_rejects_another_backends_binding_before_loading_weights
             )
 
 
-def test_vllm_cli_explains_unsupported_mode_before_opening_backend(
+def test_vllm_cli_requires_a_model_before_opening_backend(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     out = tmp_path / "perf.json"
     assert main(["perf", "--backend", "vllm-metal", "--mode", "on", "--out", str(out)]) == 2
-    assert "vllm-metal supports only --mode off" in capsys.readouterr().err
+    assert "vllm-metal requires --model" in capsys.readouterr().err
     assert not out.exists()
 
 

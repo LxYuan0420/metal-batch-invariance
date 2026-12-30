@@ -6,12 +6,13 @@ import importlib
 import importlib.util
 import time
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from mbi import invariant
-from mbi.backends.base import Backend, PreparesSweep
+from mbi.backends.base import Backend, PreparesSweep, ReportsInvariant
+from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.batch import assemble_batch
 from mbi.perf_stats import MIN_COMPARISON_REPEATS, PerfSummary, Slowdown, Trial, slowdown, summarize
 from mbi.types import Completion, Prompt, Sampling
@@ -102,14 +103,18 @@ def _measure(
     )
 
 
-def validate_perf_mode(backend: str, mode: str) -> None:
-    """Check whether this backend can apply the requested mode to the measured calls."""
-    if mode not in ("off", "on", "compare"):
-        raise ValueError("mode must be off, on or compare")
-    if backend == "vllm-metal" and mode != "off":
-        raise ValueError(
-            "vllm-metal supports only --mode off until its engine applies invariant ops"
-        )
+def _operations(backend: Backend, enabled: bool) -> tuple[str, ...]:
+    """Use the serving worker's bindings when the driver and worker differ."""
+    if isinstance(backend, ReportsInvariant):
+        reported = backend.invariant_manifest()
+        active, swapped = reported.enabled, reported.swapped_ops
+    else:
+        active, swapped = invariant.snapshot()
+    if active != enabled:
+        raise RuntimeError("invariant mode changed during measurement")
+    if enabled and not swapped and backend.name != "fake":
+        raise ValueError(f"{backend.name} has no active invariant operation to benchmark")
+    return swapped
 
 
 def run_perf(
@@ -126,7 +131,10 @@ def run_perf(
     peak: PeakMemory | None = None,
 ) -> PerfRun:
     """Discard warmups per cell. Pair repeats on identical inputs, alternating mode order."""
-    validate_perf_mode(backend.name, mode)
+    if mode not in ("off", "on", "compare"):
+        raise ValueError("mode must be off, on or compare")
+    if isinstance(backend, VllmMetalBackend) and mode != "off" and invariant.registered_ops():
+        raise ValueError("vllm-metal timing requires an empty driver registry")
     if warmups < 1 or repeats < 1:
         raise ValueError("warmups and repeats must be positive")
     if mode == "compare" and repeats < MIN_COMPARISON_REPEATS:
@@ -141,31 +149,40 @@ def run_perf(
     batches = [(size, list(assemble_batch(prompts, 0, size, 0))) for size in batch_sizes]
     results = []
     comparisons = []
-    if isinstance(backend, PreparesSweep):
-        backend.prepare(max(batch_sizes), sampling)
-    for size, inputs in batches:
-        trials: dict[str, list[Trial]] = {key: [] for key in modes}
-        operations: dict[str, tuple[str, ...]] = {}
-        for iteration in range(-warmups, repeats):
-            for key in modes if iteration % 2 == 0 else reversed(modes):
-                with invariant.use_invariant() if key == "on" else nullcontext():
-                    enabled, swapped = invariant.snapshot()
-                    if enabled != (key == "on"):
-                        raise RuntimeError("invariant mode changed during measurement")
-                    if key == "on" and not swapped and backend.name != "fake":
-                        raise ValueError(
-                            f"{backend.name} has no registered invariant operation to benchmark"
-                        )
+    # Metal workers bind a mode at startup. Keep one worker for all sizes in
+    # a paired arm. Starting with "on" catches unsupported models before timing.
+    isolated = mode == "compare" and isinstance(backend, VllmMetalBackend)
+    if isolated:
+        backend.close()
+    groups = [batches] if isolated else [[batch] for batch in batches]
+    order = ("on", "off") if isolated else modes
+    operations: dict[str, tuple[str, ...]] = {}
+    trials: dict[tuple[int, str], list[Trial]] = {
+        (size, key): [] for size in batch_sizes for key in modes
+    }
+    for group in groups:
+        for iteration in range(0 if isolated else -warmups, repeats):
+            for key in order if iteration % 2 == 0 else reversed(order):
+                with (
+                    invariant.use_invariant() if key == "on" else nullcontext(),
+                    closing(backend) if isolated else nullcontext(),
+                ):
+                    if (isolated or key not in operations) and isinstance(backend, PreparesSweep):
+                        backend.prepare(max(batch_sizes), sampling)
+                    swapped = _operations(backend, key == "on")
                     if operations.setdefault(key, swapped) != swapped:
-                        raise RuntimeError(
-                            "registered invariant operations changed between repeats"
-                        )
-                    trial = _measure(backend, inputs, sampling, clock, peak)
-                if iteration >= 0:
-                    trials[key].append(trial)
+                        raise RuntimeError("invariant operations changed between repeats")
+                    for size, inputs in group:
+                        if isolated:
+                            for _ in range(warmups):
+                                backend.generate(inputs, sampling=sampling)
+                        trial = _measure(backend, inputs, sampling, clock, peak)
+                        if iteration >= 0:
+                            trials[size, key].append(trial)
+    for size in batch_sizes:
         for key in modes:
-            rows = tuple(trials[key])
+            rows = tuple(trials[size, key])
             results.append(ModeResult(key, size, operations[key], rows, summarize(rows)))
         if mode == "compare":
-            comparisons.append(Comparison(size, slowdown(trials["off"], trials["on"])))
+            comparisons.append(Comparison(size, slowdown(trials[size, "off"], trials[size, "on"])))
     return PerfRun(backend.name, model, warmups, sampling, tuple(results), tuple(comparisons))
