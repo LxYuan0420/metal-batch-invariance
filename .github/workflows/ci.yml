@@ -17,6 +17,7 @@ jobs:
       - run: uv lock --check
       - run: uv sync --frozen --group dev
       - run: python3 scripts/check_headers.py
+      - run: python3 scripts/lint_kernels.py
       - run: make check-docs
       - run: uv run ruff check .
       - run: uv run ruff format --check .

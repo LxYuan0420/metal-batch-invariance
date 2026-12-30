@@ -1,6 +1,7 @@
 .PHONY: lint test test-metal check-docs
 
 lint:
+	uv run python scripts/lint_kernels.py
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run ty check

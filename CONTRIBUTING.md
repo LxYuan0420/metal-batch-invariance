@@ -25,6 +25,19 @@ uv run mbi bench --quick --out results/ops.json
 
 `make lint`, `make test`, and `make test-metal` wrap the same commands.
 
+Run `python3 scripts/lint_kernels.py` to check Metal loops without installing
+MLX. The check reads `.metal`, `.h` and `.hpp` files under `mbi/kernels` and
+literal MLX kernel sources and headers in Python. Use an inline string or
+a module constant so the check can read it without importing the wrapper.
+
+The check flags row counts, grid dimensions and simple aliases in `for` and
+`while` headers. A later assignment can be conditional, so the check keeps
+possible aliases until the function ends. It also flags atomic updates. To allow
+a safe use, put `// mbi-lint: allow independent stores` on the flagged line
+and replace the reason with the actual justification. This is a source
+check. It cannot trace arbitrary function calls or prove bitwise equality.
+Keep the single-row comparisons in the kernel tests.
+
 Install the git hooks if you want them locally:
 
 ```bash

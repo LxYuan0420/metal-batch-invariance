@@ -44,7 +44,7 @@ _EXPORTS = {
     "mbi.kernels.paged_decode": {"fixed_paged_decode"},
     "mbi.kernels.quantized": {"invariant_qmm"},
     "mbi.kernels.plan": {"kv_chunks", "tile_spans"},
-    "mbi.kernels.reference": {"sequential_matmul"},
+    "mbi.kernels.reference": {"sequential_matmul", "sequential_fma32"},
 }
 
 
