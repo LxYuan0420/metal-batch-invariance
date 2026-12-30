@@ -1,0 +1,150 @@
+"""Exercise the Metal worker's packed dispatch contract without a GPU."""
+
+import sys
+from contextvars import Context
+from types import ModuleType, SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+from mbi.invariant import paged
+
+
+@pytest.fixture
+def ops(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    module = ModuleType("_paged_ops")
+    module.__dict__["paged_attention_primitive"] = Mock(side_effect=lambda q, *args, **kw: q + 1)
+    monkeypatch.setitem(sys.modules, "vllm_metal.metal", SimpleNamespace(get_ops=lambda: module))
+    monkeypatch.setitem(sys.modules, "mlx.core", np)
+    monkeypatch.setattr(paged, "fixed_paged_decode", Mock(side_effect=lambda q, *args, **kw: q - 1))
+    return module
+
+
+def _batch(*segments: int, decode: int) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Pack decode first, with one block per request and longer prefill contexts."""
+    query = np.ones((sum(segments), 4, 64), dtype=np.float16)
+    kv = np.zeros((len(segments), 16, 2, 128), dtype=np.float16)
+    tables = np.arange(len(segments), dtype=np.int32)[:, None]
+    lengths = [size + 4 for size in segments]
+    offsets = np.cumsum([0, *segments], dtype=np.int32)
+    args = (
+        query,
+        kv[..., :64],
+        kv[..., 64:],
+        2,
+        0.125,
+        0.0,
+        tables,
+        np.array(lengths, dtype=np.int32),
+        offsets,
+        16,
+        max(lengths),
+        -1,
+    )
+    return args, {
+        "num_decode_requests": decode,
+        "num_decode_tokens": decode,
+        "max_decode_context_len": max(lengths[:decode], default=0),
+        "window_seqlen_q": 1,
+        "sinks": None,
+        "mm_prefix_ranges": None,
+    }
+
+
+@pytest.mark.parametrize("segments", [(1,), (1, 3)])
+def test_prefill_stays_native_even_with_one_token(
+    ops: ModuleType, segments: tuple[int, ...]
+) -> None:
+    native = ops.paged_attention_primitive
+    args, options = _batch(*segments, decode=0)
+    with paged.paged_scope():
+        output = ops.paged_attention_primitive(*args, **options)
+    np.testing.assert_array_equal(output, 2)
+    native.assert_called_once_with(*args, **options)
+    assert ops.paged_attention_primitive is native
+
+
+@pytest.mark.parametrize(("tail", "disable_gqa"), [((), False), ((1,), True), ((3, 1), False)])
+def test_only_decode_prefix_uses_fixed_kernel(
+    ops: ModuleType, tail: tuple[int, ...], disable_gqa: bool
+) -> None:
+    native = ops.paged_attention_primitive
+    args, options = _batch(1, 1, *tail, decode=2)
+    options.update(nax_split_hint=0, nax_prefill_split_hint=1)
+    if disable_gqa:
+        options["gqa_disabled"] = True
+    else:
+        options["gqa_length_plan"] = object()
+    with paged.paged_scope():
+        output = ops.paged_attention_primitive(*args, **options)
+    np.testing.assert_array_equal(output[:2], 0)
+    np.testing.assert_array_equal(output[2:], 2)
+    assert output.shape == args[0].shape
+    if tail:
+        native.assert_called_once_with(*args, **options)
+    else:
+        native.assert_not_called()
+    fixed: Any = paged.fixed_paged_decode
+    query, key, value, tables, lengths = fixed.call_args.args
+    assert fixed.call_count == 1
+    assert key is args[1] and value is args[2]
+    np.testing.assert_array_equal(query, args[0][:2])
+    np.testing.assert_array_equal(tables, args[6][:2])
+    np.testing.assert_array_equal(lengths, args[7][:2])
+    assert fixed.call_args.kwargs == {"max_context_len": 5, "scale": 0.125}
+
+
+def test_other_contexts_remain_native_and_nested_failure_restores(ops: ModuleType) -> None:
+    args, options = _batch(1, decode=1)
+    native = ops.paged_attention_primitive
+    with pytest.raises(RuntimeError, match="worker failed"), paged.paged_scope():
+        with paged.paged_scope():
+            other = Context().run(ops.paged_attention_primitive, *args, **options)
+            np.testing.assert_array_equal(other, 2)
+        np.testing.assert_array_equal(ops.paged_attention_primitive(*args, **options), 0)
+        raise RuntimeError("worker failed")
+    assert ops.paged_attention_primitive is native
+    native.assert_called_once_with(*args, **options)
+
+
+def test_next_worker_call_uses_current_native_binding(ops: ModuleType) -> None:
+    args, options = _batch(1, decode=0)
+    with paged.paged_scope():
+        ops.paged_attention_primitive(*args, **options)
+    replacement = Mock(return_value=args[0])
+    ops.__dict__["paged_attention_primitive"] = replacement
+    with paged.paged_scope():
+        assert ops.paged_attention_primitive(*args, **options) is args[0]
+    assert ops.paged_attention_primitive is replacement
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"num_decode_tokens": 2},
+        {"window_seqlen_q": 2},
+        {"sinks": object()},
+        {"mm_prefix_ranges": object()},
+        {"relative_bias": object()},
+        {"block_anchored_window": True},
+        {"use_turboquant": True},
+        {"unknown_modifier": True},
+    ],
+)
+def test_unsupported_decode_modes_fail_closed(ops: ModuleType, change: dict[str, Any]) -> None:
+    native = ops.paged_attention_primitive
+    args, options = _batch(1, decode=1)
+    with pytest.raises(ValueError, match="invariant paged decode"), paged.paged_scope():
+        ops.paged_attention_primitive(*args, **(options | change))
+    assert ops.paged_attention_primitive is native
+    native.assert_not_called()
+
+
+@pytest.mark.parametrize(("index", "value"), [(5, 20.0), (9, 32), (11, 128)])
+def test_unsupported_cache_or_score_contract(ops: ModuleType, index: int, value: float) -> None:
+    args, options = _batch(1, decode=1)
+    changed = list(args)
+    changed[index] = value
+    with pytest.raises(ValueError, match="invariant paged decode"), paged.paged_scope():
+        ops.paged_attention_primitive(*changed, **options)

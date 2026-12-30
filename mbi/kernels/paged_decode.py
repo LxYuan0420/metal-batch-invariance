@@ -28,7 +28,7 @@ _PARTIALS = """
     const uint lane = thread_index_in_simdgroup;
     const uint tid = thread_index_in_threadgroup;
     const uint start = part * CHUNK;
-    const int length = lengths[row];
+    const int length = lengths[row * lengths_strides[0]];
     // Only live partitions are read by the merge. All threads exit together.
     if (length <= 0 || start >= uint(length)) return;
     const uint end = min(start + CHUNK, uint(length));
@@ -37,27 +37,32 @@ _PARTIALS = """
     const size_t dst = (q_head * threadgroups_per_grid.y + part) * (D + 2);
     constexpr uint channels = D / WIDTH;
 
+    const auto q_base = row * query_strides[0] + head * query_strides[1];
     float q[channels];
     float numerator[channels] = {};
     for (uint i = 0; i < channels; ++i) {
-        q[i] = float(query[q_head * D + i * WIDTH + lane]);
+        q[i] = float(query[q_base + (i * WIDTH + lane) * query_strides[2]]);
     }
     float peak = -INFINITY;
     float mass = 0.0f;
     for (uint token = start + group; token < end; token += GROUPS) {
         const uint logical = token / BLOCK;
         const int page = logical < uint(tables_shape[1])
-            ? tables[size_t(row) * tables_shape[1] + logical] : -1;
+            ? tables[row * tables_strides[0] + logical * tables_strides[1]] : -1;
         // A stale active mapping must never become an out-of-bounds cache read.
         if (page < 0 || page >= keys_shape[0]) {
             mass = NAN;
             break;
         }
-        const size_t slot = size_t(page) * BLOCK + token % BLOCK;
-        const size_t offset = (slot * keys_shape[2] + kv_head) * D + lane;
+        // K and V can be views into a shared allocation with distinct strides.
+        const uint slot = token % BLOCK;
+        const auto k_base = page * keys_strides[0] + slot * keys_strides[1]
+                          + kv_head * keys_strides[2];
+        const auto v_base = page * values_strides[0] + slot * values_strides[1]
+                          + kv_head * values_strides[2];
         float dot = 0.0f;
         for (uint i = 0; i < channels; ++i) {
-            dot = fma(q[i], float(keys[offset + i * WIDTH]), dot);
+            dot = fma(q[i], float(keys[k_base + (i * WIDTH + lane) * keys_strides[3]]), dot);
         }
         const float score = simd_sum(dot) * scale;
         // Only the smaller of the two logits needs rescaling.
@@ -66,7 +71,8 @@ _PARTIALS = """
         const float add = score > peak ? 1.0f : correction;
         mass = fma(keep, mass, add);
         for (uint i = 0; i < channels; ++i) {
-            numerator[i] = fma(add, float(values[offset + i * WIDTH]), keep * numerator[i]);
+            const float v = float(values[v_base + (i * WIDTH + lane) * values_strides[3]]);
+            numerator[i] = fma(add, v, keep * numerator[i]);
         }
         peak = max(peak, score);
     }
@@ -140,6 +146,7 @@ def _kernels() -> tuple[Callable[..., Any], Callable[..., Any]]:
         input_names=["query", "keys", "values", "tables", "lengths", "scale"],
         output_names=["partials"],
         source=_PARTIALS,
+        ensure_row_contiguous=False,
         compile_options={"math_mode": "safe"},
     )
     merge = mx.fast.metal_kernel(
@@ -165,7 +172,8 @@ def fixed_paged_decode(
     """Attend one query per row to its populated KV cache, including the current token.
 
     Query and output have shape [rows, heads, dim]. Both caches use
-    [pages, block, kv_heads, dim]. The int32 tables map logical blocks to
+    [pages, block, kv_heads, dim] and can share strided storage without
+    copying the page pool. The int32 tables map logical blocks to
     physical pages. Each int32 context length must be in [1, max_context_len].
     Invalid lengths and out-of-range live pages yield NaN for that row on
     device. Inactive slots are ignored. The caller supplies the QK scale.

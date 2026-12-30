@@ -38,6 +38,7 @@ nav:
       - Invariant mode startup checks: reference/support-matrix.md
   - Explanation:
       - explanation/index.md
+      - Metal worker integration: rfc/vllm-metal-diff.md
       - Architecture: architecture.md
       - Decisions:
           - Python and uv: adr/0001-python-and-uv.md

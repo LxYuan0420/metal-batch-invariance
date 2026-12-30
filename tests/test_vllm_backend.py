@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,8 @@ from mbi.prompts import build_prompts
 from mbi.runner import sweep
 from mbi.store import read_run
 from mbi.types import Sampling
+
+from support_examples import Model
 
 
 class _Entry:
@@ -77,6 +80,9 @@ class _EngineCalls:
     constructors: list[dict[str, object]] = field(default_factory=list)
     calls: list[tuple[list[str], dict[str, object], bool]] = field(default_factory=list)
     prefix_caching: bool = False
+    model_settings: Model = field(default_factory=lambda: Model(is_moe=True, dtype="float16"))
+    workers: tuple[tuple[str, ...], ...] = (("qmm", "paged_decode"),)
+    startup_calls: int = 0
     shutdowns: int = 0
 
     scheduler: SimpleNamespace = field(
@@ -95,10 +101,12 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
 
     class Params:
         def __init__(self, **kwargs: object) -> None:
+            int(os.getenv(invariant.ENV_VAR, "0"))  # vLLM parses the flag again when sampling.
             self.values = kwargs
 
     class Engine:
         def __init__(self, **kwargs: object) -> None:
+            int(os.getenv(invariant.ENV_VAR, "0"))
             seen.constructors.append(kwargs)
             self.llm_engine = SimpleNamespace(
                 engine_core=seen,
@@ -106,8 +114,8 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
                     scheduler_config=seen.scheduler,
                     model_config=SimpleNamespace(
                         model="toy",
-                        is_moe=True,
-                        dtype="float16",
+                        **vars(seen.model_settings),
+                        get_sliding_window=seen.model_settings.get_sliding_window,
                         max_model_len=2048,
                         logprobs_mode="raw_logprobs",
                         max_logprobs=20,
@@ -115,6 +123,11 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
                     cache_config=SimpleNamespace(enable_prefix_caching=seen.prefix_caching),
                 ),
             )
+
+        def collective_rpc(self, name: str, *, timeout: float) -> tuple[tuple[str, ...], ...]:
+            assert name == "mbi_operations" and timeout > 0
+            seen.startup_calls += 1
+            return seen.workers
 
         def generate(self, prompts: list[str], params: Params, *, use_tqdm: bool) -> list[object]:
             seen.calls.append((prompts, params.values, use_tqdm))
@@ -186,6 +199,20 @@ def test_refuses_effective_prefix_caching(stub_engine: _EngineCalls) -> None:
     assert stub_engine.shutdowns == 1
 
 
+@pytest.mark.parametrize(
+    ("name", "value"), [("VLLM_METAL_BACKEND", "mps"), ("VLLM_MLX_DEVICE", "cpu")]
+)
+def test_reject_incompatible_worker_before_startup(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    monkeypatch.setenv(invariant.ENV_VAR, "true")
+    with invariant.use_invariant(), pytest.raises(ValueError, match="MLX GPU"):
+        VllmMetalBackend("toy").prepare(1, Sampling())
+    assert not stub_engine.constructors
+    assert os.environ[invariant.ENV_VAR] == "true"
+
+
 def test_unsupported_invariant_startup_closes_engine(
     stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,7 +242,79 @@ def test_invariant_guard_also_checks_reused_stock_engine(
             backend.generate(["hello"], sampling=Sampling())
     backend.close()
     assert len(stub_engine.calls) == 2
-    assert stub_engine.shutdowns == 1
+    assert stub_engine.shutdowns == len(stub_engine.constructors) == 3
+    assert not stub_engine.startup_calls
+
+
+def test_worker_replacements_follow_mode_and_replay(
+    stub_engine: _EngineCalls,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stub_engine.model_settings = Model()
+    monkeypatch.setenv(invariant.ENV_VAR, " YES ")
+    out = tmp_path / "run.jsonl"
+    assert (
+        main(
+            [
+                "run",
+                "--backend",
+                "vllm-metal",
+                "--model",
+                "toy",
+                "--batch-sizes",
+                "1,2",
+                "--slots",
+                "0",
+                "--limit",
+                "1",
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    assert os.environ[invariant.ENV_VAR] == " YES "
+    assert stub_engine.constructors[0]["worker_cls"] == "mbi.vllm_metal_patch.InvariantWorker"
+    expected = ("vllm_metal.paged_decode", "vllm_metal.qmm")
+    manifest, rows = read_run(out)
+    assert manifest.invariant.enabled and manifest.invariant.swapped_ops == expected
+    logs = capsys.readouterr().err.splitlines()
+    assert all(logs.count(f"Enabled {op}") == 1 for op in expected)
+    assert stub_engine.startup_calls == 1
+    monkeypatch.delenv(invariant.ENV_VAR)
+    replay = tmp_path / "replay.jsonl"
+    assert main(["replay", str(out), "--out", str(replay)]) == 0
+    other, repeated = read_run(replay)
+    assert other.invariant == manifest.invariant
+    assert [r.completion for r in repeated] == [r.completion for r in rows]
+    assert stub_engine.startup_calls == stub_engine.shutdowns == 2
+
+
+def test_stock_worker_does_not_inherit_a_previous_scope(stub_engine: _EngineCalls) -> None:
+    stub_engine.model_settings = Model()
+    backend = VllmMetalBackend("toy")
+    with invariant.use_invariant():
+        backend.prepare(1, Sampling())
+    backend.generate(["hello"], sampling=Sampling())
+    backend.close()
+    assert (
+        "worker_cls" in stub_engine.constructors[0]
+        and "worker_cls" not in stub_engine.constructors[1]
+    )
+    assert stub_engine.shutdowns == 2
+
+
+@pytest.mark.parametrize("workers", [(), ((),), (("qmm",), ("matmul",))])
+def test_worker_disagreement_prevents_measurement(
+    stub_engine: _EngineCalls, workers: tuple[tuple[str, ...], ...]
+) -> None:
+    stub_engine.model_settings = Model()
+    stub_engine.workers = workers
+    with invariant.use_invariant(), pytest.raises(RuntimeError, match="same active replacements"):
+        VllmMetalBackend("toy").generate(["hello"], sampling=Sampling())
+    assert not stub_engine.calls and stub_engine.shutdowns == 1
 
 
 def test_sweep_records_engine_settings_and_shortfall(

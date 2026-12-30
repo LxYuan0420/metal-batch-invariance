@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TypeVar
 
+from mbi.backends.base import ReportsInvariant
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import slots_for
@@ -234,6 +235,10 @@ def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
                             prompt_count=len(prompts),
                             prompts_sha256=prompt_hash,
                         )
+                    # Worker replacements are resolved per checkpoint. Include them in the
+                    # resume key before checking the first cell, preserving the startup snapshot.
+                    if runtime.invariant.enabled and isinstance(backend, ReportsInvariant):
+                        runtime = replace(runtime, invariant=backend.invariant_manifest())
                     for cell in cells:
                         sizes = (1,) if cell.batch_size == 1 else (1, cell.batch_size)
                         manifest = replace(

@@ -51,6 +51,15 @@ def test_model_local_projection_arms_and_exception_restoration(
         return np.asarray(output_bits(mx, x))
 
     stock_logits, lookup = words(model(tokens)), words(tied(tokens))
+    # vLLM wraps self_attn after loading the model and bypasses the MLX tree.
+    block = model.layers[0]
+    with plan.bind(plan.available):
+        assert attn.k_proj.out_features == dense.weight.shape[0]
+        block.self_attn = nn.Module()
+        object.__setattr__(block.self_attn, "_inner", attn)
+    assert attn.q_proj is quant and attn.k_proj is dense
+    assert block.self_attn._inner is attn
+    block.self_attn = attn
     originals = {path: id(module) for path, module in model.named_modules()}
     for op in plan.available:
         with plan.use((op,)):

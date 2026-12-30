@@ -9,6 +9,7 @@ from mbi import invariant
 from mbi import sweep as matrix
 from mbi.backends.fake import FakeBackend
 from mbi.cli import main
+from mbi.manifest import InvariantManifest
 from mbi.sweep import SweepModel, load_spec
 from mbi.types import Completion, Sampling
 
@@ -163,6 +164,24 @@ def test_resume_separates_explicit_invariant_mode_from_stock(tmp_path: Path) -> 
         assert matrix.execute(spec, tmp_path) == (8, 0)
         assert matrix.execute(spec, tmp_path) == (0, 8)
     assert matrix.execute(spec, tmp_path) == (0, 8)
+
+
+def test_resume_uses_confirmed_worker_operations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    operations = ("vllm_metal.qmm",)
+
+    class Worker(FakeBackend):
+        def invariant_manifest(self) -> InvariantManifest:
+            return InvariantManifest(True, operations)
+
+    monkeypatch.setattr(matrix, "open_backend", lambda *args, **kwargs: Worker())
+    spec = load_spec(CONFIG / "quick.toml")
+    with invariant.use_invariant():
+        assert matrix.execute(spec, tmp_path) == (8, 0)
+        assert matrix.execute(spec, tmp_path) == (0, 8)
+        operations = ("vllm_metal.paged_decode", "vllm_metal.qmm")
+        assert matrix.execute(spec, tmp_path) == (8, 0)
 
 
 def test_singleton_baseline_normalizes_numeric_slots(tmp_path: Path) -> None:

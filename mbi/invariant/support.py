@@ -94,12 +94,13 @@ def allow_unsupported() -> bool:
     return os.environ.get(ALLOW_UNSUPPORTED) == "1"
 
 
-def check_invariant_support(model_config: _ModelConfig) -> None:
+def check_invariant_support(model_config: _ModelConfig) -> bool:
     """Reject unverified configurations unless the experimental override is explicit."""
     eligible, reason = supports_batch_invariance(model_config, None)
     if eligible:
-        return
+        return True
     message = f"vLLM-Metal invariant mode unsupported: {reason}"
     if not allow_unsupported():
         raise ValueError(message)
-    warnings.warn(f"{message}. Continuing with {ALLOW_UNSUPPORTED}=1", stacklevel=2)
+    warnings.warn(f"{message}. Running stock with {ALLOW_UNSUPPORTED}=1", stacklevel=2)
+    return False

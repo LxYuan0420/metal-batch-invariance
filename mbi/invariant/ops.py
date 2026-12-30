@@ -59,9 +59,16 @@ class ProjectionPlan:
         types = {nn.Linear: "matmul", nn.QuantizedLinear: "qmm"}
         if model.args.tie_word_embeddings:
             types.update({nn.Embedding: "matmul", nn.QuantizedEmbedding: "qmm"})
-        self._model = model
-        self._leaves = model.leaf_modules()
-        self._ops = {id(m): types[type(m)] for m in model.modules() if type(m) in types}
+        # Paged attention hides the original attention module after model load.
+        # Hold its own bindings so shutdown never traverses the new wrapper tree.
+        modules = dict(model.named_modules())
+        self._bindings: list[tuple[Any, str, Any]] = []
+        self._ops: dict[int, str] = {}
+        for path, layer in modules.items():
+            if type(layer) in types:
+                owner, _, key = path.rpartition(".")
+                self._bindings.append((modules[owner], key, layer))
+                self._ops[id(layer)] = types[type(layer)]
         self.available = tuple(sorted(set(self._ops.values())))
         self.active: tuple[str, ...] = ()
         self._called: set[int] = set()
@@ -74,8 +81,8 @@ class ProjectionPlan:
             raise ValueError(f"no matching projection for {sorted(missing) or 'this model'}")
         selected = requested or self.available
         mx = import_module("mlx.core")
-        for layer in self._model.modules():
-            op = self._ops.get(id(layer))
+        for _, _, layer in self._bindings:
+            op = self._ops[id(layer)]
             if op not in selected:
                 continue
             if op == "qmm":
@@ -95,14 +102,23 @@ class ProjectionPlan:
         observe: Callable[[Any, str, Any], None] | None = None,
     ) -> Generator[None]:
         """Swap only projection calls, leaving input embedding lookup unchanged."""
-        if self.active or invariant.is_enabled():
+        if invariant.is_enabled():
+            raise ValueError("projection ablation requires stock sampling and no active swaps")
+        with self.bind(names, observe=observe):
+            yield
+
+    @contextmanager
+    def bind(
+        self, names: tuple[str, ...], *, observe: Callable[[Any, str, Any], None] | None = None
+    ) -> Generator[None, None, None]:
+        """Bind one loaded model in a worker or an isolated projection experiment."""
+        if self.active:
             raise ValueError("projection ablation requires stock sampling and no active swaps")
         if not names:
             yield
             return
         self.select(names)
         nn = import_module("mlx.nn")
-        utils = import_module("mlx.utils")
         called = self._called
         ops = self._ops
 
@@ -110,6 +126,8 @@ class ProjectionPlan:
             def __init__(self, layer: Any) -> None:
                 super().__init__()
                 self.original = layer
+                # Paged attention infers Qwen's head width from the K projection.
+                self.out_features = layer.weight.shape[0]
 
             def __call__(self, x: Any) -> Any:
                 if type(self.original) in (nn.Embedding, nn.QuantizedEmbedding):
@@ -123,17 +141,16 @@ class ProjectionPlan:
                     observe(self.original, ops[key], x)
                 return project(self.original, ops[key], x)
 
-        def swap(layer: Any) -> Any:
-            return Projection(layer) if ops.get(id(layer)) in names else layer
-
-        leaves = utils.tree_map(swap, self._leaves, is_leaf=nn.Module.is_module)
+        targets = [entry for entry in self._bindings if ops[id(entry[2])] in names]
         try:
-            self._model.update_modules(leaves)
+            for owner, key, layer in targets:
+                owner[key] = Projection(layer)
             self._expected = {key for key, op in ops.items() if op in names}
             self.active = tuple(sorted(names))
             yield
         finally:
-            self._model.update_modules(self._leaves)
+            for owner, key, layer in targets:
+                owner[key] = layer
             self.active = ()
             called.clear()
             self._expected.clear()

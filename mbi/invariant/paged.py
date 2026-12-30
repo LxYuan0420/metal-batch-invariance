@@ -1,0 +1,119 @@
+"""Scoped dispatch for vLLM-Metal 0.34's read-only paged attention primitive."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+from functools import partial
+from importlib import import_module
+from threading import Lock
+from typing import Any
+
+from mbi.invariant import InvariantRegistry
+from mbi.kernels.paged_decode import fixed_paged_decode
+
+_ACTIVE = ContextVar("mbi_paged_decode", default=False)
+_SETUP = Lock()
+_REGISTRY = InvariantRegistry()
+_ROUTING_HINTS = {"gqa_disabled", "gqa_length_plan", "nax_split_hint", "nax_prefill_split_hint"}
+
+
+def _decode(
+    query: Any,
+    key_cache: Any,
+    value_cache: Any,
+    num_kv_heads: int,
+    scale: float,
+    softcap: float,
+    block_tables: Any,
+    seq_lens: Any,
+    cu_seqlens_q: Any,
+    block_size: int,
+    max_seq_len: int,
+    sliding_window: int,
+    *,
+    num_decode_requests: int,
+    num_decode_tokens: int,
+    max_decode_context_len: int,
+    window_seqlen_q: int = 1,
+    sinks: Any = None,
+    mm_prefix_ranges: Any = None,
+    relative_bias: Any = None,
+    **hints: Any,
+) -> Any:
+    """Use the post-scatter cache and the leading ordinary decode rows only."""
+    count = num_decode_requests
+    if not 0 < count <= query.shape[0] or count != num_decode_tokens or window_seqlen_q != 1:
+        raise ValueError("invariant paged decode requires one token per decode request")
+    if (
+        softcap != 0
+        or sliding_window != -1
+        or sinks is not None
+        or mm_prefix_ranges is not None
+        or relative_bias is not None
+    ):
+        raise ValueError("invariant paged decode requires full attention without score modifiers")
+    unsupported = hints.keys() - _ROUTING_HINTS
+    if unsupported:
+        raise ValueError(f"unsupported invariant paged decode options: {sorted(unsupported)}")
+    if key_cache.shape[1:3] != (block_size, num_kv_heads):
+        raise ValueError("invariant paged decode requires matching cache and kernel layout")
+    return fixed_paged_decode(
+        query[:count],
+        key_cache,
+        value_cache,
+        block_tables[:count],
+        seq_lens[:count],
+        max_context_len=max_decode_context_len,
+        scale=scale,
+    )
+
+
+def _dispatch(native: Callable[..., Any], query: Any, *args: Any, **kwargs: Any) -> Any:
+    """Preserve native routing for prefill, including one-token prefill chunks."""
+    if not _ACTIVE.get() or kwargs.get("num_decode_requests") == 0:
+        return native(query, *args, **kwargs)
+    decoded = _decode(query, *args, **kwargs)
+    count = decoded.shape[0]
+    if count == query.shape[0]:
+        return decoded
+    # Keep the packed offsets and native split hints intact. The primitive only
+    # reads the cache, so discarding its decode prefix never repeats a KV write.
+    prefill = native(query, *args, **kwargs)[count:]
+    return import_module("mlx.core").concatenate((decoded, prefill), axis=0)
+
+
+def _bind_native() -> None:
+    """Capture the current native binding anew after the last scope exits."""
+    ops = import_module("vllm_metal.metal").get_ops()
+    if _REGISTRY.get("paged_decode") is not None:
+        _REGISTRY.unregister("paged_decode")
+    _REGISTRY.register(
+        "paged_decode",
+        ops,
+        "paged_attention_primitive",
+        partial(_dispatch, ops.paged_attention_primitive),
+        supports=lambda shape, dtype, quant: (
+            len(shape) == 3
+            and shape[-1] in (64, 128)
+            and dtype in ("float16", "bfloat16")
+            and quant is None
+        ),
+    )
+
+
+@contextmanager
+def paged_scope() -> Generator[None]:
+    """Route decode only in the current worker's execute_model context."""
+    # Remove this bridge when Metal exposes a per-runner decode callback.
+    with ExitStack() as scope:
+        with _SETUP:
+            if not _REGISTRY.is_enabled():
+                _bind_native()
+            scope.enter_context(_REGISTRY.use_invariant())
+        token = _ACTIVE.set(True)
+        try:
+            yield
+        finally:
+            _ACTIVE.reset(token)

@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
-from mbi.backends.vllm_metal import _check_uncached, _open_engine, _vllm_symbols
+from mbi.backends.vllm_metal import _check_uncached, _open_engine, _vllm_env, _vllm_symbols
 from mbi.bisect import LayerActivation
 from mbi.hooks import find_layers, observe_layer_outputs
 from mbi.metal_probe import metal_status
@@ -188,6 +188,7 @@ def _capture(
     return trace, prompt_ids
 
 
+@_vllm_env()
 def capture_engine_blocks(
     model: str, prompts: Sequence[str], *, slot: int
 ) -> tuple[tuple[LayerActivation, ...], tuple[LayerActivation, ...], tuple[int, ...]]:
@@ -206,7 +207,7 @@ def capture_engine_blocks(
     except ImportError as exc:
         raise RuntimeError("engine bisect requires vLLM and the vllm-metal plugin") from exc
 
-    engine = _open_engine(
+    engine, _ = _open_engine(
         llm_cls,
         model,
         max_num_seqs=len(prompts),

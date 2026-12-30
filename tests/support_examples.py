@@ -90,14 +90,13 @@ quantization, per-layer overrides and other formats are refused.
 {table}
 
 Eligibility only permits a measurement. The tests linked here verify the
-startup decision. They do not establish token equality or that a separate
-worker installed the requested operations. Check the [registry](invariant-mode.md)
-and compare the target request with its solo run.
+startup decision. Check the [worker operations](invariant-mode.md#offline-vllm-metal-workers)
+and compare the target request with its solo run to measure token equality.
 
-For exploratory measurements, `{ALLOW_UNSUPPORTED}=1` permits an unsupported
-configuration with a warning. It cannot bypass the engine's own restrictions
-or enable missing kernels. Removing the override restores the check on a
-reused Python backend.
+For exploratory measurements, `{ALLOW_UNSUPPORTED}=1` runs an unsupported
+model with stock operations and a warning. Its manifest records an empty
+`invariant.swapped_ops` list. The override cannot bypass the engine's own
+restrictions. Removing it restores the check on a reused Python backend.
 """
 
 

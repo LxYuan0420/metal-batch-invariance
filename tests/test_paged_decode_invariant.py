@@ -67,6 +67,35 @@ def _decode(
     return output
 
 
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_decode_reads_interleaved_cache_views(mx: Any, dtype: str) -> None:
+    block, dim = 16, 128
+    scalar = getattr(mx, dtype)
+    query, key, value, tables = make_inputs(2, 528, block, Geometry(4, 2, dim), SEED)
+    lengths = mx.array([511, 513], dtype=mx.int32)
+    # The engine splits a shared [pages, block, heads, 2 * dim] pool into K and V.
+    pool = np.concatenate((key, value), axis=-1)
+    transposed = mx.array(pool.transpose(0, 2, 1, 3).copy(), dtype=scalar).transpose(0, 2, 1, 3)
+    queries = mx.array(np.repeat(query, 2, axis=-1), dtype=scalar)[:, :, ::2]
+    page_ids = mx.array(np.repeat(tables, 2, axis=1))[:, ::2]
+    lens = mx.repeat(lengths, 2)[::2]
+
+    def decode(q: Any, k: Any, v: Any, ids: Any, sizes: Any) -> np.ndarray:
+        result = fixed_paged_decode(q, k, v, ids, sizes, max_context_len=513, scale=dim**-0.5)
+        return np.asarray(output_bits(mx, result))
+
+    reference = decode(
+        mx.array(query, dtype=scalar),
+        mx.array(key, dtype=scalar),
+        mx.array(value, dtype=scalar),
+        mx.array(tables),
+        lengths,
+    )
+    for cache in (mx.array(pool, dtype=scalar), transposed):
+        actual = decode(queries, cache[..., :dim], cache[..., dim:], page_ids, lens)
+        np.testing.assert_array_equal(actual, reference)
+
+
 @pytest.mark.parametrize(("dtype", "block", "dim"), [("float16", 16, 64), ("bfloat16", 32, 128)])
 def test_fixed_words_across_all_batches_and_mixed_lengths(
     mx: Any, dtype: str, block: int, dim: int

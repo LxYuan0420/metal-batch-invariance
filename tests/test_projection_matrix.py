@@ -48,21 +48,15 @@ class Model:
     def __init__(self) -> None:
         self.layers: dict[str, Any] = {"embed": Embedding(), "linear": Linear()}
 
-    def leaf_modules(self) -> dict[str, Any]:
-        return self.layers.copy()
-
-    def modules(self) -> list[Any]:
-        return list(self.layers.values())
-
-    def update_modules(self, layers: dict[str, Any]) -> None:
-        self.layers.update(layers)
+    def named_modules(self) -> list[tuple[str, Any]]:
+        return [("", self.layers), *self.layers.items()]
 
 
 def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     model = Model()
-    originals = model.leaf_modules()
+    originals = model.layers.copy()
     tokenizer = SimpleNamespace(encode=lambda _prompt, **kw: [0, 1])
 
     def generate(model: Model, _: object, tokens: list[list[int]], sampling: object) -> object:
@@ -74,14 +68,8 @@ def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
             token_ids=ids.tolist(), logprobs=[[0.0]] * len(x), texts=[""] * len(x)
         )
 
-    class Module:
-        is_module = staticmethod(callable)
-
-    def tree_map(fn: Any, layers: dict[str, Any], *, is_leaf: Any) -> dict[str, Any]:
-        return {key: fn(m) for key, m in layers.items() if is_leaf(m)}
-
     nn = SimpleNamespace(
-        Module=Module,
+        Module=object,
         Linear=Linear,
         Embedding=Embedding,
         QuantizedLinear=type(None),
@@ -90,7 +78,6 @@ def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
     modules = {
         "mlx.core": SimpleNamespace(float16=np.float16, bfloat16=object()),
         "mlx.nn": nn,
-        "mlx.utils": SimpleNamespace(tree_map=tree_map),
     }
     monkeypatch.setattr(ops, "import_module", modules.__getitem__)
     monkeypatch.setattr(ops, "locked_matmul", np.matmul)

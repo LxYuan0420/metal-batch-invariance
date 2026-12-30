@@ -10,17 +10,47 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import math
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+import os
+import sys
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 from mbi import invariant
 from mbi.backends.base import batch_size
 from mbi.invariant.support import allow_unsupported, check_invariant_support
-from mbi.manifest import EngineManifest
+from mbi.manifest import EngineManifest, InvariantManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
 DEFAULT_MAX_NUM_SEQS = 64  # Largest batch in the standard sweep.
+
+
+_WORKER = "mbi.vllm_metal_patch.InvariantWorker"
+_RPC_TIMEOUT_SECONDS = 30  # Only query initialized workers, never wait for model loading.
+
+
+@contextmanager
+def _vllm_env() -> Generator[None]:
+    """vLLM reads this flag as an integer at startup and in SamplingParams."""
+    raw = os.environ.get(invariant.ENV_VAR)
+    if raw in (None, "0", "1"):
+        yield
+        return
+    os.environ[invariant.ENV_VAR] = "1" if invariant.env_requested() else "0"
+    try:
+        yield
+    finally:
+        os.environ[invariant.ENV_VAR] = raw
+
+
+def _worker_operations(engine: Any) -> tuple[str, ...]:
+    replies = engine.collective_rpc("mbi_operations", timeout=_RPC_TIMEOUT_SECONDS)
+    if not replies or not replies[0] or any(row != replies[0] for row in replies):
+        raise RuntimeError("invariant workers did not confirm the same active replacements")
+    names = tuple(sorted(f"vllm_metal.{op}" for op in replies[0]))
+    for name in names:
+        print(f"Enabled {name}", file=sys.stderr)
+    return names
 
 
 class VllmMetalBackend:
@@ -44,6 +74,7 @@ class VllmMetalBackend:
         self.model = model
         self.max_num_seqs = max_num_seqs
         self._checked_override: bool | None = None
+        self._operations: tuple[str, ...] = ()
         self._llm: Any = None  # The optional engine is imported only on this backend.
 
     def prepare(self, batch_size: int, sampling: Sampling) -> None:
@@ -61,6 +92,7 @@ class VllmMetalBackend:
                 f"requested {sampling.top_logprobs} logprobs exceeds max_logprobs={max_logprobs}"
             )
 
+    @_vllm_env()
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         self.prepare(batch_size(prompts), sampling)
         params = _sampling_params(sampling)
@@ -71,6 +103,15 @@ class VllmMetalBackend:
         if self._llm is not None:
             self._llm.llm_engine.engine_core.shutdown()
             self._llm = None
+            self._operations = ()
+            self._checked_override = None
+
+    def invariant_manifest(self) -> InvariantManifest:
+        """Record only replacements confirmed by this engine's workers."""
+        if invariant.is_enabled():
+            self._engine()
+            return InvariantManifest(True, self._operations)
+        return InvariantManifest()
 
     def engine_manifest(self, records: Sequence[Generation], sampling: Sampling) -> EngineManifest:
         """Capture resolved engine settings and count short top-k steps in saved target rows."""
@@ -101,11 +142,17 @@ class VllmMetalBackend:
             else (),
         )
 
+    @_vllm_env()
     def _engine(self) -> Any:
         override = allow_unsupported() if invariant.is_enabled() else None
+        if self._llm is not None and (override is None) != (self._checked_override is None):
+            # A worker's model bindings live until shutdown. Change modes with a fresh engine.
+            self.close()
         if self._llm is None:
             llm_cls, _ = _vllm_symbols()
-            self._llm = _open_engine(llm_cls, self.model, max_num_seqs=self.max_num_seqs)
+            self._llm, self._operations = _open_engine(
+                llm_cls, self.model, max_num_seqs=self.max_num_seqs
+            )
         elif override is not None and override != self._checked_override:
             # Python callers can enter a new scope or revoke a previous opt-in.
             check_invariant_support(self._llm.llm_engine.vllm_config.model_config)
@@ -115,18 +162,27 @@ class VllmMetalBackend:
 
 def _open_engine(
     factory: Callable[..., Any], model: str, *, max_num_seqs: int, **options: Any
-) -> Any:
-    """Start an offline engine and verify that every measured prefill runs uncached."""
+) -> tuple[Any, tuple[str, ...]]:
+    """Start an uncached engine and verify the bindings in its serving workers."""
+    enabled = invariant.is_enabled()
+    if enabled:
+        if (
+            os.environ.get("VLLM_METAL_BACKEND") == "mps"
+            or os.environ.get("VLLM_MLX_DEVICE") == "cpu"
+        ):
+            raise ValueError("invariant vLLM-Metal requires the MLX GPU backend")
+        options["worker_cls"] = _WORKER
     engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
     with ExitStack() as cleanup:
         cleanup.callback(engine.llm_engine.engine_core.shutdown)
         config = engine.llm_engine.vllm_config
         if config.cache_config.enable_prefix_caching:
             raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
-        if invariant.is_enabled():
-            check_invariant_support(config.model_config)
+        operations = ()
+        if enabled and check_invariant_support(config.model_config):
+            operations = _worker_operations(engine)
         cleanup.pop_all()
-    return engine
+    return engine, operations
 
 
 def _check_capacity(size: int, name: str, limit: int) -> None:

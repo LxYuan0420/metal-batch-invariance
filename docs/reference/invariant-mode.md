@@ -29,6 +29,36 @@ The registry is process-wide. Configure it before starting shared inference. Emb
 
 Runs record that snapshot in their manifest. An enabled mode with an empty `swapped_ops` list means the run installed zero replacements. Each kernel needs its own numerical verification.
 
+## Offline vLLM-Metal workers
+
+On a Mac with the MLX GPU backend and vLLM-Metal 0.34, set `MODEL` to a
+local [eligible checkpoint](support-matrix.md). Run a short comparison.
+
+```sh
+VLLM_BATCH_INVARIANT=1 mbi run --backend vllm-metal --model "$MODEL" \
+  --batch-sizes 1,2 --slots 0 --limit 2 --max-tokens 4 --out worker.jsonl
+```
+
+Each worker binds the model's dense or quantized projections, including
+the vocabulary readout, before paged attention wraps the model. Ordinary
+one-token decode uses a fixed reduction over uncompressed KV pages.
+It requires native decode routing metadata, blocks of 16 or 32 tokens and
+head widths of 64 or 128. Mixed batches keep the native prefill rows and
+compute the decode rows twice. RMSNorm, the sampler and prefill attention
+stay native. Token equality still needs a comparison with solo generation.
+
+At startup, look for one line per confirmed operation on stderr, such as
+`Enabled vllm_metal.qmm` and `Enabled vllm_metal.paged_decode`.
+The run records these names in `invariant.swapped_ops`. Workers must agree.
+An unsupported model stops the run unless `MBI_ALLOW_UNSUPPORTED=1` is
+set. That override runs the unsupported model with stock operations and a
+warning. It cannot enable unsupported devices or cache layouts.
+
+To test worker startup and generation with the same local model, run
+`MBI_VLLM_SMOKE_MODEL="$MODEL" pytest -m metal tests/test_vllm_metal_patch.py`.
+See the [worker integration proposal](../rfc/vllm-metal-diff.md) for the
+dispatch points and cleanup order.
+
 ## Compare projection replacements
 
 Run a stock control and every subset of the projection types present on a
