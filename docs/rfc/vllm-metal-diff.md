@@ -48,6 +48,9 @@ For enabled caches, let `d = ctx.num_decode_requests`.
   with `native_output[d:]` before truncation and output projection.
   This computes the decode prefix twice and preserves native prefill routing.
 
+The [proposed changes](pr-series.md) separate routing, projections and
+worker admission for review.
+
 ## Evidence to require
 
 Log installed operation names once after warmup and expose them through
