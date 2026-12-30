@@ -35,6 +35,7 @@ results/**
 !results/dense-m2-max-mlx-0.32.4.json.gz
 !results/locked-matmul-m2-max-mlx-0.32.4.json.gz
 !results/locked-matmul-m2-max-mlx-0.32.4.md
+!results/mlx-invariant-dense-m2-max-7666ea5.json.gz
 !results/sdpa-m2-max-mlx-0.32.4.json.gz
 !results/sdpa-m2-max-mlx-0.32.4.md
 !results/paged-decode-m2-max-v0.34.0.json.gz

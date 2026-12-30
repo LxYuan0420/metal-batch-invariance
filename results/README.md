@@ -122,6 +122,8 @@ uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
 
 ### Dense matmul on M2 Max
 
+- [MLX opt-in dense matmul dispatch on M2 Max](../patches/mlx-7666ea5-invariant-dense.md)
+
 For each shape, the benchmark compares every output row with the same input
 projected alone. On this M2 Max with MLX 0.32.4, 8,070 of 8,192 stock
 shapes had at least one differing output word. The path names come from the
