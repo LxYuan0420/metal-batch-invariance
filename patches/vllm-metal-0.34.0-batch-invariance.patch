@@ -1,0 +1,113 @@
+diff --git a/tests/test_batch_invariance.py b/tests/test_batch_invariance.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_batch_invariance.py
+@@ -0,0 +1,108 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Greedy identity with a local, seeded Llama in an isolated Metal worker."""
++
++from __future__ import annotations
++
++import os
++from collections.abc import Callable
++from contextlib import ExitStack
++from pathlib import Path
++from typing import Any
++from unittest.mock import patch
++
++import pytest
++
++_LAYERS = 2
++_STEPS = 8
++# The first prompt crosses a 16-token page on decode. The second starts beyond it.
++_PROMPTS = [list(range(3, 19)), list(range(43, 60))]
++
++
++def _save_checkpoint(path: Path) -> None:
++    """Untied weights keep the output head from simply copying the input token."""
++    import torch
++    from transformers import LlamaConfig, LlamaForCausalLM
++
++    torch.random.default_generator.manual_seed(208)
++    config = LlamaConfig(
++        vocab_size=128,
++        hidden_size=128,
++        intermediate_size=256,
++        num_hidden_layers=_LAYERS,
++        num_attention_heads=2,
++        num_key_value_heads=1,
++        max_position_embeddings=128,
++        tie_word_embeddings=False,
++    )
++    model = LlamaForCausalLM(config).to(torch.bfloat16)
++    model.save_pretrained(path)
++
++
++def _run(path: Path) -> None:
++    os.environ.update(
++        HF_HUB_OFFLINE="1",
++        VLLM_BATCH_INVARIANT="1",
++        VLLM_ENABLE_V1_MULTIPROCESSING="0",
++        VLLM_METAL_BACKEND="mlx",
++        VLLM_MLX_DEVICE="gpu",
++        VLLM_NO_USAGE_STATS="1",
++    )
++    from vllm import LLM, SamplingParams
++
++    from mbi import invariant
++    from mbi.backends.vllm_metal import _open_engine
++    from mbi.invariant import paged
++
++    _save_checkpoint(path)
++    with ExitStack() as cleanup:
++        enabled, _ = invariant.init_batch_invariance()
++        cleanup.callback(invariant.disable)
++        assert enabled
++        llm, ops = _open_engine(
++            LLM,
++            str(path),
++            max_num_seqs=2,
++            max_model_len=128,
++            max_num_batched_tokens=128,
++            block_size=16,
++            num_gpu_blocks_override=64,
++            async_scheduling=False,
++            skip_tokenizer_init=True,
++        )
++        cleanup.callback(llm.llm_engine.engine_core.shutdown)
++        assert ops == ("vllm_metal.matmul", "vllm_metal.paged_decode")
++        params = SamplingParams(
++            temperature=0, seed=0, max_tokens=_STEPS, ignore_eos=True, detokenize=False
++        )
++        fixed = paged.fixed_paged_decode
++
++        def generate(rows: list[list[int]]) -> list[list[int]]:
++            widths: list[int] = []
++
++            def observe(query: Any, *args: Any, **kwargs: Any) -> Any:
++                widths.append(query.shape[0])
++                return fixed(query, *args, **kwargs)
++
++            # The scheduler may split submitted requests. Observe the actual kernel
++            # until the worker exposes per-step decode widths in its metrics.
++            prompts = [{"prompt_token_ids": row} for row in rows]
++            with patch.object(paged, "fixed_paged_decode", observe):
++                results = llm.generate(prompts, params, use_tqdm=False)
++            assert widths == [len(rows)] * (_LAYERS * (_STEPS - 1))
++            assert [r.prompt_token_ids for r in results] == rows
++            tokens = [list(r.outputs[0].token_ids) for r in results]
++            assert all(len(row) == _STEPS for row in tokens)
++            return tokens
++
++        solo = [generate([row])[0] for row in _PROMPTS]
++        assert solo[0] != solo[1] and all(len(set(row)) > 1 for row in solo)
++        assert generate(_PROMPTS) == solo
++        assert generate(_PROMPTS[::-1]) == solo[::-1]
++
++
++@pytest.mark.slow
++@pytest.mark.skipif(os.environ.get("VLLM_METAL_E2E", "1") != "1", reason="e2e disabled")
++def test_greedy_batch_identity(
++    tmp_path: Path, run_in_spawn_process: Callable[..., None]
++) -> None:
++    run_in_spawn_process(_run, tmp_path, timeout=120)
