@@ -72,3 +72,24 @@ Each value is the median of 12 warmed calls on MLX 0.32.4. The two implementatio
 | 32 | 2048 | 2048 | 353.7 | 905.1 | 2.56 |
 
 At M=32 and K=N=2,048, the single-accumulator implementation took 2.56 times as long as stock. The K=N=512 calls took about 200 µs including dispatch and synchronization, so the small cases give limited information about arithmetic throughput. The measured cost applies to this thread mapping and these three shapes.
+
+## Check the reduction order
+
+Solo and batched calls can agree even if both use the wrong reduction
+order. For small matrices, `sequential_fma32` checks the specified order
+independently. It represents each finite binary32 operand as an integer
+multiple of 2⁻¹⁴⁹. It adds the exact product to the previous accumulator,
+then rounds once to binary32, nearest even. Rounding a binary64 sum to
+binary32 can lose the small term that breaks a tie.
+
+The reference returns the accumulator. The test rounds it to the input
+format and compares all 16 bits per output. On Apple M2 Max with MLX
+0.32.5 and NumPy 2.5.5, all 364 words matched `locked_matmul` at
+`c6cd28d` across fp16 and bf16. The seeded (M, K, N) cases were
+(1, 64, 33), (3, 257, 7) and (4, 896, 32). The last case distinguishes
+fp32 and fp64 accumulation in both formats. This sample does not test
+device handling of subnormals or overflow. CPU cases cover those boundaries.
+
+```bash
+uv run --extra metal pytest tests/test_softfloat_oracle.py
+```

@@ -10,7 +10,7 @@ The audit covers the source shipped under `mbi/kernels/`.
 | `paged_decode.py` | Original implementation of online softmax over fixed 512-token KV partitions. | Uses the MLX custom-kernel API and Metal SIMD reductions. |
 | `plan.py` | The project's fixed row-tile and KV-chunk schedules in `caa262d`, brought onto main in `1ec2fda`. | Project implementation using Python integer arithmetic. The introducing change cites no external source file. |
 | `quantized.py` | Original fixed-row affine projection and dense comparison. | Calls MLX for packed multiplication and dequantization. |
-| `reference.py` | The fixed-order CPU matrix product in `caa262d`, brought onto main and vectorized across independent outputs in `3835bdd`. | Project implementation using the installed NumPy array API. The introducing changes contain no vendored NumPy source. |
+| `reference.py` | The fixed-order CPU matrix product in `caa262d`, brought onto main and vectorized across independent outputs in `3835bdd`. The binary32 oracle uses original integer arithmetic for exact products and nearest-even rounding. | Project implementation using the installed NumPy array API. The introducing changes contain no vendored NumPy source. |
 
 The dispatch sources described in B6 of the project roadmap explain the behavior these references measure. The kernel files above implement CPU schedules, a numerical oracle, a dense projection and paged decode. Their recorded history contains no adapted engine or MLX implementation.
 

@@ -50,7 +50,7 @@ checks the versioned [kernel reference vectors](invariance-spec.md).
 The base install runs the fake backend and reads reports using the standard
 library. Plot options need matplotlib. The MLX backend, operator benchmarks
 and greedy sampler need MLX on Apple Silicon. The engine backend needs its
-own installed plugin. The provisional float64 reference uses NumPy.
+own installed plugin. The provisional numerical references use NumPy.
 
 The targeted `bench --op sdpa` study writes JSON and a sibling Markdown table.
 
@@ -71,7 +71,8 @@ may change. Use the run JSONL contract for long-lived data integrations.
   from `mbi.invariant.sampling`. A `GreedySample` exposes `token_ids`,
   `centered_logits` and `chosen_logprobs`. [Sampling semantics](../explanation/sampling.md)
 - **Provisional kernel helpers.** Import `tile_spans` and `kv_chunks` from
-  `mbi.kernels.plan` and `sequential_matmul` from `mbi.kernels.reference`.
+  `mbi.kernels.plan`. In `mbi.kernels.reference`, use `sequential_matmul` for a
+  float64 reference or `sequential_fma32` to [check each rounding step](../explanation/rca-dense-matmul.md#check-the-reduction-order).
   Use `fixed_paged_decode` from `mbi.kernels.paged_decode` for one-token attention.
   Metal callers can import `locked_matmul` and its capability predicate
   `supports_matmul` from `mbi.kernels.metal_ops`. Compare affine projections with
