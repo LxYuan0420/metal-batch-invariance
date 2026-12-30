@@ -48,6 +48,9 @@ For enabled caches, let `d = ctx.num_decode_requests`.
   with `native_output[d:]` before truncation and output projection.
   This computes the decode prefix twice and preserves native prefill routing.
 
+The [proposed changes](pr-series.md) separate routing, projections and
+worker admission for review.
+
 ## Evidence to require
 
 Log installed operation names once after warmup and expose them through
@@ -60,3 +63,39 @@ solo and batched decode bits at 512 and 513 tokens with strided KV.
 Check mixed row order, native prefill output and a single cache write.
 Measure mixed-batch cost separately. These checks leave full-model token
 parity and prefill invariance open.
+
+## Reproduce greedy identity with a local two-layer model
+
+The [test patch](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/patches/vllm-metal-0.34.0-batch-invariance.patch)
+adds `tests/test_batch_invariance.py` to a clean `vllm-metal` test checkout.
+It exercises the prototype in this project. It requires the 0.34.0 Metal
+plugin environment and the `run_in_spawn_process` fixture from
+`tests/conftest.py` (tested at `e30bad1ad78e`). Make this project's
+`mbi` package importable in that environment. The test creates a seeded
+bf16 Llama in pytest's temporary directory and supplies token IDs directly.
+It downloads no weights or tokenizer.
+
+From the test checkout, set `MBI` to this repository's absolute path.
+
+```bash
+git apply --check "$MBI/patches/vllm-metal-0.34.0-batch-invariance.patch"
+git apply "$MBI/patches/vllm-metal-0.34.0-batch-invariance.patch"
+PYTHONPATH="$MBI" VLLM_METAL_E2E=1 python -m pytest -m slow tests/test_batch_invariance.py
+```
+
+The test uses a fresh spawned process with a 120-second timeout. It keeps
+the engine in that process to observe the real paged decode calls. Two
+prompts straddle a 16-token page boundary. The test checks the installed
+operations, verifies that the scheduler actually reaches both decode
+widths and compares eight greedy token IDs for each prompt alone and in
+both request orders. A scheduler that serializes both rows fails the test.
+
+With the worker at `6bb3e2b`, MLX 0.32.4 and the 0.34.0 engine on Apple
+M2 Max, the test passed in 25.39 seconds under pytest (26.91 seconds
+including startup). Token-only
+mode can warn that chat template warmup has no tokenizer. The test does
+not use chat rendering. These measurements cover one small dense model.
+They do not establish parity for quantized checkpoints or mixed prefill.
+
+When the engine owns the flag and reports decode widths, replace the
+prototype imports and observation hook with the native engine interfaces.
