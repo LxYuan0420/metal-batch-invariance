@@ -146,6 +146,15 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="compare fixed-order dense matmul, using a registered override when present",
     )
+    bench.add_argument(
+        "--compare-invariant",
+        action="store_true",
+        help="time stock and fixed MLX-LM projections and a complete cached decode step",
+    )
+    bench.add_argument("--model", help="MLX-LM checkpoint for --compare-invariant")
+    bench.add_argument(
+        "--batch-sizes", help="comma-separated decode batches for --compare-invariant"
+    )
     bench.add_argument("--quick", action="store_true")
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
@@ -474,7 +483,47 @@ def _cmd_paged_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_projection_cost(args: argparse.Namespace) -> int:
+    if not args.model or args.op is not None or args.m_range is not None or args.compare_locked:
+        raise ValueError(
+            "--compare-invariant needs --model and cannot be combined with an op sweep"
+        )
+    defaults = "1,2" if args.quick else "1,2,4,8,16,32"
+    sizes = parse_batch_sizes(defaults if args.batch_sizes is None else args.batch_sizes)
+    repeats = args.repeats if args.repeats is not None else (3 if args.quick else 7)
+    if repeats < 1:
+        raise ValueError("--repeats must be positive")
+    path = args.out
+    figure = _bench_figure_path(path, "projection cost")
+    table = path.with_suffix(".md")
+    outputs = [path, table, figure]
+    if same_path(path, table) or same_path(table, figure):
+        raise ValueError("projection cost output files must be distinct")
+    _check_output_files(outputs)
+
+    from mbi.microbench.cost_report import plot_cost, render_cost
+    from mbi.microbench.decode_cost import measure
+
+    with _plot_import("the projection cost comparison"):
+        import matplotlib.figure  # noqa: F401
+
+    info, cells = measure(args.model, sizes, repeats)
+    payload = {"op": "projection_cost", **info, "cells": [cell.report() for cell in cells]}
+    with _staged_outputs(outputs) as staged:
+        staged[path].write_text(
+            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        staged[table].write_text(render_cost(cells), encoding="utf-8")
+        plot_cost(cells, staged[figure])
+    print(f"Measured {len(cells)} cached decode batches -> {path}, {table}, {figure}")
+    return 0
+
+
 def _cmd_bench(args: argparse.Namespace) -> int:
+    if args.compare_invariant:
+        return _cmd_projection_cost(args)
+    if args.model is not None or args.batch_sizes is not None:
+        raise ValueError("bench --model and --batch-sizes require --compare-invariant")
     if args.op == "matmul":
         return _cmd_dense_bench(args)
     if args.compare_locked:

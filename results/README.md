@@ -67,6 +67,32 @@ include both manifests, the checkpoint revision, token IDs and chosen
 logprobs. The public model ID replaces the local path. Use the command
 above to generate replayable JSONL files on your machine.
 
+### Cached decode cost on M2 Max
+
+The 4-bit Qwen2.5-0.5B checkpoint above made 169 projection calls per
+step, including the tied vocabulary head. The fixed path used 16-row
+tiles. Both arms started from fresh stock prefill caches. Each measured ratio
+is the median of seven paired measurements at that batch size.
+
+| Batch | Predicted ratio | Measured ratio | Measured minus predicted |
+| ---: | ---: | ---: | ---: |
+| 1 | 2.220× | 2.278× | +0.058× |
+| 2 | 1.877× | 1.735× | -0.141× |
+| 8 | 1.592× | 1.602× | +0.011× |
+| 32 | 1.224× | 1.375× | +0.152× |
+
+The measured cost covers one MLX-LM generation step. It excludes prefill,
+request scheduling and model loading. Larger batches use the first N
+prompts in the corpus, so the lengths in the batch also change.
+[Projection timings](projection-cost-m2-max-mlx-0.32.5.md) · [Plot](projection-cost-m2-max-mlx-0.32.5.png) · [Samples and layer counts](projection-cost-m2-max-mlx-0.32.5.json.gz)
+
+Use MLX 0.32.5 and MLX-LM 0.32.2 with the same checkpoint revision.
+
+```bash
+uv run --extra metal mbi bench --compare-invariant --model "$MODEL" \
+  --batch-sizes 1,2,8,32 --repeats 7 --out runs/cost.json
+```
+
 ## Operators
 
 On an Apple M2 Max with 32 GiB of unified memory (macOS 27.2.1, MLX and

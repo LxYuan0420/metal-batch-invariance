@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from importlib import import_module
 from typing import Any
@@ -30,7 +30,8 @@ def parse_ops(spec: str) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
-def _project(layer: Any, op: str, x: Any) -> Any:
+def project(layer: Any, op: str, x: Any) -> Any:
+    """Apply the fixed projection, including any output bias, and restore leading axes."""
     rows = x.reshape(-1, x.shape[-1])
     if op == "qmm":
         result = invariant_qmm(
@@ -87,7 +88,12 @@ class ProjectionPlan:
         return selected
 
     @contextmanager
-    def use(self, names: tuple[str, ...]) -> Generator[None]:
+    def use(
+        self,
+        names: tuple[str, ...],
+        *,
+        observe: Callable[[Any, str, Any], None] | None = None,
+    ) -> Generator[None]:
         """Swap only projection calls, leaving input embedding lookup unchanged."""
         if self.active or invariant.is_enabled():
             raise ValueError("projection ablation requires stock sampling and no active swaps")
@@ -113,7 +119,9 @@ class ProjectionPlan:
             def as_linear(self, x: Any) -> Any:
                 key = id(self.original)
                 called.add(key)
-                return _project(self.original, ops[key], x)
+                if observe is not None:
+                    observe(self.original, ops[key], x)
+                return project(self.original, ops[key], x)
 
         def swap(layer: Any) -> Any:
             return Projection(layer) if ops.get(id(layer)) in names else layer

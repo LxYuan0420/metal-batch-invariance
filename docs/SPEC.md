@@ -140,6 +140,46 @@ own single-row result. Unsupported comparisons have null counts. Add `--repeats 
 to time N warmed, alternating stock and locked calls on resident inputs. The
 per-shape `timing` object records both median latencies in milliseconds.
 
+### Projection cost per cached decode step
+
+Use a local MLX-LM Llama, Qwen2 or Qwen3 checkpoint. Run on an idle Mac
+with the Metal and plotting dependencies installed. Leave
+`VLLM_BATCH_INVARIANT` unset so both arms use the same stock sampler.
+
+```sh
+uv run --extra metal mbi bench --compare-invariant --model "$MODEL" \
+  --batch-sizes 1,2,4,8,16,32 --repeats 7 --out runs/cost.json
+```
+
+Each batch takes the first B bundled prompts. Before each timed step,
+MLX-LM prepares a fresh stock cache and primes the first token. The timer
+covers one call to `GenerationBatch.next()` and synchronization of the
+next token's forward pass and sampling. The fixed arm replaces all available
+dense and affine projections, including a tied readout. Attention stays
+stock. This measures a cached MLX-LM step. It excludes checkpoint loading,
+prefill, network latency and vLLM scheduling.
+
+An untimed step records every projection call by layer, shape, dtype, bias
+and quantization format. Each group runs all its original inputs and
+weights under one synchronization fence per arm. Per-call costs divide
+group latency by its call count. Each comparison
+warms both arms once, alternates which runs first and synchronizes on both
+sides of the timed work. The default is seven pairs. `--quick` uses batches
+1 and 2 and three pairs unless overridden.
+
+The prediction starts with the median stock step time. For each shape,
+add its call count times the median paired change per call. Divide by B for
+the amortized cost per output token. The predicted ratio uses the median
+stock step as its denominator. The measured ratio is the median of the
+paired fixed/stock ratios. The residual is measured minus predicted ratio. Isolated calls pay synchronization overhead and
+can miss overlap in the complete step. Use the measured time to evaluate
+speed and a separate token comparison to assess invariance.
+
+The JSON includes paired timings, runtime versions, input lengths and
+weighted costs per layer. The sibling Markdown table lists the shapes and
+prediction errors. The PNG compares the estimated cost of each operation
+and the measured step latency across batch sizes.
+
 ### Stock scaled dot-product attention
 
 On a Mac with Metal, run the following command.
