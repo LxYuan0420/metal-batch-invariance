@@ -221,8 +221,8 @@ for decode. Across 24 layers, 6,554,769 of 9,744,384 key words and
 For 67 prompts the first difference was in layer 0. The other 33 first
 differed in layer 1. Qwen2 writes each layer's keys and values before
 computing that layer's attention output. Changing the attention reduction
-alone cannot prevent a layer 0 cache difference. The measurements leave
-the source of these differences open.
+alone cannot prevent a layer 0 cache difference. The follow-up below isolates projections and
+short-query attention dispatch.
 
 A separate stock timing run used equal-length prefixes and fresh caches.
 Throughput counts all prefilled tokens in the batch. The range shows the
@@ -245,6 +245,67 @@ To repeat the Metal run, set `MODEL` to the local checkpoint directory.
 
 ```bash
 uv run --extra metal python -m examples.bench_prefill --model "$MODEL" --timing
+```
+
+### Holding prefill projections and short attention widths fixed
+
+On an M2 Max, all 100 logical caches matched their own solo runs with
+both controls on. This repeat used MLX and MLX-Metal 0.32.5, MLX-LM
+0.32.2 and the same 4-bit Qwen2.5-0.5B-Instruct snapshot (`a5339a4`).
+Each arm compared the same 25 groups of four consecutive prompts with
+fresh solo executions in that arm. Each K and V column covers 9,744,384
+live words across 24 layers. Padding and the final token reserved for
+decode were excluded.
+
+| Fixed projections | Minimum width 9 | Equal caches | Unequal K words | Unequal V words |
+| --- | --- | ---: | ---: | ---: |
+| Off | Off | 0/100 | 6,586,511 | 7,661,771 |
+| Off | On | 0/100 | 6,560,002 | 7,646,118 |
+| On | Off | 92/100 | 143,640 | 150,215 |
+| On | On | 100/100 | 0 | 0 |
+
+The fixed 16-row affine projection removed every layer 0 mismatch.
+The remaining eight prefixes had seven or eight tokens. Each first
+differed in layer 1. In the MLX 0.32.5 source, Metal SDPA can select
+a vector path through eight queries. A longer neighbor puts these
+prefixes on the full attention path.
+
+To isolate that boundary, we held the live Q, K and V values fixed
+and widened the physical query span to 16. At eight live positions,
+76,140 of 215,040 fp16 words changed. At nine, all 241,920 matched.
+Widening just K and V or changing the masked contents changed zero words
+at either width. These controls use ten seeds and 14 query heads,
+two KV heads and head dimension 64.
+
+`--pad-short` right-pads a short prefill batch to nine tokens and uses
+MLX-LM's cache finalization to restore each logical length and offset.
+This leaves RoPE and the attention kernel unchanged. The comparison
+covers fresh, nonrotating batch KV caches in a single prefill step.
+It does not fix a short tail of chunked prefill, establish decode
+identity or change generation defaults.
+
+#### Fresh-cache throughput
+
+The stock and combined arms used the same checkpoint and equal-length
+prefixes. Each entry reports total tokens per second from the median
+of seven synchronized calls after one warmup. The ratio divides combined
+latency by stock latency. Both lengths exceed nine, so the minimum width
+adds no tokens here. These timings measure the projection cost.
+
+| Tokens per row | Batch | Stock tokens/s | Combined tokens/s | Latency ratio |
+| ---: | ---: | ---: | ---: | ---: |
+| 512 | 1 | 8995.3 | 4683.6 | 1.92× |
+| 512 | 4 | 10010.0 | 4923.4 | 2.03× |
+| 2048 | 1 | 8317.6 | 4483.7 | 1.86× |
+| 2048 | 4 | 8962.6 | 4383.1 | 2.04× |
+
+[Per-prompt cache counts, isolated controls and timing samples](prefill-fixed-m2-max-mlx-0.32.5.json.gz)
+
+Run the command below with either flag, both or neither to reproduce
+the four cache comparisons. Add `--timing` to measure throughput.
+
+```bash
+uv run --extra metal python -m examples.bench_prefill --model "$MODEL" --fixed-projections --pad-short
 ```
 
 ### Native paged decode on M2 Max

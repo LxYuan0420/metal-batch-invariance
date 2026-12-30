@@ -29,6 +29,7 @@ results/**
 !results/projection-ablation-m2-max-mlx-0.32.4.json.gz
 !results/prefill-cpu-m2-max-mlx-0.32.4.json
 !results/prefill-metal-m2-max-mlx-0.32.4.json.gz
+!results/prefill-fixed-m2-max-mlx-0.32.5.json.gz
 !results/bisect-ops-m2-max-mlx-0.32.5.json.gz
 !results/bisect-engine-m2-max-v0.34.0.json
 !results/qmm-m2-max-mlx-0.32.4.json.gz

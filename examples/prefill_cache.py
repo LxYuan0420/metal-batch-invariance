@@ -6,8 +6,12 @@ from collections.abc import Iterable, Iterator
 from importlib import import_module
 from typing import Any
 
+# MLX 0.32.5 selects vector SDPA through eight queries. Keep a short solo
+# prefix on the same full-attention path it takes beside a longer prompt.
+FULL_ATTENTION_WIDTH = 9
 
-def prefill(model: Any, prefixes: list[list[int]]) -> list[Any]:
+
+def prefill(model: Any, prefixes: list[list[int]], *, pad_short: bool = False) -> list[Any]:
     """Prefill every supplied token into fresh, nonrotating MLX-LM batch KV caches."""
     if not prefixes or any(not row for row in prefixes):
         raise ValueError("prefill requires at least one token in each prefix")
@@ -21,7 +25,19 @@ def prefill(model: Any, prefixes: list[list[int]]) -> list[Any]:
         isinstance(layer, cache.BatchKVCache) for layer in batch.prompt_cache
     ):
         raise ValueError("prefill comparison requires BatchKVCache at every layer")
-    batch.prompt(prefixes)
+    if not pad_short or max(map(len, prefixes)) >= FULL_ATTENTION_WIDTH:
+        batch.prompt(prefixes)
+    else:
+        # All rows have the same physical width, so PromptProcessingBatch
+        # cannot infer their logical ends. Use its normal right-padding protocol.
+        lengths = [len(row) for row in prefixes]
+        padding = [FULL_ATTENTION_WIDTH - length for length in lengths]
+        for layer in batch.prompt_cache:
+            layer.prepare(lengths=lengths, right_padding=padding)
+        batch.prompt([row + [0] * pad for row, pad in zip(prefixes, padding, strict=True)])
+        for layer in batch.prompt_cache:
+            layer.finalize()
+        import_module("mlx.core").eval([layer.state for layer in batch.prompt_cache])
     return batch.prompt_cache
 
 
@@ -65,7 +81,7 @@ def _compare(
 
 
 def compare_caches(
-    model: Any, prefixes: list[list[int]], batch_size: int
+    model: Any, prefixes: list[list[int]], batch_size: int, *, pad_short: bool = False
 ) -> list[dict[str, int | None]]:
     """Compare each row in complete contiguous groups with its own fresh singleton cache."""
     if batch_size < 1 or not prefixes or len(prefixes) % batch_size:
@@ -77,11 +93,11 @@ def compare_caches(
     records = []
     for start in range(0, len(prefixes), batch_size):
         group = prefixes[start : start + batch_size]
-        batched = prefill(model, group)
+        batched = prefill(model, group, pad_short=pad_short)
         for slot, prefix in enumerate(group):
             counts = _compare(
                 _logical_row(batched, slot),
-                _logical_row(prefill(model, [prefix]), 0),
+                _logical_row(prefill(model, [prefix], pad_short=pad_short), 0),
                 len(prefix),
                 word_types,
             )

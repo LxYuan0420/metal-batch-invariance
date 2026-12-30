@@ -63,3 +63,23 @@ def test_prefill_extracts_mixed_lengths_with_real_llama(tiny_llama: Path) -> Non
         }
         for i, prefix in enumerate(prefixes)
     ]
+
+
+@pytest.mark.metal
+def test_short_prefill_keeps_physical_width_and_logical_offsets_separate(tiny_llama: Path) -> None:
+    mx = import_module("mlx.core")
+    model, _ = import_module("mlx_lm").load(str(tiny_llama))
+    prefixes = [[2, 3, 4, 3, 4, 2, 3], [4, 2, 3, 4, 3, 2, 4, 2]]
+    layers = prefill(model, prefixes, pad_short=True)
+    assert layers[0].offset.tolist() == [7, 8]
+    assert layers[0].left_padding.tolist() == [2, 1]
+    # A real next token sees the same positions as after an unpadded prefill.
+    model(mx.array([[4], [3]]), cache=layers)
+    for slot, (row, token) in enumerate(zip(prefixes, [4, 3], strict=True)):
+        single = prefill(model, [row])
+        model(mx.array([[token]]), cache=single)
+        expected = single[0].extract(0).keys_and_values()
+        actual = layers[0].extract(slot).keys_and_values()
+        for batch_view, solo_view in zip(actual, expected, strict=True):
+            assert batch_view.shape[2] == len(row) + 1
+            assert mx.array_equal(batch_view.view(mx.uint16), solo_view.view(mx.uint16))
