@@ -1,0 +1,141 @@
+MIT License
+
+Copyright © 2023 Apple Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/mlx/backend/metal/matmul.cpp b/mlx/backend/metal/matmul.cpp
+index 37245a4..8a49a1f 100644
+--- a/mlx/backend/metal/matmul.cpp
++++ b/mlx/backend/metal/matmul.cpp
+@@ -18,6 +18,7 @@
+ #include "mlx/backend/metal/matmul.h"
+ #include "mlx/backend/metal/reduce.h"
+ #include "mlx/backend/metal/utils.h"
++#include "mlx/config.h"
+ #include "mlx/primitives.h"
+ #include "mlx/utils.h"
+
+@@ -356,7 +357,7 @@ void steel_matmul_regular_axpby_nax(
+   compute_encoder.add_temporaries(std::move(copies));
+ }
+
+-template <bool CHECK_AB>
++template <bool CHECK_AB, bool INVARIANT>
+ void steel_matmul_regular_axpby(
+     const Stream& s,
+     metal::Device& d,
+@@ -391,7 +392,8 @@ void steel_matmul_regular_axpby(
+   char devc = d.get_architecture().back();
+   GEMM_TPARAM_MACRO(devc)
+   // Few rows: a 32x32 tile holds all rows and gives more threadgroups.
+-  if (M <= 32 && static_cast<int64_t>(batch_size_out) * K * N >= (1 << 18)) {
++  if (INVARIANT ||
++      (M <= 32 && static_cast<int64_t>(batch_size_out) * K * N >= (1 << 18))) {
+     bm = 32;
+     bn = 32;
+     bk = 16;
+@@ -416,7 +418,8 @@ void steel_matmul_regular_axpby(
+   const bool has_batch = (batch_shape.size() > 1);
+   const bool use_out_source = CHECK_AB && (alpha != 0.0f || beta != 1.0f);
+   const bool do_axpby = use_out_source && (alpha != 1.0f || beta != 1.0f);
+-  const bool align_M = (M % bm) == 0;
++  // Keep the same function constants when M crosses a tile boundary.
++  const bool align_M = !INVARIANT && (M % bm) == 0;
+   const bool align_N = (N % bn) == 0;
+   const bool align_K = (K % bk) == 0;
+
+@@ -1629,6 +1632,33 @@ void Matmul::eval_gpu(const std::vector<array>& inputs, array& out) {
+     batch_shape = {1};
+   }
+
++  // Use one non-split Steel kernel for all row counts, including M = 1.
++  if (batch_size_out == 1 && out.dtype() != complex64 &&
++      config::get("MLX_METAL_INVARIANT_MATMUL", 0)) {
++    return steel_matmul_regular_axpby<false, true>(
++        s,
++        d,
++        a,
++        b,
++        /* unused c = */ b,
++        out,
++        M,
++        N,
++        K,
++        /* batch_size_out = */ 1,
++        a_cols,
++        b_cols,
++        /* ldd = */ N,
++        a_transposed,
++        b_transposed,
++        copies,
++        /* batch_shape = */ {},
++        /* batch_strides = */ {},
++        /* A_batch_stride = */ 0,
++        /* B_batch_stride = */ 0,
++        /* matrix_stride_out = */ int64_t(M) * N);
++  }
++
+   /////////////////////////////////////////////////////////////////////////////
+   // Gemv specialization
+
+diff --git a/mlx/backend/metal/matmul.h b/mlx/backend/metal/matmul.h
+index 13ab533..ad06ff7 100644
+--- a/mlx/backend/metal/matmul.h
++++ b/mlx/backend/metal/matmul.h
+@@ -6,7 +6,7 @@
+
+ namespace mlx::core {
+
+-template <bool CHECK_AB = true>
++template <bool CHECK_AB = true, bool INVARIANT = false>
+ void steel_matmul_regular_axpby(
+     const Stream& s,
+     metal::Device& d,
+diff --git a/python/tests/test_blas.py b/python/tests/test_blas.py
+index 53f846b..acc2a71 100644
+--- a/python/tests/test_blas.py
++++ b/python/tests/test_blas.py
+@@ -161,6 +161,26 @@ class TestBlas(mlx_tests.MLXTestCase):
+         self.assertTrue(np.allclose(c_mlx, c_npy, atol=1e-6))
+         self.assertTrue(np.allclose(d_mlx, d_npy, atol=1e-6))
+
++    def test_metal_invariant_matmul(self):
++        if not mx.metal.is_available() or mx.default_device() == mx.cpu:
++            self.skipTest("requires Metal")
++
++        rng = np.random.default_rng(42)
++        with mx.config.scoped_update(MLX_METAL_INVARIANT_MATMUL=1):
++            for k, n in ((512, 512), (513, 127)):
++                for dtype in (mx.float16, mx.bfloat16, mx.float32):
++                    bits = mx.uint32 if dtype == mx.float32 else mx.uint16
++                    x = mx.array(rng.standard_normal((65, k)), dtype=dtype)
++                    w = mx.array(rng.standard_normal((n, k)), dtype=dtype)
++                    solo = mx.concatenate([row[None] @ w.T for row in x])
++                    mx.eval(solo)
++                    for m in (2, 15, 16, 32, 33, 65):
++                        with self.subTest(m=m, k=k, n=n, dtype=dtype):
++                            y = x[:m] @ w.T
++                            self.assertTrue(
++                                mx.array_equal(y.view(bits), solo[:m].view(bits))
++                            )
++
+     def test_matmul_dtypes(self):
+         for dt in self.dtypes:
+             a_npy = np.random.normal(0.0, 1.0 / 256, (16, 16, 16)).astype(

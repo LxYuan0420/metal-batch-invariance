@@ -110,6 +110,8 @@ the batch size without changing the reference.
 
 ## Operators
 
+- [MLX opt-in affine QMM dispatch on M2 Max](../patches/mlx-7666ea5-invariant-qmm.md)
+
 On an Apple M2 Max with 32 GiB of unified memory (macOS 27.2.1, MLX and
 MLX-Metal 0.32.4), the stock quantized matmul first differed from its M=1
 result at the following row counts. Each projection covers 12 combinations
@@ -136,6 +138,8 @@ uv run --isolated --no-project --python 3.12.7 --with mlx==0.32.4 \
 ```
 
 ### Dense matmul on M2 Max
+
+- [MLX opt-in dense matmul dispatch on M2 Max](../patches/mlx-7666ea5-invariant-dense.md)
 
 For each shape, the benchmark compares every output row with the same input
 projected alone. On this M2 Max with MLX 0.32.4, 8,070 of 8,192 stock

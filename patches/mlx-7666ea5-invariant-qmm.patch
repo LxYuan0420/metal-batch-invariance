@@ -1,0 +1,130 @@
+MIT License
+
+Copyright © 2023 Apple Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+diff --git a/mlx/backend/metal/kernels/quantized.h b/mlx/backend/metal/kernels/quantized.h
+index 4ff8657..804b1ac 100644
+--- a/mlx/backend/metal/kernels/quantized.h
++++ b/mlx/backend/metal/kernels/quantized.h
+@@ -897,8 +897,8 @@ METAL_FUNC void qmv_fast_impl(
+   ws += out_row * in_vec_size_w + simd_lid * packs_per_thread * bytes_per_pack;
+   scales += out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+   biases += out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+-  x += tid.x * in_vec_size + simd_lid * values_per_thread;
+-  y += tid.x * out_vec_size + out_row;
++  x += size_t(tid.x) * in_vec_size + simd_lid * values_per_thread;
++  y += size_t(tid.x) * out_vec_size + out_row;
+
+   const int aligned_end = (in_vec_size / block_size) * block_size;
+
+@@ -1008,8 +1008,8 @@ METAL_FUNC void qmv_impl(
+         out_row * in_vec_size_w + simd_lid * packs_per_thread * bytes_per_pack;
+     scales += out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+     biases += out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+-    x += tid.x * in_vec_size + simd_lid * values_per_thread;
+-    y += tid.x * out_vec_size + out_row;
++    x += size_t(tid.x) * in_vec_size + simd_lid * values_per_thread;
++    y += size_t(tid.x) * out_vec_size + out_row;
+
+     int k = 0;
+     for (; k < in_vec_size - block_size; k += block_size) {
+@@ -1071,8 +1071,8 @@ METAL_FUNC void qmv_impl(
+         simd_lid * packs_per_thread * bytes_per_pack;
+     scales += used_out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+     biases += used_out_row * in_vec_size_g + simd_lid / scale_step_per_thread;
+-    x += tid.x * in_vec_size + simd_lid * values_per_thread;
+-    y += tid.x * out_vec_size + used_out_row;
++    x += size_t(tid.x) * in_vec_size + simd_lid * values_per_thread;
++    y += size_t(tid.x) * out_vec_size + used_out_row;
+
+     int k = 0;
+     for (; k < in_vec_size - block_size; k += block_size) {
+diff --git a/mlx/backend/metal/quantized.cpp b/mlx/backend/metal/quantized.cpp
+index a648580..29b339e 100644
+--- a/mlx/backend/metal/quantized.cpp
++++ b/mlx/backend/metal/quantized.cpp
+@@ -2381,6 +2381,26 @@ void dispatch_qmm_t(
+   int vector_limit = get_qmv_batch_limit(K, N, d);
+   auto mode = quantization_mode_to_string(qmode);
+
++  // Keep the reduction order fixed when adding rows to a shared projection.
++  if (non_batched && qmode == QuantizationMode::Affine &&
++      (bits == 4 || bits == 8) && config::get("MLX_METAL_INVARIANT_QMM", 0)) {
++    qmv(x,
++        w,
++        scales,
++        biases,
++        std::nullopt,
++        out,
++        group_size,
++        bits,
++        M,
++        N,
++        K,
++        d,
++        s,
++        mode);
++    return;
++  }
++
+   // For few rows use qmv_mma when N/K is large enough.
+   if (non_batched && (M <= 16) &&
+       use_qmv_mma(x, w, scales, qmode, group_size, bits, M, N, K, d)) {
+diff --git a/python/tests/test_quantized.py b/python/tests/test_quantized.py
+index f39f439..ed8a5a6 100644
+--- a/python/tests/test_quantized.py
++++ b/python/tests/test_quantized.py
+@@ -20,6 +20,35 @@ def is_m1_mac():
+
+
+ class TestQuantized(mlx_tests.MLXTestCase):
++    @unittest.skipUnless(mx.metal.is_available(), "Requires Metal")
++    def test_metal_invariant_qmm(self):
++        if mx.default_device() != mx.gpu:
++            self.skipTest("Requires GPU dispatch")
++        sizes = (2, 13, 14, 15, 32, 33, 64, 256)
++        cases = (
++            (2048, 2048, 64, 4, mx.float16),
++            (896, 129, 128, 4, mx.bfloat16),
++            (512, 257, 32, 8, mx.float16),
++            (128, 64, 64, 8, mx.bfloat16),
++        )
++        for k, n, group, bits, dtype in cases:
++            x = mx.random.normal((max(sizes), k), key=mx.random.key(0)).astype(dtype)
++            w = mx.random.normal((n, k), key=mx.random.key(1)).astype(dtype)
++            packed = mx.quantize(w, group_size=group, bits=bits)
++            mx.eval(x, *packed)
++
++            def project(rows):
++                return mx.quantized_matmul(
++                    rows, *packed, group_size=group, bits=bits
++                ).view(mx.uint16)
++
++            with mx.config.scoped_update(MLX_METAL_INVARIANT_QMM=1):
++                solo = mx.concatenate([project(row[None]) for row in x])
++                mx.eval(solo)
++                for m in sizes:
++                    with self.subTest(k=k, n=n, bits=bits, m=m):
++                        self.assertTrue(mx.array_equal(project(x[:m]), solo[:m]))
++
+     def test_quantize_dequantize(self):
+         w = mx.random.normal(shape=(128, 512))
+         for gs in [32, 64, 128]:
