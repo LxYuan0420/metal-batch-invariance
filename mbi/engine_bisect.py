@@ -8,7 +8,13 @@ from contextlib import ExitStack, contextmanager
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
-from mbi.backends.vllm_metal import _check_uncached, _open_engine, _vllm_env, _vllm_symbols
+from mbi.backends.vllm_metal import (
+    VllmLimits,
+    _check_uncached,
+    _open_engine,
+    _vllm_env,
+    _vllm_symbols,
+)
 from mbi.bisect import LayerActivation
 from mbi.hooks import find_layers, observe_layer_outputs
 from mbi.metal_probe import metal_status
@@ -202,17 +208,16 @@ def capture_engine_blocks(
     available, reason = metal_status()
     if not available:
         raise RuntimeError(f"engine bisect requires Metal: {reason}")
+    options: dict[str, Any] = {
+        "worker_extension_cls": _EXTENSION,
+        **VllmLimits.from_env(os.environ).engine_options(),
+    }
     try:
         llm_cls, params_cls = _vllm_symbols()
     except ImportError as exc:
         raise RuntimeError("engine bisect requires vLLM and the vllm-metal plugin") from exc
 
-    engine, _ = _open_engine(
-        llm_cls,
-        model,
-        max_num_seqs=len(prompts),
-        worker_extension_cls=_EXTENSION,
-    )
+    engine, _ = _open_engine(llm_cls, model, max_num_seqs=len(prompts), **options)
     try:
         solo, solo_tokens = _capture(engine, params_cls, [prompts[slot]], 0)
         batched, batched_tokens = _capture(engine, params_cls, prompts, slot)

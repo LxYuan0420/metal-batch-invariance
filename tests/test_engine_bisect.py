@@ -242,9 +242,15 @@ def test_cli_drives_solo_and_grouped_traces_and_closes_the_engine(
         assert options["enable_prefix_caching"] is False
         assert options["max_num_seqs"] == 3
         assert options["worker_extension_cls"] == "mbi.engine_bisect.LayerTraceWorker"
+        assert options["max_model_len"] == 2112
+        assert options["kv_cache_memory_bytes"] == 2 * 1024**3
+        assert options["max_num_batched_tokens"] == 8192
         return transport
 
     monkeypatch.setenv("MBI_VLLM_TRACE_LAYERS", "1")
+    monkeypatch.setenv("MBI_VLLM_MAX_MODEL_LEN", "2112")
+    monkeypatch.setenv("MBI_VLLM_KV_CACHE_MEMORY_BYTES", str(2 * 1024**3))
+    monkeypatch.setenv("MBI_VLLM_MAX_NUM_BATCHED_TOKENS", "8192")
     monkeypatch.setattr(engine_bisect, "find_spec", lambda _: object())
     monkeypatch.setattr(engine_bisect, "metal_status", lambda: (True, "test transport"))
     monkeypatch.setattr(engine_bisect, "_vllm_symbols", lambda: (open_engine, Params))

@@ -1,5 +1,8 @@
 # Results template
 
+[Rebuild the tables from verified inputs](INDEX.md) with `make reproduce`.
+[Trace a changed token](../docs/blog/finding-nondeterminism.md) from a mixed batch to individual operations.
+
 CI writes kernel numbers to the job log and to a temporary `results/ci-bench.json` artifact. Numbers below this heading are for a machine you control. The measured quantized and dense matmul sweeps are linked under Operators. Other generated runs stay local.
 
 Copy this block once per machine and fill it from `mbi report` and `mbi bench`.

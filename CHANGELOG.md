@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rebuild published tables from verified measurements with `make reproduce`. The native `mbi bisect` worker now honors the vLLM memory and scheduler limits used by the other commands.
+
 - Publish the Apple M2 Max baseline and per-cell divergence counts. Replay restores sweep bucket lengths and the recorded vLLM memory and scheduler limits.
 
 - Compare a greedy request alone and with staggered arrivals during chunked prefill and decode. The saved worker traces can be checked on a CPU.

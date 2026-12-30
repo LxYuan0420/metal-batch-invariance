@@ -1,0 +1,1551 @@
+{
+  "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+  "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+  "corpus_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+  "prompt_index": 3,
+  "engine_runtime": {
+    "chip": "Apple M2 Max",
+    "physical_memory_bytes": 34359738368,
+    "macos": "27.2.1",
+    "arch": "arm64",
+    "python": "3.12.7",
+    "mlx": {
+      "version": "0.32.4",
+      "release_tag_commit": "36969c094354086e15d2a327a9c50feb20b9cf11"
+    },
+    "mlx-lm": {
+      "version": "0.32.3.dev12+g4cfc64784",
+      "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+    },
+    "vllm": {
+      "version": "0.34.0+cpu",
+      "build_commit": "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"
+    },
+    "vllm-metal": {
+      "version": "0.34.0",
+      "release_tag_commit": "d1447c4a539b86166ae85293d269fbdfada47753",
+      "wheel": "vllm_metal-0.34.0-cp312-cp312-macosx_15_0_arm64.whl",
+      "wheel_sha256": "27141e0134e92358b494b3609df3a3f4be611852a9201b34ad7dbc0cbad8029f"
+    }
+  },
+  "engine_options": {
+    "max_num_seqs": 32,
+    "max_model_len": 2112,
+    "max_num_batched_tokens": 8192,
+    "kv_cache_memory_bytes": 2147483648,
+    "enable_prefix_caching": false
+  },
+  "blocks": {
+    "vllm-metal": {
+      "prompt_id": "p003",
+      "batch_size": 32,
+      "slot": 0,
+      "first_layer": 0,
+      "layer_name": "layer.0",
+      "tol": 0.0,
+      "backend": "vllm-metal",
+      "prompt_tokens": 16,
+      "prompt_token_ids_sha256": "09954ec5042dde9eb9421381ba4a629fdbbd1156760fde717cebdf7660e52075"
+    },
+    "mlx-lm": {
+      "prompt_id": "p003",
+      "batch_size": 32,
+      "slot": 0,
+      "first_layer": 0,
+      "layer_name": "layer.0",
+      "tol": 0.0,
+      "backend": "mlx-lm",
+      "prompt_tokens": 16,
+      "prompt_token_ids_sha256": "09954ec5042dde9eb9421381ba4a629fdbbd1156760fde717cebdf7660e52075"
+    }
+  },
+  "mlx_lm_operations": {
+    "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    "prompt_id": "p003",
+    "batch_size": 32,
+    "slot": 0,
+    "probe_tokens": 16,
+    "batch_token_width": 117,
+    "chip": "Apple M2 Max",
+    "packages": {
+      "metal-batch-invariance": {
+        "version": "0.1.0.dev0",
+        "commit": null
+      },
+      "numpy": {
+        "version": "2.5.5",
+        "commit": null
+      },
+      "mlx": {
+        "version": "0.32.5",
+        "commit": null
+      },
+      "mlx-lm": {
+        "version": "0.32.2",
+        "commit": null
+      },
+      "vllm": {
+        "version": null,
+        "commit": null
+      },
+      "vllm-metal": {
+        "version": null,
+        "commit": null
+      }
+    },
+    "first_bitwise_op": "layers.0.self_attn.attention_output",
+    "first_op_above_tol": "layers.0.self_attn.attention_output",
+    "tol": 0.0,
+    "ops": [
+      {
+        "name": "layers.0.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "name": "layers.0.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "name": "layers.0.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "name": "layers.0.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": true,
+        "max_abs_diff": 0.0
+      },
+      {
+        "name": "layers.0.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 7.62939453125e-06
+      },
+      {
+        "name": "layers.0.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 1.52587890625e-05
+      },
+      {
+        "name": "layers.0.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.0.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.0.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0009765625
+      },
+      {
+        "name": "layers.0.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.1.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.1.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.1.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.1.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0009765625
+      },
+      {
+        "name": "layers.1.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00091552734375
+      },
+      {
+        "name": "layers.1.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.000244140625
+      },
+      {
+        "name": "layers.1.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.1.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.1.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001220703125
+      },
+      {
+        "name": "layers.1.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00042724609375
+      },
+      {
+        "name": "layers.2.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.2.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.2.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.2.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.2.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001415252685546875
+      },
+      {
+        "name": "layers.2.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.2.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.2.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.2.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.2.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.3.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.3.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.3.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.3.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0009765625
+      },
+      {
+        "name": "layers.3.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0009765625
+      },
+      {
+        "name": "layers.3.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00048828125
+      },
+      {
+        "name": "layers.3.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.3.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.3.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.3.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0006103515625
+      },
+      {
+        "name": "layers.4.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.4.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.4.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.4.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.4.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0018310546875
+      },
+      {
+        "name": "layers.4.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0010986328125
+      },
+      {
+        "name": "layers.4.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.4.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.4.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00439453125
+      },
+      {
+        "name": "layers.4.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00341796875
+      },
+      {
+        "name": "layers.5.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.5.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.5.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.5.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.5.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.5.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0009765625
+      },
+      {
+        "name": "layers.5.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.5.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.5.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.5.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0016021728515625
+      },
+      {
+        "name": "layers.6.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.6.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.6.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.6.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00201416015625
+      },
+      {
+        "name": "layers.6.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.6.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00146484375
+      },
+      {
+        "name": "layers.6.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.6.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.6.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.6.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001495361328125
+      },
+      {
+        "name": "layers.7.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.7.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.7.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.7.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.7.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00439453125
+      },
+      {
+        "name": "layers.7.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00103759765625
+      },
+      {
+        "name": "layers.7.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.7.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0074462890625
+      },
+      {
+        "name": "layers.7.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.7.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00244140625
+      },
+      {
+        "name": "layers.8.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.8.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.8.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.8.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.8.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0029296875
+      },
+      {
+        "name": "layers.8.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.002197265625
+      },
+      {
+        "name": "layers.8.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.8.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.8.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005615234375
+      },
+      {
+        "name": "layers.8.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00439453125
+      },
+      {
+        "name": "layers.9.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.02734375
+      },
+      {
+        "name": "layers.9.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.9.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01025390625
+      },
+      {
+        "name": "layers.9.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.9.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005344390869140625
+      },
+      {
+        "name": "layers.9.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00146484375
+      },
+      {
+        "name": "layers.9.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.9.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.9.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.9.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00244140625
+      },
+      {
+        "name": "layers.10.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.10.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.10.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.10.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00634765625
+      },
+      {
+        "name": "layers.10.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005126953125
+      },
+      {
+        "name": "layers.10.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.003662109375
+      },
+      {
+        "name": "layers.10.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0087890625
+      },
+      {
+        "name": "layers.10.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009521484375
+      },
+      {
+        "name": "layers.10.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009033203125
+      },
+      {
+        "name": "layers.10.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0086669921875
+      },
+      {
+        "name": "layers.11.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.02734375
+      },
+      {
+        "name": "layers.11.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.11.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.11.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00433349609375
+      },
+      {
+        "name": "layers.11.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.11.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001434326171875
+      },
+      {
+        "name": "layers.11.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.11.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.011260986328125
+      },
+      {
+        "name": "layers.11.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013427734375
+      },
+      {
+        "name": "layers.11.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.12.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01953125
+      },
+      {
+        "name": "layers.12.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.12.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.12.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00732421875
+      },
+      {
+        "name": "layers.12.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.12.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0018310546875
+      },
+      {
+        "name": "layers.12.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01611328125
+      },
+      {
+        "name": "layers.12.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.010009765625
+      },
+      {
+        "name": "layers.12.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01025390625
+      },
+      {
+        "name": "layers.12.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0028076171875
+      },
+      {
+        "name": "layers.13.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.02734375
+      },
+      {
+        "name": "layers.13.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0146484375
+      },
+      {
+        "name": "layers.13.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0087890625
+      },
+      {
+        "name": "layers.13.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0087890625
+      },
+      {
+        "name": "layers.13.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0072021484375
+      },
+      {
+        "name": "layers.13.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0015869140625
+      },
+      {
+        "name": "layers.13.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0126953125
+      },
+      {
+        "name": "layers.13.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.13.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00927734375
+      },
+      {
+        "name": "layers.13.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.003662109375
+      },
+      {
+        "name": "layers.14.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.017578125
+      },
+      {
+        "name": "layers.14.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.14.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.14.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.14.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0087890625
+      },
+      {
+        "name": "layers.14.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.14.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01220703125
+      },
+      {
+        "name": "layers.14.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.14.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.14.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.15.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01953125
+      },
+      {
+        "name": "layers.15.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013671875
+      },
+      {
+        "name": "layers.15.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.15.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.15.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.15.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00341796875
+      },
+      {
+        "name": "layers.15.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013916015625
+      },
+      {
+        "name": "layers.15.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0146484375
+      },
+      {
+        "name": "layers.15.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0107421875
+      },
+      {
+        "name": "layers.15.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005126953125
+      },
+      {
+        "name": "layers.16.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.16.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.017578125
+      },
+      {
+        "name": "layers.16.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01318359375
+      },
+      {
+        "name": "layers.16.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0063934326171875
+      },
+      {
+        "name": "layers.16.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.16.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.002685546875
+      },
+      {
+        "name": "layers.16.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01953125
+      },
+      {
+        "name": "layers.16.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.16.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01025390625
+      },
+      {
+        "name": "layers.16.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0059814453125
+      },
+      {
+        "name": "layers.17.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.17.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.17.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013671875
+      },
+      {
+        "name": "layers.17.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.17.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0048828125
+      },
+      {
+        "name": "layers.17.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.001953125
+      },
+      {
+        "name": "layers.17.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0244140625
+      },
+      {
+        "name": "layers.17.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.17.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.17.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.006103515625
+      },
+      {
+        "name": "layers.18.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01904296875
+      },
+      {
+        "name": "layers.18.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.18.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.18.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.18.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0052490234375
+      },
+      {
+        "name": "layers.18.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00152587890625
+      },
+      {
+        "name": "layers.18.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0224609375
+      },
+      {
+        "name": "layers.18.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013671875
+      },
+      {
+        "name": "layers.18.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.012542724609375
+      },
+      {
+        "name": "layers.18.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0084228515625
+      },
+      {
+        "name": "layers.19.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0185546875
+      },
+      {
+        "name": "layers.19.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.19.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0107421875
+      },
+      {
+        "name": "layers.19.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.19.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.006591796875
+      },
+      {
+        "name": "layers.19.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.19.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.021484375
+      },
+      {
+        "name": "layers.19.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.19.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01416015625
+      },
+      {
+        "name": "layers.19.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.20.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.20.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.20.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0125579833984375
+      },
+      {
+        "name": "layers.20.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0146484375
+      },
+      {
+        "name": "layers.20.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.20.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00390625
+      },
+      {
+        "name": "layers.20.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.20.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.021484375
+      },
+      {
+        "name": "layers.20.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.017578125
+      },
+      {
+        "name": "layers.20.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013671875
+      },
+      {
+        "name": "layers.21.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.05322265625
+      },
+      {
+        "name": "layers.21.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0126953125
+      },
+      {
+        "name": "layers.21.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.009765625
+      },
+      {
+        "name": "layers.21.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0234375
+      },
+      {
+        "name": "layers.21.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01953125
+      },
+      {
+        "name": "layers.21.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0111083984375
+      },
+      {
+        "name": "layers.21.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.025390625
+      },
+      {
+        "name": "layers.21.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.21.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.21.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.22.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.046875
+      },
+      {
+        "name": "layers.22.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01025390625
+      },
+      {
+        "name": "layers.22.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.22.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.22.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.007080078125
+      },
+      {
+        "name": "layers.22.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.22.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.03125
+      },
+      {
+        "name": "layers.22.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.22.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.013671875
+      },
+      {
+        "name": "layers.22.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01953125
+      },
+      {
+        "name": "layers.23.input_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.033203125
+      },
+      {
+        "name": "layers.23.self_attn.q_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.23.self_attn.k_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0078125
+      },
+      {
+        "name": "layers.23.self_attn.v_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.01171875
+      },
+      {
+        "name": "layers.23.self_attn.attention_output",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.00951385498046875
+      },
+      {
+        "name": "layers.23.self_attn.o_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.005859375
+      },
+      {
+        "name": "layers.23.post_attention_layernorm",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.048828125
+      },
+      {
+        "name": "layers.23.mlp.gate_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.015625
+      },
+      {
+        "name": "layers.23.mlp.up_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0164794921875
+      },
+      {
+        "name": "layers.23.mlp.down_proj",
+        "dtype": "float16",
+        "bitwise_equal": false,
+        "max_abs_diff": 0.0390625
+      }
+    ]
+  },
+  "source_sha256": {
+    "mbi/engine_bisect.py": "0ca8a61b5251a330360f8997435bbe55c19934901d70e63ffdf07eee2712d050",
+    "mbi/hooks.py": "fff944b500ae9b6d4c508240be0019710ea98e255d3f8a374eef5a9a80ea449e",
+    "mbi/bisect.py": "8493cea20f36ac26165c18b3a0c61cebd2dd4c8ba1334fe899c9f0b1859aa93c",
+    "mbi/op_taps.py": "354b483e4d11ff9edb18294c165c2772f04a7e9b7d001b137588e3e608f0eb08",
+    "mbi/cli.py": "d942a2536de15c33702f40ebab4c69fc4921a9940a20a569544a99d5da08ce8c",
+    "mbi/batch.py": "a312069710e8da4575efb2fddb503dabdfbad9ec912326f39acd9c313d3ca57e",
+    "mbi/backends/vllm_metal.py": "ca91bcdcb4fbc6e9c3db3341d12aba35ce93796b94690dea86a545ea7888c8b7"
+  }
+}

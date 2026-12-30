@@ -144,7 +144,7 @@ python -m mbi run --backend vllm-metal \
 python -m mbi report runs/vllm.jsonl --report runs/vllm.md
 ```
 
-`results/README.md` is the sheet for numbers from that machine. Development setup is in `CONTRIBUTING.md`. The measurement contract is `docs/SPEC.md`.
+[Rebuild the published tables](results/INDEX.md) on CPU with `make reproduce`. Development setup is in `CONTRIBUTING.md`. The measurement contract is `docs/SPEC.md`.
 
 To measure the noise floor, pass `--repeat-control 3` to `mbi run`. This makes three additional calls with each original batch. `mbi report` shows how many complete batches matched, alongside confidence intervals for sequence agreement across prompts. Older runs have no measured repeat control.
 

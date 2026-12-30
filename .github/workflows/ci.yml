@@ -19,6 +19,7 @@ jobs:
       - run: python3 scripts/check_headers.py
       - run: python3 scripts/lint_kernels.py
       - run: make check-docs
+      - run: make check-results
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check

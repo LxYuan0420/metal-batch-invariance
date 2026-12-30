@@ -262,7 +262,8 @@ fingerprint hashes the ASCII compact JSON array of token IDs, including special
 tokens, for the target prompt.
 
 The engine diagnostic starts its own single-worker engine with prefix caching
-off. While enqueuing the cohort it holds the separate engine scheduler without
+off. It applies the same [KV, model length and token budget settings](reference/environment.md)
+as a generation run. While enqueuing the cohort it holds the separate engine scheduler without
 clearing its cache. It arms the selected request ID before scheduling resumes,
 waits for that request's final prefill chunk and
 selects its last position from the packed hidden states. The engine's internal

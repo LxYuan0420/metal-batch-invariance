@@ -23,6 +23,8 @@ htmlcov/
 runs/
 results/**
 !results/README.md
+!results/INDEX.md
+!results/sources.sha256
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
 !results/mlx-invariant-qmm-m2-max-7666ea5.json.gz
@@ -48,6 +50,7 @@ results/**
 !results/prefill-fixed-m2-max-mlx-0.32.5.json.gz
 !results/bisect-ops-m2-max-mlx-0.32.5.json.gz
 !results/bisect-engine-m2-max-v0.34.0.json
+!results/bisect-p003-m2-max.json
 !results/qmm-m2-max-mlx-0.32.4.json.gz
 !results/dense-m2-max-mlx-0.32.4.json.gz
 !results/locked-matmul-m2-max-mlx-0.32.4.json.gz

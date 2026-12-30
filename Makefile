@@ -1,10 +1,13 @@
-.PHONY: lint test test-metal check-docs
+.PHONY: lint test test-metal check-docs reproduce check-results
 
 lint:
 	uv run python scripts/lint_kernels.py
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run ty check
+
+reproduce check-results:
+	uv run --frozen python -m scripts.reproduce $(if $(filter check-results,$@),--check)
 
 test:
 	uv run pytest --cov --cov-report=term-missing

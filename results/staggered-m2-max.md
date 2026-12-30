@@ -73,7 +73,7 @@ group. The first seed in each group is recorded as `first_worker_seed`.
 - Apple M2 Max, macOS 27.2.1 arm64, CPython 3.12.7 and NumPy 2.3.5.
 - MLX 0.32.4, MLX-LM `0.32.3.dev12+g4cfc64784`, vLLM `0.34.0+cpu`
   (`62d4bc3c7`) and vLLM-Metal 0.34.0. The paged worker executed on
-  Metal with BF16 activations.
+  Metal. The engine reported a BF16 model configuration.
 - Worker bindings were `vllm_metal.qmm_tile32` and
   `vllm_metal.paged_decode`. Prefill attention and sampling stayed native.
 - Two active requests at most, 128-token model limit, 32 KV blocks of

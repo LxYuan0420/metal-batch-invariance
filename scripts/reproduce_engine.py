@@ -1,0 +1,301 @@
+"""Recompute worker acceptance and projection schedules from the recorded runs."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+from collections import Counter
+from dataclasses import dataclass, replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from mbi.metrics import first_divergence, wilson_interval
+from mbi.microbench.paired import PairedLatency
+from mbi.store import read_run
+from mbi.types import Generation
+from scripts.result_sources import read_json, verify_source
+
+_STOCK = "acceptance/off.jsonl.gz"
+_FIXED = "acceptance/on.jsonl.gz"
+_WORKER = "projection-schedules/tile32.jsonl.gz"
+_SCHEDULES = "projection-schedules/decode-schedules.json.gz"
+_COST = "projection-cost-m2-max-mlx-0.32.5.json.gz"
+_BATCH = 32
+_ARMS = {
+    "Stock": "stock",
+    "Paged decode": "paged_decode",
+    "QMM": "qmm",
+    "Both": "paged_decode-qmm",
+}
+
+
+@dataclass(frozen=True)
+class _Run:
+    seconds: dict[tuple[str, int], float]
+    solo_ids: dict[str, tuple[int, ...]]
+    corpus: str
+    positions: Counter[int]
+    tokens: int
+    chosen: int
+    top: int
+
+    @property
+    def prompts(self) -> int:
+        return len(self.solo_ids)
+
+    @property
+    def matches(self) -> int:
+        return self.prompts - self.positions.total()
+
+    def elapsed(self, batch: int) -> float:
+        return sum(t for (_, b), t in self.seconds.items() if b == batch)
+
+
+def _paired(path: Path) -> tuple[str, dict[tuple[str, int], Generation]]:
+    """Pair by prompt ID even if the archive stores rows out of order."""
+    with TemporaryDirectory() as temp:
+        source = Path(temp) / path.stem
+        source.write_bytes(gzip.decompress(verify_source(path)))
+        manifest, rows = read_run(source)
+    indexed = {(r.prompt_id, r.batch_size): r for r in rows}
+    prompts = {r.prompt_id for r in rows}
+    expected = {(p, b) for p in prompts for b in (1, _BATCH)}
+    if (
+        len(prompts) != manifest.prompt_count
+        or indexed.keys() != expected
+        or len(indexed) != len(rows)
+        or any(r.slot != 0 for r in rows)
+    ):
+        raise ValueError(f"expected one solo and one slot-zero batch record per prompt in {path}")
+    return manifest.prompts_sha256, indexed
+
+
+def _run(path: Path) -> _Run:
+    """Count exact matches and first token changes for a worker."""
+    corpus, indexed = _paired(path)
+    prompts = {prompt for prompt, _ in indexed}
+    positions: Counter[int] = Counter()
+    tokens = chosen = top = 0
+    for prompt in prompts:
+        solo = indexed[prompt, 1].completion
+        mixed = indexed[prompt, _BATCH].completion
+        first = first_divergence(solo.token_ids, mixed.token_ids)
+        if first is not None:
+            positions[first + 1] += 1
+        tokens += len(solo.token_ids)
+        chosen += sum(
+            a == b for a, b in zip(solo.chosen_logprobs, mixed.chosen_logprobs, strict=True)
+        )
+        top += sum(a == b for a, b in zip(solo.top_logprobs, mixed.top_logprobs, strict=True))
+    times = {key: row.latency_s for key, row in indexed.items()}
+    ids = {p: indexed[p, 1].completion.token_ids for p in prompts}
+    return _Run(times, ids, corpus, positions, tokens, chosen, top)
+
+
+def token_flip(root: Path) -> list[str]:
+    """Compare the two leading stock candidates at the first different ID."""
+    probe = "p003"
+    pairs = {}
+    for label, arm in _ARMS.items():
+        _, records = _paired(root / "worker-ablation/short" / f"{arm}.jsonl.gz")
+        pairs[label] = (records[probe, 1].completion, records[probe, _BATCH].completion)
+    solo, mixed = pairs["Stock"]
+    index = first_divergence(solo.token_ids, mixed.token_ids)
+    if index is None:
+        raise ValueError(f"{probe}: expected a stock divergence")
+    prefix = solo.token_ids[:index]
+    left, right = solo.token_ids[index], mixed.token_ids[index]
+    lines = []
+    for label, (solo, mixed) in pairs.items():
+        gaps = []
+        for row in (solo, mixed):
+            if row.token_ids[:index] != prefix:
+                raise ValueError(f"{probe}: different prefix for {label}")
+            scores = {item.token_id: item.logprob for item in row.top_logprobs[index]}
+            gap = scores[left] - scores[right]
+            gaps.append(f"{gap:+}" if gap else "0")
+        lines.append(
+            f"| {label} | {solo.token_ids[index]} | {mixed.token_ids[index]} | "
+            f"{gaps[0]} | {gaps[1]} |"
+        )
+    return lines
+
+
+def prefill_taps(root: Path) -> list[str]:
+    """Read the attention boundary at the last real position of the traced prompt."""
+    capture = read_json(root / "bisect-p003-m2-max.json")
+    taps = {t["name"]: t["max_abs_diff"] for t in capture["mlx_lm_operations"]["ops"]}
+    attention = "layers.0.self_attn."
+    qkv = max(taps[attention + op + "_proj"] for op in "qkv")
+    return [
+        f"| Input normalization | {taps['layers.0.input_layernorm']:g} |",
+        f"| Query, key and value projections | {qkv:g} |",
+        f"| Attention output before output projection | {taps[attention + 'attention_output']:g} |",
+        f"| Output projection | {taps[attention + 'o_proj']:g} |",
+    ]
+
+
+def worker_ablation(root: Path) -> list[str]:
+    """Measure each subset against its own solo reference and the original stock solo."""
+    study = root / "worker-ablation"
+    short = verify_source(root.parent / "data/prompts.jsonl")
+    transition = gzip.decompress(verify_source(study / "512.jsonl.gz"))
+    rows = []
+    for label, directory, corpus in (
+        ("Short", "short", short),
+        ("512 tokens", "transition", transition),
+    ):
+        digest = hashlib.sha256(corpus).hexdigest()
+        runs = {name: _run(study / directory / f"{arm}.jsonl.gz") for name, arm in _ARMS.items()}
+        stock = runs["Stock"].solo_ids
+        for name, run in runs.items():
+            if run.corpus != digest or run.solo_ids.keys() != stock.keys():
+                raise ValueError(f"worker corpus mismatch in {directory}/{name}")
+            same = sum(tokens == stock[p] for p, tokens in run.solo_ids.items())
+            rows.append(
+                f"| {label} | {name} | {run.matches}/{run.prompts} | {run.chosen:,}/{run.tokens:,} "
+                f"| {run.top:,}/{run.tokens:,} | {same}/{run.prompts} |"
+            )
+    return rows
+
+
+def staggered(root: Path) -> list[str]:
+    """Count scheduled mixed prefill chunks and shared decode steps for each budget."""
+    records = gzip.decompress(verify_source(root / "staggered-m2-max.jsonl.gz"))
+    counts: dict[int, Counter[str]] = {}
+    for record in map(json.loads, records.splitlines()):
+        stats = counts.setdefault(record["max_num_batched_tokens"], Counter())
+        steps = record["mixed_steps"]
+        chunks = sum("probe" in step["prefill"] for step in steps)
+        if chunks not in (2, 3):
+            raise ValueError(f"unexpected prefill chunk count for seed {record['seed']}")
+        stats["probes"] += 1
+        stats["matches"] += int(record["solo"] == record["mixed"])
+        stats[f"chunks_{chunks}"] += 1
+        stats["shared"] += sum({"probe", "late"} <= set(step["decode"]) for step in steps)
+    return [
+        f"| {budget} | {s['matches']}/{s['probes']} | {s['chunks_2']} | {s['chunks_3']} "
+        f"| {s['shared']} |"
+        for budget, s in sorted(counts.items())
+    ]
+
+
+def agreement(root: Path) -> list[str]:
+    """Compare whole token sequences and exact per-position score records."""
+    rows = []
+    for label, path in (("Stock", _STOCK), ("Fixed QMM and paged decode", _FIXED)):
+        run = _run(root / path)
+        low, high = wilson_interval(run.matches, run.prompts)
+        rows.append(
+            f"| {label} | {run.matches}/{run.prompts} | "
+            f"{100 * low:.1f}\u2013{round(100 * high, 1):g}% | "
+            f"{run.chosen:,}/{run.tokens:,} | {run.top:,}/{run.tokens:,} |"
+        )
+    return rows
+
+
+def divergence_header(root: Path) -> str:
+    """Label the observed first divergences with one-based token positions."""
+    positions = sorted(_run(root / _STOCK).positions)
+    return "| Position | " + " | ".join(map(str, positions)) + " |"
+
+
+def divergence(root: Path) -> list[str]:
+    """Count stock failures at each observed first divergence."""
+    hist = _run(root / _STOCK).positions
+    return ["| Prompts | " + " | ".join(str(hist[p]) for p in sorted(hist)) + " |"]
+
+
+def _step_ratios(study: dict[str, Any]) -> dict[int, float]:
+    return {
+        cell["batch_size"]: PairedLatency(**cell["step"]).median_ratio for cell in study["cells"]
+    }
+
+
+def evidence(root: Path) -> list[str]:
+    """Separate end-to-end worker cost from isolated measurements."""
+    stock = _run(root / _STOCK)
+    fixed = _run(root / _FIXED)
+    ratio = fixed.elapsed(_BATCH) / stock.elapsed(_BATCH)
+    study = read_json(root / _COST)
+    step = _step_ratios(study)[_BATCH]
+    version = study["runtime"]["mlx_version"]
+    return [
+        f"| Both replacements | {stock.matches} to {fixed.matches} identical sequences, "
+        f"{ratio:.3f}\u00d7 aggregate latency | This engine run |",
+        f"| QMM alone | [{step:.3f}\u00d7 per cached decode step at batch {_BATCH}]"
+        f"(../{_COST.removesuffix('.json.gz')}.md) | Separate MLX-LM measurement, MLX {version} |",
+        "| Paged decode alone | [Fixed and native kernel timings]"
+        "(../README.md#fixed-partition-decode-on-m2-max)"
+        " | Isolated attention with resident KV pages |",
+    ]
+
+
+def generation(root: Path) -> list[str]:
+    """Sum the full solo and batched calls for each projection schedule."""
+    stock = _run(root / _STOCK)
+    fixed = _run(root / _FIXED)
+    trial = read_json(root / _SCHEDULES)["engine_trial"]
+    times = {(r["prompt_id"], r["batch_size"]): r["latency_s"] for r in trial["latencies"]}
+    # The trial stores timing overrides and refers to the 16-row control's generations.
+    if (
+        trial["generation_records_ref"] != "control fixed 16-row run except latency_s"
+        or len(times) != len(trial["latencies"])
+        or times.keys() != fixed.seconds.keys()
+    ):
+        raise ValueError("trial timings must cover the same prompts and batches as the control")
+    runs = {
+        "Stock": stock,
+        "Fixed 16": fixed,
+        f"Fixed {trial['tile_rows']} trial": replace(fixed, seconds=times),
+        "Fixed 32 worker": _run(root / _WORKER),
+    }
+    return [
+        f"| {name} | {run.elapsed(1):.2f} s | {run.elapsed(_BATCH):.2f} s | "
+        f"{run.elapsed(_BATCH) / stock.elapsed(_BATCH):.3f}\u00d7 | {run.matches}/{run.prompts} |"
+        for name, run in runs.items()
+    ]
+
+
+def cached_decode(root: Path) -> list[str]:
+    """Recompute the median paired decode ratio for each schedule."""
+    studies = read_json(root / _SCHEDULES)["cached_decode"]
+    labels = {
+        "padded": "16-row tiles",
+        "tile32": "32-row tiles",
+        "vector": "One vector per matrix",
+        "batched16": "Shared weights over 16-row matrices",
+    }
+    rows = []
+    for arm, label in labels.items():
+        ratios = _step_ratios(studies[arm])
+        values = " | ".join(f"{ratios[b]:.3f}\u00d7" for b in (1, 2, 8, 32))
+        rows.append(f"| {label} | {values} |")
+    return rows
+
+
+def _readout(root: Path) -> dict[tuple[str, str], dict[str, int]]:
+    trials = read_json(root / _SCHEDULES)["tied_readout"]
+    return {
+        (name, r["arm"]): r for name, trial in trials.items() for r in trial if r["rows"] == _BATCH
+    }
+
+
+def readout_header(root: Path) -> str:
+    """Recover the size of the sampled output from its FP16 byte count."""
+    # The tied readout records FP16 storage sizes in bytes.
+    words = _readout(root)["padded", "vector"]["output_bytes"] // 2
+    return f"| Schedule | Different output words out of {words:,} |"
+
+
+def readout(root: Path) -> list[str]:
+    """Compare each tied vocabulary head schedule with stock solo output."""
+    trials = _readout(root)
+    cases = {
+        "Vector": ("padded", "vector"),
+        "16-row tiles": ("padded", "padded"),
+        "32-row tiles": ("tile32", "padded"),
+    }
+    return [f"| {name} | {trials[key]['vs_stock_solo_words']:,} |" for name, key in cases.items()]

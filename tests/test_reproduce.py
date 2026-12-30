@@ -1,0 +1,105 @@
+"""Check that the offline rebuild detects changed inputs and changed publications."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+from scripts import result_sources
+from scripts.reproduce import EMBEDDED, REPORTS, reproduce
+from scripts.result_tables import embedded
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Copy just the published records and documents, excluding local experiments."""
+    results = tmp_path / "results"
+    results.mkdir()
+    digests = ROOT / "results/sources.sha256"
+    shutil.copy(digests, results)
+    sources = [line.split("  ")[1] for line in digests.read_text().splitlines()]
+    for relative in [
+        *sources,
+        "docs/blog/finding-nondeterminism.md",
+        "results/baseline-2027-01/README.md",
+        "results/baseline-2027-01/summary.md",
+        "results/baseline-2027-01/sweep-report.md",
+        "tests/fixtures/fake-v1-1.md",
+        *("results/" + name for name in (*EMBEDDED, *REPORTS)),
+    ]:
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / relative, target)
+    monkeypatch.setattr(result_sources, "ROOT", tmp_path)
+    return results
+
+
+def test_rebuild_recovers_tables_and_preserves_prose(snapshot: Path) -> None:
+    qsa = snapshot / "qsa-m2-max.md"
+    control = snapshot.parent / "tests/fixtures/fake-v1-1.md"
+    original = qsa.read_text()
+    expected = control.read_bytes()
+    changed = original.replace("| 16 | 8 | 1 |", "| 16 | 0 | 0 |")
+    assert changed != original
+    note = "Local explanation.\n\n"
+    qsa.write_text(note + changed)
+    control.write_text("outdated report\n")
+    assert set(reproduce(snapshot, check=True)) == {control, qsa}
+    assert qsa.read_text() == note + changed
+    assert control.read_text() == "outdated report\n"
+    assert set(reproduce(snapshot, check=False)) == {control, qsa}
+    assert qsa.read_text() == note + original
+    assert control.read_bytes() == expected
+
+
+def test_bad_input_prevents_partial_writes(snapshot: Path) -> None:
+    control = snapshot.parent / "tests/fixtures/fake-v1-1.md"
+    control.write_text("unchanged\n")
+    (snapshot / "qsa-m2-max.json").write_text("{}\n")
+    with pytest.raises(ValueError, match=r"SHA-256.*qsa-m2-max\.json"):
+        reproduce(snapshot, check=False)
+    assert control.read_text() == "unchanged\n"
+
+
+def test_unverified_baseline_is_rejected_before_decompression(snapshot: Path) -> None:
+    (snapshot / "baseline-2027-01/sweep-report.json.gz").write_bytes(b"invalid gzip")
+    with pytest.raises(ValueError, match=r"SHA-256.*sweep-report"):
+        reproduce(snapshot, check=True)
+
+
+def test_missing_or_duplicated_table_fails(snapshot: Path) -> None:
+    name = "qsa-m2-max.md"
+    path = snapshot / name
+    original = path.read_text()
+    for text in ("# Missing\n", original * 2):
+        path.write_text(text)
+        with pytest.raises(ValueError, match=r"missing tables|unexpected table"):
+            embedded(snapshot, path, EMBEDDED[name])
+
+
+@pytest.mark.parametrize("ending", ["  \n", ""])
+def test_final_row_is_fully_replaced(snapshot: Path, ending: str) -> None:
+    name = "qsa-m2-max.md"
+    path = snapshot / name
+    table = path.read_text().split("Counts compare")[0].rstrip()
+    value = "| 32 | 1 | 11 | 3 |"
+    broken = table.replace(value, "| 32 | 1 | 99 | 9 |") + ending
+    assert "99 | 9" in broken
+    original = path.read_text()
+    path.write_text(original.replace(table, broken.rstrip("\n")))
+    assert embedded(snapshot, path, EMBEDDED[name]) == original
+    # A final row at EOF may lack a terminating newline.
+    path.write_text(original[: original.rindex("|") + 1] + ending)
+    expected = path.read_text().rstrip() + "\n"
+    assert embedded(snapshot, path, EMBEDDED[name]) == expected
+
+
+def test_mislabeled_columns_fail_even_when_numbers_match(snapshot: Path) -> None:
+    name = "qsa-m2-max.md"
+    path = snapshot / name
+    path.write_text(
+        path.read_text().replace("FP16 changes | BF16 changes", "BF16 changes | FP16 changes")
+    )
+    with pytest.raises(ValueError, match="unexpected table"):
+        embedded(snapshot, path, EMBEDDED[name])

@@ -79,8 +79,8 @@ python -m mbi report runs/worker-check/both.jsonl --report runs/worker-check/bot
 The measurement used an Apple M2 Max with 32 GiB, macOS 27.2.1 arm64,
 Python 3.12.7, MLX 0.32.4, MLX-LM `0.32.3.dev12+g4cfc64784`,
 vLLM `0.34.0+cpu` (`62d4bc3c7`) and vLLM-Metal 0.34.0 with GPU execution.
-The engine used BF16 activations, greedy sampling with seed zero and
-prefix caching off. The QMM worker used 32-row tiles. The fixed decoder
+The engine reported a BF16 model configuration. The run used greedy
+sampling with seed zero and prefix caching off. The QMM worker used 32-row tiles. The fixed decoder
 used 512-token partitions. The sampler stayed native.
 
 In the [offline worker environment](../../docs/reference/invariant-mode.md#isolate-worker-replacements),
