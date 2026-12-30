@@ -37,6 +37,12 @@ results/**
 !results/projection-schedules/tile32.jsonl.gz
 !results/projection-schedules/tile32-perf.json.gz
 !results/projection-ablation-m2-max-mlx-0.32.4.json.gz
+!results/worker-ablation/
+!results/worker-ablation/README.md
+!results/worker-ablation/512.jsonl.gz
+!results/worker-ablation/short/
+!results/worker-ablation/transition/
+!results/worker-ablation/*/*.jsonl.gz
 !results/prefill-cpu-m2-max-mlx-0.32.4.json
 !results/prefill-metal-m2-max-mlx-0.32.4.json.gz
 !results/prefill-fixed-m2-max-mlx-0.32.5.json.gz

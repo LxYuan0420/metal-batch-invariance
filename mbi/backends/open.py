@@ -19,6 +19,7 @@ def open_backend(
     base_url: str | None = None,
     http_mode: str | None = None,
     legacy_qmm: bool = False,
+    worker_ops: tuple[str, ...] = (),
 ) -> Backend:
     if max_num_seqs is not None and name != "vllm-metal":
         raise ValueError("--max-num-seqs requires --backend vllm-metal")
@@ -40,7 +41,9 @@ def open_backend(
         return HttpBackend(model, base_url=base_url, mode=http_mode or "standard")
     if name == "vllm-metal":
         capacity = DEFAULT_MAX_NUM_SEQS if max_num_seqs is None else max_num_seqs
-        return VllmMetalBackend(model, max_num_seqs=capacity, legacy_qmm=legacy_qmm)
+        return VllmMetalBackend(
+            model, max_num_seqs=capacity, legacy_qmm=legacy_qmm, worker_ops=worker_ops
+        )
     if name == "mlx-lm":
         return MlxLmBackend(model)
     raise ValueError(f"unknown backend {name}")

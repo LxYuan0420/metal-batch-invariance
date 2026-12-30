@@ -23,18 +23,20 @@ from support_examples import Model
 
 
 @pytest.mark.parametrize(
-    ("operation", "expected_blocks", "options"),
+    ("operations", "expected_blocks", "options"),
     [
-        ("matmul", None, {}),
-        ("qmm_tile32", [32], {}),
-        ("qmm", [16, 16], {"mbi_legacy_qmm": True}),
+        (("matmul", "paged_decode"), None, {}),
+        (("qmm_tile32", "paged_decode"), [32], {}),
+        (("qmm", "paged_decode"), [16, 16], {"mbi_legacy_qmm": True}),
+        (("qmm_tile32",), [32], {"mbi_ops": ["qmm"]}),
+        (("paged_decode",), None, {"mbi_ops": ["paged_decode"]}),
     ],
 )
 def test_scoped_worker_restores_hidden_projection(
     monkeypatch: pytest.MonkeyPatch,
-    operation: str,
+    operations: tuple[str, ...],
     expected_blocks: list[int] | None,
-    options: dict[str, bool],
+    options: dict[str, bool | list[str]],
 ) -> None:
     class Linear:
         weight = np.eye(4, dtype=np.float16)
@@ -54,11 +56,12 @@ def test_scoped_worker_restores_hidden_projection(
         def named_modules(self) -> list[tuple[str, Any]]:
             return [("", self), ("attn", owner), ("attn.k_proj", owner["k_proj"])]
 
-    original = Linear() if expected_blocks is None else QuantizedLinear()
+    decode = "paged_decode" in operations
+    original = Linear() if "matmul" in operations else QuantizedLinear()
     owner: dict[str, Any] = {"k_proj": original}
     model = Llama()
     config = Model()
-    cache = SimpleNamespace(turboquant=False, head_dim=128, block_size=16)
+    cache = SimpleNamespace(turboquant=not decode, head_dim=128, block_size=16)
     native = ModuleType("native_ops")
 
     def primitive() -> None:
@@ -110,7 +113,7 @@ def test_scoped_worker_restores_hidden_projection(
     monkeypatch.setattr(quantized, "import_module", modules.__getitem__)
     monkeypatch.setattr(ops, "import_module", modules.__getitem__)
     monkeypatch.setitem(sys.modules, "vllm_metal.v1.worker", SimpleNamespace(MetalWorker=Base))
-    capabilities = {"decode_routing_metadata": True}
+    capabilities = {"decode_routing_metadata": decode}
     metal = SimpleNamespace(
         get_ops=lambda: native, paged_attention_capabilities=lambda _: capabilities
     )
@@ -118,9 +121,12 @@ def test_scoped_worker_restores_hidden_projection(
     worker_type = runpy.run_module("mbi.vllm_metal_patch")["InvariantWorker"]
     worker = worker_type()
     worker.load_model()
-    assert worker.mbi_operations() == (operation, "paged_decode")
+    assert worker.mbi_operations() == operations
     bound = model.named_modules()[-1][1]
-    assert bound is not original and bound.out_features == 4
+    if operations == ("paged_decode",):
+        assert bound is original
+    else:
+        assert bound is not original and bound.out_features == 4
     if expected_blocks is not None:
         x = np.arange(17 * 64, dtype=np.float16).reshape(1, 17, 64)
         np.testing.assert_array_equal(bound(x[:, :1]), x[:, :1, :4])
@@ -128,17 +134,19 @@ def test_scoped_worker_restores_hidden_projection(
         blocks.clear()
         np.testing.assert_array_equal(bound(x), x[..., :4])
         assert blocks == expected_blocks
-    assert worker.execute_model("schedule")
+    assert worker.execute_model("schedule") is decode
     assert native.paged_attention_primitive is primitive
-    capabilities["decode_routing_metadata"] = False
-    with pytest.raises(ValueError, match="routing metadata"):
-        worker.mbi_operations()
-    capabilities["decode_routing_metadata"] = True
-    cache.turboquant = True
-    with pytest.raises(ValueError, match="uncompressed"):
-        worker.mbi_operations()
+    if decode:
+        capabilities["decode_routing_metadata"] = False
+        with pytest.raises(ValueError, match="routing metadata"):
+            worker.mbi_operations()
+        capabilities["decode_routing_metadata"] = True
+        cache.turboquant = True
+        with pytest.raises(ValueError, match="uncompressed"):
+            worker.mbi_operations()
     worker.shutdown()
     assert worker.closed and owner["k_proj"] is original
+    assert worker.mbi_operations() == ()
     config.is_moe = True
     stock = worker_type()
     stock.load_model()

@@ -365,8 +365,9 @@ def test_replay_forwards_vllm_settings_and_closes_backend(
         diverge_at: int | None,
         max_num_seqs: int | None = None,
         legacy_qmm: bool = False,
+        worker_ops: tuple[str, ...] = (),
     ) -> StubBackend:
-        assert not legacy_qmm
+        assert not legacy_qmm and not worker_ops
         opened.append(
             {
                 "name": name,

@@ -64,7 +64,7 @@ dispatch points and cleanup order.
 
 ## Compare projection replacements
 
-Run a stock control and every subset of the projection types present on a
+By default, `mbi ablate` uses MLX-LM. Run a stock control and every subset of the projection types present on a
 Llama, Qwen2 or Qwen3 checkpoint. Start with a short smoke test on a Mac.
 
 ```bash
@@ -91,6 +91,38 @@ Input lookups stay unchanged.
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
   has no dense projection to replace. RMSNorm, softmax and attention stay
   stock. Paged decode belongs to the engine backend.
+
+### Isolate worker replacements
+
+In an environment with vLLM-Metal installed, use the same model and
+prompts to measure projections and paged decode separately.
+
+```bash
+unset VLLM_BATCH_INVARIANT
+mbi ablate --backend vllm-metal --model "$MODEL" --ops all \
+  --batch-size 32 --slot 0 --max-tokens 64 --out runs/worker-ablation
+cat runs/worker-ablation/ablation.md
+mbi replay runs/worker-ablation/paged_decode.jsonl --out runs/decode-only.jsonl
+```
+
+Each subset gets a fresh engine with prefix caching off. The first worker
+reports which operators are available. With a fully quantized checkpoint,
+the four rows are stock, fixed paged decode, fixed 32-row QMM and both.
+Use `--ops qmm` or `--ops paged_decode` for a single comparison against
+stock. The worker must confirm the requested bindings before generation.
+The experiment keeps the engine's environment flag off in every row.
+
+Short prompts can miss changes caused by native attention partitioning.
+To probe this path, repeat the experiment with `--prompts` pointing to a
+longer corpus. The [M2 Max measurements](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/README.md#native-paged-decode-on-m2-max)
+show why the 512-to-513-token transition matters for that machine.
+
+On [the measured 4-bit Qwen2.5-0.5B checkpoint](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/worker-ablation/README.md),
+only the combined worker matched all 100 short-prompt token sequences.
+On 32 longer prompts, every subset matched the token IDs. Only the
+combined worker matched every recorded chosen-token logprob.
+
+### Read the report
 
 Each row compares its own single-prompt output against the chosen batch
 slot. A sufficient subset preserves every measured token sequence. The

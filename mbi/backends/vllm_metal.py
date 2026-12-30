@@ -18,6 +18,7 @@ from typing import Any
 
 from mbi import invariant
 from mbi.backends.base import batch_size
+from mbi.invariant.ops import validate_ops
 from mbi.invariant.support import allow_unsupported, check_invariant_support
 from mbi.manifest import EngineManifest, InvariantManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
@@ -43,6 +44,13 @@ def _vllm_env() -> Generator[None]:
         os.environ[invariant.ENV_VAR] = raw
 
 
+def worker_operators(swapped_ops: tuple[str, ...]) -> tuple[str, ...]:
+    """Translate schedule-specific manifest labels to the operator axes of a sweep."""
+    labels = (op.removeprefix("vllm_metal.") for op in swapped_ops if op.startswith("vllm_metal."))
+    names = tuple("qmm" if op == "qmm_tile32" else op for op in labels)
+    return validate_ops(names, backend="vllm-metal")
+
+
 def _worker_operations(engine: Any) -> tuple[str, ...]:
     replies = engine.collective_rpc("mbi_operations", timeout=_RPC_TIMEOUT_SECONDS)
     if not replies or not replies[0] or any(row != replies[0] for row in replies):
@@ -62,7 +70,12 @@ class VllmMetalBackend:
     name = "vllm-metal"
 
     def __init__(
-        self, model: str, *, max_num_seqs: int = DEFAULT_MAX_NUM_SEQS, legacy_qmm: bool = False
+        self,
+        model: str,
+        *,
+        max_num_seqs: int = DEFAULT_MAX_NUM_SEQS,
+        legacy_qmm: bool = False,
+        worker_ops: tuple[str, ...] = (),
     ) -> None:
         if not model:
             raise ValueError("vllm-metal requires a model id")
@@ -76,6 +89,7 @@ class VllmMetalBackend:
         self.model = model
         self.max_num_seqs = max_num_seqs
         self._legacy_qmm = legacy_qmm
+        self._worker_ops = validate_ops(worker_ops, backend="vllm-metal")
         self._checked_override: bool | None = None
         self._operations: tuple[str, ...] = ()
         self._llm: Any = None  # The optional engine is imported only on this backend.
@@ -154,7 +168,11 @@ class VllmMetalBackend:
         if self._llm is None:
             llm_cls, _ = _vllm_symbols()
             self._llm, self._operations = _open_engine(
-                llm_cls, self.model, max_num_seqs=self.max_num_seqs, legacy_qmm=self._legacy_qmm
+                llm_cls,
+                self.model,
+                max_num_seqs=self.max_num_seqs,
+                legacy_qmm=self._legacy_qmm,
+                worker_ops=self._worker_ops,
             )
         elif override is not None and override != self._checked_override:
             # Python callers can enter a new scope or revoke a previous opt-in.
@@ -169,6 +187,7 @@ def _open_engine(
     *,
     max_num_seqs: int,
     legacy_qmm: bool = False,
+    worker_ops: tuple[str, ...] = (),
     **options: Any,
 ) -> tuple[Any, tuple[str, ...]]:
     """Start an uncached engine and verify the bindings in its serving workers."""
@@ -180,8 +199,12 @@ def _open_engine(
         ):
             raise ValueError("invariant vLLM-Metal requires the MLX GPU backend")
         options["worker_cls"] = _WORKER
-        if legacy_qmm:
-            options["additional_config"] = {"mbi_legacy_qmm": True}
+        if legacy_qmm or worker_ops:
+            additional = options.setdefault("additional_config", {})
+            if legacy_qmm:
+                additional["mbi_legacy_qmm"] = True
+            if worker_ops:
+                additional["mbi_ops"] = list(worker_ops)
     engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
     with ExitStack() as cleanup:
         cleanup.callback(engine.llm_engine.engine_core.shutdown)
@@ -191,6 +214,8 @@ def _open_engine(
         operations = ()
         if enabled and check_invariant_support(config.model_config):
             operations = _worker_operations(engine)
+        if worker_ops and worker_operators(operations) != worker_ops:
+            raise RuntimeError(f"worker did not activate {worker_ops}, got {operations}")
         cleanup.pop_all()
     return engine, operations
 

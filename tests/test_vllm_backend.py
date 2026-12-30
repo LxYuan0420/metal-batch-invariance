@@ -83,6 +83,7 @@ class _EngineCalls:
     prefix_caching: bool = False
     model_settings: Model = field(default_factory=lambda: Model(is_moe=True, dtype="float16"))
     workers: tuple[tuple[str, ...], ...] = (("qmm", "paged_decode"),)
+    worker_replies: list[tuple[str, ...]] = field(default_factory=list)
     startup_calls: int = 0
     shutdowns: int = 0
 
@@ -128,7 +129,7 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
         def collective_rpc(self, name: str, *, timeout: float) -> tuple[tuple[str, ...], ...]:
             assert name == "mbi_operations" and timeout > 0
             seen.startup_calls += 1
-            return seen.workers
+            return (seen.worker_replies.pop(0),) if seen.worker_replies else seen.workers
 
         def generate(self, prompts: list[str], params: Params, *, use_tqdm: bool) -> list[object]:
             seen.calls.append((prompts, params.values, use_tqdm))
@@ -292,11 +293,94 @@ def test_worker_replacements_follow_mode_and_replay(
     assert main(["replay", str(out), "--out", str(replay)]) == 0
     other, repeated = read_run(replay)
     assert "additional_config" not in stub_engine.constructors[0]
-    expected_config = {"mbi_legacy_qmm": True} if qmm == "qmm" else None
+    expected_config: dict[str, object] = {"mbi_ops": ["paged_decode", "qmm"]}
+    if qmm == "qmm":
+        expected_config["mbi_legacy_qmm"] = True
     assert stub_engine.constructors[1].get("additional_config") == expected_config
     assert other.invariant == manifest.invariant
     assert [r.completion for r in repeated] == [r.completion for r in rows]
     assert stub_engine.startup_calls == stub_engine.shutdowns == 2
+
+
+def test_worker_ablation_uses_fresh_engines_and_replays_each_subset(
+    stub_engine: _EngineCalls, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(invariant.ENV_VAR, "0")
+    stub_engine.model_settings = Model()
+    stub_engine.scheduler.max_num_seqs = 65
+    decode, qmm = "paged_decode", "qmm_tile32"
+    stub_engine.worker_replies = [(qmm, decode), (decode,), (qmm,), (qmm,), (decode,)]
+    out = tmp_path / "matrix"
+    args = [
+        "ablate",
+        "--backend",
+        "vllm-metal",
+        "--model",
+        "toy",
+        "--batch-size",
+        "65",
+        "--limit",
+        "2",
+        "--out",
+        str(out),
+    ]
+    assert main(args) == 0
+    assert stub_engine.shutdowns == len(stub_engine.constructors) == 4
+    assert {c["max_num_seqs"] for c in stub_engine.constructors} == {65}
+    combined, stock, decode_only, projection_only = stub_engine.constructors
+    assert "additional_config" not in combined
+    assert "worker_cls" not in stock and "additional_config" not in stock
+    assert decode_only["additional_config"] == {"mbi_ops": ["paged_decode"]}
+    assert projection_only["additional_config"] == {"mbi_ops": ["qmm"]}
+    assert "stock (all operators off)" in (out / "ablation.md").read_text()
+    assert not read_run(out / "stock.jsonl")[0].invariant.enabled
+    both, _ = read_run(out / "paged_decode-qmm.jsonl")
+    assert both.invariant.swapped_ops == ("vllm_metal.paged_decode", "vllm_metal.qmm_tile32")
+    for name, label, options in (("qmm", qmm, projection_only), (decode, decode, decode_only)):
+        path = out / f"{name}.jsonl"
+        manifest, rows = read_run(path)
+        assert manifest.invariant.swapped_ops == (f"vllm_metal.{label}",)
+        assert len(rows) == 4
+        replay = tmp_path / f"{name}.jsonl"
+        assert main(["replay", str(path), "--out", str(replay)]) == 0
+        assert stub_engine.constructors[-1] == {
+            **options,
+            "max_num_seqs": stub_engine.scheduler.max_num_seqs,
+        }
+        assert read_run(replay)[0].invariant == manifest.invariant
+    assert os.environ[invariant.ENV_VAR] == "0"
+    assert not invariant.is_enabled()
+
+
+def test_worker_selection_is_order_independent(stub_engine: _EngineCalls) -> None:
+    stub_engine.model_settings = Model()
+    stub_engine.workers = (("qmm_tile32", "paged_decode"),)
+    backend = VllmMetalBackend("toy", worker_ops=("qmm", "paged_decode"))
+    with invariant.use_invariant():
+        backend.prepare(1, Sampling())
+    backend.close()
+    assert stub_engine.constructors[0]["additional_config"] == {"mbi_ops": ["paged_decode", "qmm"]}
+
+
+def test_ablation_rejects_unconfirmed_subset_before_generation(
+    stub_engine: _EngineCalls, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub_engine.model_settings = Model()
+    args = [
+        "ablate",
+        "--backend",
+        "vllm-metal",
+        "--model",
+        "toy",
+        "--ops",
+        "qmm",
+        "--out",
+        str(tmp_path),
+    ]
+    assert main(args) == 1
+    assert "did not activate" in capsys.readouterr().err
+    assert not stub_engine.calls and stub_engine.shutdowns == 1
+    assert not list(tmp_path.iterdir()) and not invariant.is_enabled()
 
 
 def test_stock_worker_does_not_inherit_a_previous_scope(stub_engine: _EngineCalls) -> None:

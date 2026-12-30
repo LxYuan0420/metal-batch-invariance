@@ -33,21 +33,29 @@ class InvariantWorker(MetalWorker):
         if not supported:
             # The driver rejects these configurations or explicitly warns and runs stock.
             return
-        plan = ProjectionPlan(self.get_model())
-        names = plan.select(())
-        # Older manifests used 16-row tiles for every projection.
-        legacy = self.vllm_config.additional_config.get("mbi_legacy_qmm", False)
-        tile_rows = DEFAULT_TILE_ROWS if legacy else _WORKER_TILE_ROWS
+        config = self.vllm_config.additional_config
+        # Missing selection means normal invariant mode. Decode alone must
+        # leave every projection stock, even on a fully quantized model.
+        selected = config.get("mbi_ops")
+        decode = selected is None or "paged_decode" in selected
+        projections = tuple(name for name in selected or () if name != "paged_decode")
         with ExitStack() as bindings:
-            bindings.enter_context(plan.bind(names, qmm_tile_rows=tile_rows))
-            qmm = "qmm" if legacy else f"qmm_tile{tile_rows}"
-            labels = (qmm if name == "qmm" else name for name in names)
-            self._operations = (*labels, "paged_decode")
+            labels: tuple[str, ...] = ()
+            if projections or selected is None:
+                plan = ProjectionPlan(self.get_model())
+                names = projections or plan.select(())
+                # Older manifests used 16-row tiles for every projection.
+                legacy = config.get("mbi_legacy_qmm", False)
+                tile_rows = DEFAULT_TILE_ROWS if legacy else _WORKER_TILE_ROWS
+                bindings.enter_context(plan.bind(names, qmm_tile_rows=tile_rows))
+                qmm = "qmm" if legacy else f"qmm_tile{tile_rows}"
+                labels = tuple(qmm if name == "qmm" else name for name in names)
+            self._operations = (*labels, "paged_decode") if decode else labels
             self._bindings = bindings.pop_all()
 
     def mbi_operations(self) -> tuple[str, ...]:
         """Report the effective worker bindings after the engine has built its cache."""
-        if self._operations:
+        if "paged_decode" in self._operations:
             metal = import_module("vllm_metal.metal")
             if not metal.paged_attention_capabilities(metal.get_ops())["decode_routing_metadata"]:
                 raise ValueError("fixed decode requires native decode routing metadata")
@@ -63,7 +71,7 @@ class InvariantWorker(MetalWorker):
         return self._operations
 
     def execute_model(self, scheduler_output: Any) -> Any:
-        if not self._operations:
+        if "paged_decode" not in self._operations:
             return super().execute_model(scheduler_output)
         with paged_scope():
             return super().execute_model(scheduler_output)

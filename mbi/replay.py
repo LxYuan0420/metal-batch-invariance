@@ -13,7 +13,7 @@ from mbi import invariant
 from mbi.backends.base import Backend, ReportsInvariant
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
-from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, worker_operators
 from mbi.invariant.ops import PROJECTIONS
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
@@ -210,6 +210,7 @@ def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -
         diverge_at=None,
         max_num_seqs=capacity,
         legacy_qmm="vllm_metal.qmm" in manifest.invariant.swapped_ops,
+        worker_ops=worker_operators(manifest.invariant.swapped_ops),
     )
 
 

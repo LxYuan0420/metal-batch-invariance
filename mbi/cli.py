@@ -88,9 +88,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
-    experiment = sub.add_parser("ablate", help="compare MLX-LM projection subsets")
+    experiment = sub.add_parser("ablate", help="compare subsets of invariant operators")
+    experiment.add_argument("--backend", choices=("mlx-lm", "vllm-metal"), default="mlx-lm")
     experiment.add_argument("--model", required=True)
-    experiment.add_argument("--ops", default="all", help="all applicable projections or qmm,matmul")
+    experiment.add_argument(
+        "--ops",
+        default="all",
+        help="all or a subset of qmm, matmul and paged_decode (vllm-metal only)",
+    )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
     experiment.add_argument("--batch-size", type=int, default=32)
     experiment.add_argument("--slot", type=int, default=0)
@@ -178,6 +183,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_run(args)
     if command == "ablate":
         report = ablate(
+            backend=args.backend,
             model=args.model,
             ops=args.ops,
             prompts=args.prompts,

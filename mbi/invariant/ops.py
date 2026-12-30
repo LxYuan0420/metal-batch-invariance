@@ -15,18 +15,22 @@ PROJECTIONS = ("matmul", "qmm")
 _SUPPORTED_MODELS = {"mlx_lm.models.llama", "mlx_lm.models.qwen2", "mlx_lm.models.qwen3"}
 
 
-def parse_ops(spec: str) -> tuple[str, ...]:
-    """An empty tuple means discover every applicable projection on this model."""
+def parse_ops(spec: str, *, backend: str = "mlx-lm") -> tuple[str, ...]:
+    """An empty tuple requests every applicable swap on the loaded model."""
     if spec == "all":
         return ()
-    names = tuple(name.strip() for name in spec.split(","))
+    return validate_ops(tuple(name.strip() for name in spec.split(",")), backend=backend)
+
+
+def validate_ops(names: tuple[str, ...], *, backend: str) -> tuple[str, ...]:
+    """Canonicalize the named swaps supplied by the CLI or reported by the worker."""
     for name in names:
         if name not in invariant.KNOWN_OPS:
             raise ValueError(f"unknown operator {name!r}")
-        if name not in PROJECTIONS:
-            raise ValueError(f"{name} has no MLX-LM projection replacement")
+        if name not in PROJECTIONS and not (backend == "vllm-metal" and name == "paged_decode"):
+            raise ValueError(f"{name} has no {backend.upper()} replacement")
     if len(set(names)) != len(names):
-        raise ValueError("duplicate operators in --ops")
+        raise ValueError("duplicate operators in selection")
     return tuple(sorted(names))
 
 

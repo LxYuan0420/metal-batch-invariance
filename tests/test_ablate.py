@@ -15,13 +15,19 @@ from mbi.store import read_run
 
 
 @pytest.mark.parametrize(
-    ("ops", "reason"),
-    [("qmm,missing", "unknown"), ("qmm,qmm", "duplicate"), ("softmax", "no MLX-LM")],
+    ("backend", "ops", "reason"),
+    [
+        ("mlx-lm", "qmm,missing", "unknown operator 'missing'"),
+        ("vllm-metal", "paged_decode,missing", "unknown operator 'missing'"),
+        ("mlx-lm", "qmm,qmm", "duplicate"),
+        ("mlx-lm", "softmax", "no MLX-LM"),
+    ],
 )
-def test_invalid_projection_request_fails_before_model_load(
-    tmp_path: Path, ops: str, reason: str, capsys: pytest.CaptureFixture[str]
+def test_invalid_ablation_request_fails_before_model_load(
+    tmp_path: Path, backend: str, ops: str, reason: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["ablate", "--model", "missing", "--ops", ops, "--out", str(tmp_path)]) == 2
+    args = ["ablate", "--backend", backend, "--model", "missing", "--ops", ops]
+    assert main([*args, "--out", str(tmp_path)]) == 2
     assert reason in capsys.readouterr().err
     assert not list(tmp_path.iterdir())
 
