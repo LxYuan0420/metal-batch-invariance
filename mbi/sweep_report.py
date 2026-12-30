@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator, Mapping
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
+from mbi.manifest import RunManifest
 from mbi.metrics import (
     SMALL_SAMPLE_THRESHOLD,
     RepeatControlSummary,
@@ -18,6 +21,7 @@ from mbi.metrics import (
 )
 from mbi.store import read_run
 from mbi.sweep import Cell, complete_cell, manifest_hash
+from mbi.types import Generation
 
 
 @dataclass(frozen=True)
@@ -31,16 +35,36 @@ class CellResult:
     ci_high: float | None = None
     small_sample: bool = False
     repeat_control: tuple[RepeatControlSummary, ...] = ()
+    first_divergence_histogram: dict[str, int] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, row: Mapping[str, Any]) -> CellResult:
+        """Restore a verified sweep-report JSON row for Markdown rendering."""
+        fields = dict(row)
+        cell = Cell(**fields.pop("cell"))
+        controls = tuple(RepeatControlSummary(**entry) for entry in fields.pop("repeat_control"))
+        return cls(cell=cell, repeat_control=controls, **fields)
 
 
-def _read_results(directory: Path) -> list[CellResult]:
+@dataclass(frozen=True)
+class SweepCellRun:
+    """One indexed cell with verified measurement settings and complete generation rows."""
+
+    cell: Cell
+    digest: str
+    manifest: RunManifest
+    rows: tuple[Generation, ...]
+
+
+def read_sweep_cells(directory: Path) -> Iterator[SweepCellRun]:
+    """Read completed sweep cells, validating their hashes and target/slot coverage."""
     index = directory / "index.json"
     if not index.is_file():
         raise ValueError(f"no completed sweep index at {index}")
     data = json.loads(index.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("cells"), list) or not data["cells"]:
         raise ValueError("sweep index must contain a nonempty cells list")
-    results = []
+    seen: set[str] = set()
     for entry in data["cells"]:
         try:
             cell = Cell(**entry["cell"])
@@ -49,17 +73,39 @@ def _read_results(directory: Path) -> list[CellResult]:
             raise ValueError("invalid cell in sweep index") from exc
         if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("invalid manifest hash in sweep index")
+        if digest in seen:
+            raise ValueError(f"duplicate sweep cell {digest}")
+        seen.add(digest)
         path = directory / f"{digest}.jsonl"
         if not path.is_file():
             raise ValueError(f"missing sweep cell {path.name}")
         manifest, rows = read_run(path)
-        if manifest_hash(cell, manifest) != digest or not complete_cell(manifest, rows, cell):
+        if (
+            manifest.prompt_count <= 0
+            or manifest_hash(cell, manifest) != digest
+            or not complete_cell(manifest, rows, cell)
+        ):
             raise ValueError(f"incomplete or mismatched sweep cell {path.name}")
+        validate_target_ids(manifest.prompt_count, rows)
+        yield SweepCellRun(cell, digest, manifest, rows)
+
+
+def validate_target_ids(count: int, rows: tuple[Generation, ...]) -> None:
+    """Require a consistent one-to-one mapping between target indices and prompt IDs."""
+    targets = {(r.prompt_index, r.prompt_id) for r in rows}
+    if len(targets) != count or len({pid for _, pid in targets}) != count:
+        raise ValueError("ambiguous or missing prompt IDs across batch shapes")
+
+
+def _read_results(directory: Path) -> list[CellResult]:
+    results = []
+    for run in read_sweep_cells(directory):
+        cell, manifest, rows = run.cell, run.manifest, run.rows
         reference = [r for r in rows if r.batch_size == 1]
         candidate = [r for r in rows if r.batch_size == cell.batch_size]
         metrics = summarize(compare_runs(reference, candidate))
         if metrics.n_pairs != manifest.prompt_count:
-            raise ValueError(f"missing matched prompt in {path.name}")
+            raise ValueError(f"missing matched prompt in {run.digest}.jsonl")
         controls = summarize_repeat_controls({"cell": rows})
         results.append(
             CellResult(
@@ -72,18 +118,21 @@ def _read_results(directory: Path) -> list[CellResult]:
                 ci_high=metrics.ci_high,
                 small_sample=metrics.n_pairs < SMALL_SAMPLE_THRESHOLD,
                 repeat_control=controls,
+                first_divergence_histogram={
+                    str(index): count for index, count in metrics.divergence_hist
+                },
             )
         )
     return results
 
 
-def _label(text: str) -> str:
+def markdown_label(text: str) -> str:
+    """Escape a recorded label for Markdown table display."""
     return " ".join(text.splitlines()).replace("|", "\\|")
 
 
-def write_sweep_report(directory: Path) -> int:
-    """Write one Markdown and JSON row per indexed measurement."""
-    results = _read_results(directory)
+def render_sweep_report(results: list[CellResult]) -> str:
+    """Render sweep cells as a complete Markdown document."""
     small_count = sum(1 for result in results if result.small_sample)
     lines = ["# Batch invariance by sweep cell", ""]
     if small_count:
@@ -106,7 +155,8 @@ def write_sweep_report(directory: Path) -> int:
         interval = format_rate_ci(result.n_identical, result.pairs)
         note = f"small sample (n < {SMALL_SAMPLE_THRESHOLD})" if result.small_sample else ""
         lines.append(
-            f"| {_label(c.model)} | {_label(c.quantization)} | {c.length} | {c.batch_size} | "
+            f"| {markdown_label(c.model)} | {markdown_label(c.quantization)} | {c.length} | "
+            f"{c.batch_size} | "
             f"{c.slot} | {level} {result.pct_identical:.1f}% | {interval} | {gap} | {note} |"
         )
     repeat_entries = [(result.cell, row) for result in results for row in result.repeat_control]
@@ -123,15 +173,22 @@ def write_sweep_report(directory: Path) -> int:
         for cell, row in repeat_entries:
             rate = format_rate_ci(row.matches, row.trials)
             lines.append(
-                f"| {_label(cell.model)} | {_label(cell.quantization)} | {cell.length} | "
+                f"| {markdown_label(cell.model)} | {markdown_label(cell.quantization)} | "
+                f"{cell.length} | "
                 f"{row.batch_size} | {row.slot} | {rate} |"
             )
+    return "\n".join(lines) + "\n"
+
+
+def write_sweep_report(directory: Path) -> int:
+    """Write one Markdown and JSON row per indexed measurement."""
+    results = _read_results(directory)
     with TemporaryDirectory(dir=directory) as tmp:
         for name, content in (
-            ("sweep-report.md", "\n".join(lines)),
-            ("sweep-report.json", json.dumps([asdict(r) for r in results], indent=2)),
+            ("sweep-report.md", render_sweep_report(results)),
+            ("sweep-report.json", json.dumps([asdict(r) for r in results], indent=2) + "\n"),
         ):
             path = Path(tmp) / name
-            path.write_text(content + "\n", encoding="utf-8")
+            path.write_text(content, encoding="utf-8")
             path.replace(directory / name)
     return len(results)

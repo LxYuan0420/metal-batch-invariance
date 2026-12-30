@@ -140,6 +140,96 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
     return seen
 
 
+def test_recorded_environment_limits_reach_offline_engine(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MBI_VLLM_MAX_MODEL_LEN", "2112")
+    monkeypatch.setenv("MBI_VLLM_MAX_NUM_BATCHED_TOKENS", "2048")
+    monkeypatch.setenv("MBI_VLLM_KV_CACHE_MEMORY_BYTES", "2147483648")
+    VllmMetalBackend("toy").prepare(1, Sampling())
+    settings = stub_engine.constructors[0]
+    assert settings["max_model_len"] == 2112
+    assert settings["max_num_batched_tokens"] == 2048
+    assert settings["kv_cache_memory_bytes"] == 2 * 1024**3
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        {},
+        {"MBI_VLLM_MAX_MODEL_LEN": "02112"},
+        {"MBI_VLLM_MAX_NUM_BATCHED_TOKENS": "2112"},
+        {"MBI_VLLM_KV_CACHE_MEMORY_BYTES": "2147483648", "MBI_VLLM_MAX_MODEL_LEN": "2112"},
+    ],
+)
+def test_replay_uses_recorded_limits_across_process_environments(
+    recorded: dict[str, str],
+    stub_engine: _EngineCalls,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    names = (
+        "MBI_VLLM_KV_CACHE_MEMORY_BYTES",
+        "MBI_VLLM_MAX_MODEL_LEN",
+        "MBI_VLLM_MAX_NUM_BATCHED_TOKENS",
+    )
+    source = tmp_path / "source.jsonl"
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    for name, raw in recorded.items():
+        monkeypatch.setenv(name, raw)
+    assert (
+        main(
+            [
+                "run",
+                "--backend",
+                "vllm-metal",
+                "--model",
+                "toy",
+                "--max-num-seqs",
+                str(stub_engine.scheduler.max_num_seqs),
+                "--batch-sizes",
+                "1",
+                "--limit",
+                "1",
+                "--slots",
+                "0",
+                "--out",
+                str(source),
+            ]
+        )
+        == 0
+    )
+    original = stub_engine.constructors[0]
+
+    # First replay in a clean environment and replay that result from a conflicting shell.
+    for attempt, ambient in enumerate((None, "invalid-ambient-value")):
+        for name in names:
+            if ambient is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, ambient)
+        monkeypatch.setenv("MBI_TEST_REPLAY", str(attempt))
+        out = tmp_path / f"replayed-{attempt}.jsonl"
+        assert main(["replay", str(source), "--out", str(out)]) == 0
+        assert stub_engine.constructors[-1] == original
+        manifest_env = dict(read_run(out)[0].env)
+        assert {key: manifest_env[key] for key in names if key in manifest_env} == recorded
+        assert manifest_env["MBI_TEST_REPLAY"] == str(attempt)
+        assert all(os.environ.get(key) == ambient for key in names)
+        source = out
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two"])
+def test_invalid_memory_budget_rejected_before_engine_start(
+    value: str, stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MBI_VLLM_KV_CACHE_MEMORY_BYTES", value)
+    with pytest.raises(ValueError, match="MBI_VLLM_KV_CACHE_MEMORY_BYTES"):
+        VllmMetalBackend("toy").prepare(1, Sampling())
+    assert not stub_engine.constructors
+
+
 def test_generate_uses_effective_capacity(stub_engine: _EngineCalls) -> None:
     backend = VllmMetalBackend("toy", max_num_seqs=16)
     with pytest.raises(ValueError, match="batch size 17 exceeds max_num_seqs=16"):
@@ -259,6 +349,7 @@ def test_worker_replacements_follow_mode_and_replay(
     stub_engine.model_settings = Model()
     stub_engine.workers = ((qmm, "paged_decode"),)
     monkeypatch.setenv(invariant.ENV_VAR, " YES ")
+    monkeypatch.setenv("MBI_VLLM_MAX_MODEL_LEN", "2112")
     out = tmp_path / "run.jsonl"
     assert (
         main(
@@ -289,6 +380,7 @@ def test_worker_replacements_follow_mode_and_replay(
     assert all(logs.count(f"Enabled {op}") == 1 for op in expected)
     assert stub_engine.startup_calls == 1
     monkeypatch.delenv(invariant.ENV_VAR)
+    monkeypatch.setenv("MBI_VLLM_MAX_MODEL_LEN", "4096")
     replay = tmp_path / "replay.jsonl"
     assert main(["replay", str(out), "--out", str(replay)]) == 0
     other, repeated = read_run(replay)
@@ -297,6 +389,8 @@ def test_worker_replacements_follow_mode_and_replay(
     if qmm == "qmm":
         expected_config["mbi_legacy_qmm"] = True
     assert stub_engine.constructors[1].get("additional_config") == expected_config
+    assert stub_engine.constructors[1]["max_model_len"] == 2112
+    assert dict(other.env)["MBI_VLLM_MAX_MODEL_LEN"] == "2112"
     assert other.invariant == manifest.invariant
     assert [r.completion for r in repeated] == [r.completion for r in rows]
     assert stub_engine.startup_calls == stub_engine.shutdowns == 2

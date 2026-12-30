@@ -1,0 +1,74 @@
+[
+  {
+    "model": "Qwen2.5-0.5B-Instruct",
+    "quant": "4bit",
+    "repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen05-4bit-a5339a4",
+    "kv_cache_memory_bytes": 2147483648
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct",
+    "quant": "8bit",
+    "repo": "mlx-community/Qwen2.5-0.5B-Instruct-8bit",
+    "revision": "6474d4c1a05bd7bd634a9c993560e4e7272eda3d",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen05-8bit-6474d4c",
+    "kv_cache_memory_bytes": 2147483648
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct",
+    "quant": "bf16",
+    "repo": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen05-bf16-7ae5576",
+    "kv_cache_memory_bytes": 2147483648
+  },
+  {
+    "model": "Qwen2.5-3B-Instruct",
+    "quant": "4bit",
+    "repo": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+    "revision": "4f83f8f146fdf28b512a06562b671d7af4fab457",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen3b-4bit-4f83f8f",
+    "kv_cache_memory_bytes": 5368709120
+  },
+  {
+    "model": "Qwen2.5-3B-Instruct",
+    "quant": "8bit",
+    "repo": "mlx-community/Qwen2.5-3B-Instruct-8bit",
+    "revision": "439033055dac10b43ab77228a2331b833af40a8b",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen3b-8bit-4390330",
+    "kv_cache_memory_bytes": 5368709120
+  },
+  {
+    "model": "Qwen2.5-3B-Instruct",
+    "quant": "bf16",
+    "repo": "Qwen/Qwen2.5-3B-Instruct",
+    "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+    "checkpoint": "runs/baseline-177/checkpoints/qwen3b-bf16-aa8e725",
+    "kv_cache_memory_bytes": 5368709120
+  },
+  {
+    "model": "Qwen3.5-0.8B",
+    "quant": "4bit",
+    "repo": "mlx-community/Qwen3.5-0.8B-4bit",
+    "revision": "da28692b5f139cb0ec58a356b437486b7dac7462",
+    "checkpoint": "runs/baseline-177/checkpoints/qwenhybrid-4bit-da28692",
+    "kv_cache_memory_bytes": 4294967296
+  },
+  {
+    "model": "Qwen3.5-0.8B",
+    "quant": "8bit",
+    "repo": "mlx-community/Qwen3.5-0.8B-8bit",
+    "revision": "87e768fbfa03994095f3d14527c80c5ae70c5758",
+    "checkpoint": "runs/baseline-177/checkpoints/qwenhybrid-8bit-87e768f",
+    "kv_cache_memory_bytes": 4294967296
+  },
+  {
+    "model": "Qwen3.5-0.8B",
+    "quant": "bf16",
+    "repo": "Qwen/Qwen3.5-0.8B",
+    "revision": "2fc06364715b967f1860aea9cf38778875588b17",
+    "checkpoint": "runs/baseline-177/checkpoints/qwenhybrid-bf16-2fc0636",
+    "kv_cache_memory_bytes": 4294967296
+  }
+]

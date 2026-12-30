@@ -1,0 +1,16 @@
+{
+  "chip": "Apple M2 Max",
+  "physical_memory_bytes": 34359738368,
+  "macos": "27.2.1",
+  "arch": "arm64",
+  "python": "3.12.7",
+  "mlx": {"version": "0.32.4", "release_tag_commit": "36969c094354086e15d2a327a9c50feb20b9cf11"},
+  "mlx-lm": {"version": "0.32.3.dev12+g4cfc64784", "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"},
+  "vllm": {"version": "0.34.0+cpu", "build_commit": "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"},
+  "vllm-metal": {
+    "version": "0.34.0",
+    "release_tag_commit": "d1447c4a539b86166ae85293d269fbdfada47753",
+    "wheel": "vllm_metal-0.34.0-cp312-cp312-macosx_15_0_arm64.whl",
+    "wheel_sha256": "27141e0134e92358b494b3609df3a3f4be611852a9201b34ad7dbc0cbad8029f"
+  }
+}

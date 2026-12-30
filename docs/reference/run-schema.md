@@ -97,7 +97,7 @@ Legacy `1.0` `fake` manifests predate this object; replaying them uses the origi
 | `text` | `string` | Decoded completion text. |
 | `latency_s` | `float` | Wall-clock seconds for the batched `generate` call. |
 | `output_tokens` | `int` | Number of output tokens. Text-only runs use the server’s `usage.completion_tokens`. |
-| `prompt_tokens` | `int \| null` | Optional prompt token count. |
+| `prompt_tokens` | `int \| null` | Optional prompt token count. Replay preserves the source bucket length when all rows have the same count. It does not retokenize the corpus to compute this field. |
 
 HTTP generations record `comparison_basis` as `token_ids`, `token_pieces`, or `text`. A piece-based record includes the exact wire strings in `token_pieces`. When the server keys top alternatives by piece, `top_piece_logprobs` stores one mapping per step. Text-only records cannot locate a divergent token or supply logprob statistics.
 

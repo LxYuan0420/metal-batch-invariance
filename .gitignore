@@ -67,6 +67,14 @@ results/**
 !results/acceptance/off.jsonl.gz
 !results/acceptance/on.jsonl.gz
 !results/acceptance/perf.json.gz
+!results/baseline-2027-01/
+!results/baseline-2027-01/README.md
+!results/baseline-2027-01/*.json
+!results/baseline-2027-01/*.png
+!results/baseline-2027-01/*.py
+!results/baseline-2027-01/summary.md
+!results/baseline-2027-01/sweep-report.md
+!results/baseline-2027-01/sweep-report.json.gz
 
 # Editors and OS
 .DS_Store

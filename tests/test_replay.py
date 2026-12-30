@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from mbi import invariant, replay
 from mbi.backends.fake import FakeBackend
+from mbi.backends.vllm_metal import VllmLimits
 from mbi.cli import main
 from mbi.manifest import (
     SCHEMA_VERSION,
@@ -366,8 +367,10 @@ def test_replay_forwards_vllm_settings_and_closes_backend(
         max_num_seqs: int | None = None,
         legacy_qmm: bool = False,
         worker_ops: tuple[str, ...] = (),
+        vllm_limits: VllmLimits | None = None,
     ) -> StubBackend:
         assert not legacy_qmm and not worker_ops
+        assert vllm_limits == VllmLimits.from_env(dict(base_manifest.env))
         opened.append(
             {
                 "name": name,

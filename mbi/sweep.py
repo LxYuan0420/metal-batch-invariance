@@ -260,9 +260,9 @@ def execute(spec: SweepSpec, out: Path) -> tuple[int, int]:
                             batch_sizes=sizes,
                             slot_spec=manifest.slots,
                             sampling=sampling,
+                            bucket_length=length,
                         )
                         manifest = with_backend_settings(manifest, backend, rows)
-                        rows = tuple(replace(row, prompt_tokens=length) for row in rows)
                         write_run(stage / "cell", manifest, rows)
                         (stage / "cell").replace(target)
                         measured += 1

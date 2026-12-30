@@ -10,9 +10,14 @@ See the [API stability policy](docs/reference/api-stability.md) for supported co
 
 ## The problem
 
-Greedy decoding is a function of the logits. On Metal, several kernels choose their implementation from the shape of the batch. A different kernel is a different floating-point reduction order. The values move by a few ulps. When two candidate tokens are close, the argmax flips, and every later token diverges.
+Greedy decoding is a function of the logits. On Metal, several kernels choose their implementation from the shape of the batch. A kernel switch can change the reduction order and move a logit by a few ulps. When two candidate tokens are close, their order can flip. Later steps then decode from different token histories, even if individual token IDs match again.
 
 A control reported on [vllm-project/vllm-metal#1233](https://github.com/vllm-project/vllm-metal/issues/1233) is the concrete observation: a greedy request run alone and the same request inside a mixed batch diverged at token 46, with the note that the logits are not batch-invariant. The sampling change in that issue is not the cause. The greedy control still moved.
+
+On an Apple M2 Max, Qwen2.5-3B-Instruct with 4-bit weights changed its generated
+tokens for 2 of 10 prompts when submitted in a batch of 32 instead of alone.
+The inputs were 128 tokens long and the target occupied slot zero.
+[Apple Silicon baseline and checkpoint comparisons](results/baseline-2027-01/README.md#batch-32-against-batch-1)
 
 ## Why it matters
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish the Apple M2 Max baseline and per-cell divergence counts. Replay restores sweep bucket lengths and the recorded vLLM memory and scheduler limits.
+
 - Compare a greedy request alone and with staggered arrivals during chunked prefill and decode. The saved worker traces can be checked on a CPU.
 
 - Add a checkpoint-free Qwen sparse attention probe with isolated Metal replay, a fixed split-count control and an independent FP64 reference.

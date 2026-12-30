@@ -14,6 +14,7 @@ import os
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from mbi import invariant
@@ -24,6 +25,37 @@ from mbi.manifest import EngineManifest, InvariantManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
 DEFAULT_MAX_NUM_SEQS = 64  # Largest batch in the standard sweep.
+_LIMIT_ENV = {
+    "MBI_VLLM_KV_CACHE_MEMORY_BYTES": "kv_cache_memory_bytes",
+    "MBI_VLLM_MAX_MODEL_LEN": "max_model_len",
+    "MBI_VLLM_MAX_NUM_BATCHED_TOKENS": "max_num_batched_tokens",
+}
+
+
+@dataclass(frozen=True)
+class VllmLimits:
+    """Explicit engine limits, retaining their original spelling for sweep identity."""
+
+    env: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def from_env(cls, source: Mapping[str, str]) -> VllmLimits:
+        """Read the optional limits from the live environment or a recorded run."""
+        return cls(tuple((key, source[key]) for key in _LIMIT_ENV if key in source))
+
+    def engine_options(self) -> dict[str, int]:
+        """Translate the configured positive integers into vLLM constructor options."""
+        options: dict[str, int] = {}
+        for key, raw in self.env:
+            if not raw.isascii() or not raw.isdecimal() or int(raw) <= 0:
+                raise ValueError(f"{key} must be a positive integer")
+            options[_LIMIT_ENV[key]] = int(raw)
+        return options
+
+    def manifest_env(self, env: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+        """Record the limits supplied to this backend alongside the other runtime variables."""
+        other = ((key, value) for key, value in env if key not in _LIMIT_ENV)
+        return tuple(sorted((*other, *self.env)))
 
 
 _WORKER = "mbi.vllm_metal_patch.InvariantWorker"
@@ -76,6 +108,7 @@ class VllmMetalBackend:
         max_num_seqs: int = DEFAULT_MAX_NUM_SEQS,
         legacy_qmm: bool = False,
         worker_ops: tuple[str, ...] = (),
+        limits: VllmLimits | None = None,
     ) -> None:
         if not model:
             raise ValueError("vllm-metal requires a model id")
@@ -92,6 +125,7 @@ class VllmMetalBackend:
         self._worker_ops = validate_ops(worker_ops, backend="vllm-metal")
         self._checked_override: bool | None = None
         self._operations: tuple[str, ...] = ()
+        self.limits = VllmLimits.from_env(os.environ) if limits is None else limits
         self._llm: Any = None  # The optional engine is imported only on this backend.
 
     def prepare(self, batch_size: int, sampling: Sampling) -> None:
@@ -166,6 +200,7 @@ class VllmMetalBackend:
             # A worker's model bindings live until shutdown. Change modes with a fresh engine.
             self.close()
         if self._llm is None:
+            limits = self.limits.engine_options()
             llm_cls, _ = _vllm_symbols()
             self._llm, self._operations = _open_engine(
                 llm_cls,
@@ -173,6 +208,7 @@ class VllmMetalBackend:
                 max_num_seqs=self.max_num_seqs,
                 legacy_qmm=self._legacy_qmm,
                 worker_ops=self._worker_ops,
+                **limits,
             )
         elif override is not None and override != self._checked_override:
             # Python callers can enter a new scope or revoke a previous opt-in.

@@ -13,7 +13,7 @@ from mbi import invariant
 from mbi.backends.base import Backend, ReportsInvariant
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
-from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, worker_operators
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, worker_operators
 from mbi.invariant.ops import PROJECTIONS
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
@@ -100,6 +100,8 @@ def replay_run(
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
         report_drift(format_drift_warning(drifts))
+    # Only a uniform sweep bucket has a length shared by the verified corpus.
+    lengths = {row.prompt_tokens for row in source_records}
     expected = source_manifest.invariant
     local_ops = tuple(op for op in PROJECTIONS if f"mlx_lm.{op}" in expected.swapped_ops)
     with (
@@ -128,6 +130,7 @@ def replay_run(
             limit=source_manifest.limit,
             created_at=created_at,
             repeat_control=source_manifest.repeat_control,
+            bucket_length=next(iter(lengths)) if len(lengths) == 1 else None,
         )
     if (
         source_manifest.backend == "fake"
@@ -196,7 +199,6 @@ def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -
                 slot_flip=manifest.fake.slot_flip,
             )
         return open_backend("fake", model=manifest.model, diverge_at=None)
-    capacity: int | None = None
     if manifest.backend == "vllm-metal":
         largest = max(manifest.batch_sizes)
         capacity = (
@@ -204,14 +206,16 @@ def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -
             if manifest.engine is not None
             else max(DEFAULT_MAX_NUM_SEQS, largest)
         )
-    return open_backend(
-        manifest.backend,
-        model=manifest.model,
-        diverge_at=None,
-        max_num_seqs=capacity,
-        legacy_qmm="vllm_metal.qmm" in manifest.invariant.swapped_ops,
-        worker_ops=worker_operators(manifest.invariant.swapped_ops),
-    )
+        return open_backend(
+            manifest.backend,
+            model=manifest.model,
+            diverge_at=None,
+            max_num_seqs=capacity,
+            vllm_limits=VllmLimits.from_env(dict(manifest.env)),
+            legacy_qmm="vllm_metal.qmm" in manifest.invariant.swapped_ops,
+            worker_ops=worker_operators(manifest.invariant.swapped_ops),
+        )
+    return open_backend(manifest.backend, model=manifest.model, diverge_at=None)
 
 
 def _format_revision(revision: PackageRevision) -> str:

@@ -204,6 +204,7 @@ def test_moved_sweep_cell_replays_from_its_saved_prompt_corpus(tmp_path: Path) -
     replayed, repeated = matrix.read_run(out)
     assert replayed.prompts_sha256 == original.prompts_sha256
     assert original.fake is not None and original.fake == replayed.fake
+    assert {row.prompt_tokens for row in repeated} == {entry["cell"]["length"]}
     assert [(r.prompt_id, r.batch_size, r.slot, r.completion) for r in repeated] == [
         (r.prompt_id, r.batch_size, r.slot, r.completion) for r in rows
     ]

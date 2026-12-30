@@ -1,12 +1,13 @@
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
-from mbi import sweep_report
+from mbi import sweep, sweep_report
+from mbi.backends.fake import FakeBackend
 from mbi.cli import main
 from mbi.store import read_run
-from mbi.sweep_report import write_sweep_report
+from mbi.sweep_report import CellResult, render_sweep_report, write_sweep_report
 from mbi.types import RepeatControl
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "quick.toml"
@@ -27,6 +28,7 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
         assert 0.0 < row["ci_low"] < 1.0
         assert row["ci_high"] == 1.0
         assert row["repeat_control"] == []
+        assert row["first_divergence_histogram"] == {}
 
     md = (tmp_path / "sweep-report.md").read_text(encoding="utf-8")
     assert "small sample (n < 100) in 8/8 cells" in md
@@ -52,3 +54,20 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     md_ctrl = (tmp_path / "sweep-report.md").read_text(encoding="utf-8")
     assert "## Repeat control" in md_ctrl
     assert "6/6 (95% CI 61.0-100.0)" in md_ctrl
+    restored = [CellResult.from_dict(row) for row in rows_ctrl]
+    assert restored[0].repeat_control[0].matches == 6
+    assert json.loads(json.dumps([asdict(result) for result in restored])) == rows_ctrl
+    assert render_sweep_report(restored) == md_ctrl
+
+
+def test_sweep_report_counts_first_divergence_by_output_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sweep, "open_backend", lambda *args, **kwargs: FakeBackend(diverge_at=2))
+    assert main(["sweep", str(CONFIG), "--out", str(tmp_path)]) == 0
+    assert write_sweep_report(tmp_path) == 8
+    rows = json.loads((tmp_path / "sweep-report.json").read_text(encoding="utf-8"))
+    for row in rows:
+        result = CellResult.from_dict(row)
+        expected = {} if result.cell.batch_size == 1 else {"2": 3}
+        assert result.first_divergence_histogram == expected

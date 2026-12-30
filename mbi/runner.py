@@ -17,6 +17,7 @@ from mbi.backends.base import (
     ReportsHttp,
     ReportsInvariant,
 )
+from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import file_sha256, load_prompts
@@ -40,6 +41,7 @@ def sweep(
     sampling: Sampling,
     limit: int | None = None,
     repeat_control: int = 0,
+    bucket_length: int | None = None,
 ) -> tuple[Generation, ...]:
     if repeat_control < 0:
         raise ValueError("repeat_control must be nonnegative")
@@ -75,7 +77,7 @@ def sweep(
                         completion=chosen,
                         latency_s=latency,
                         output_tokens=chosen.output_count,
-                        prompt_tokens=None,
+                        prompt_tokens=bucket_length,
                         repeat_control=control,
                     )
                 )
@@ -127,6 +129,7 @@ def run_to_path(
     limit: int | None,
     created_at: str | None = None,
     repeat_control: int = 0,
+    bucket_length: int | None = None,
 ) -> tuple[RunManifest, tuple[Generation, ...]]:
     prompts = load_prompts(prompts_path)
     records = sweep(
@@ -137,6 +140,7 @@ def run_to_path(
         sampling=sampling,
         limit=limit,
         repeat_control=repeat_control,
+        bucket_length=bucket_length,
     )
     counted = len(prompts if limit is None else prompts[:limit])
     manifest = collect_manifest(
@@ -153,6 +157,8 @@ def run_to_path(
         repeat_control=repeat_control,
     )
     manifest = with_backend_settings(manifest, backend, records)
+    if isinstance(backend, VllmMetalBackend):
+        manifest = replace(manifest, env=backend.limits.manifest_env(manifest.env))
     write_run(out, manifest, records)
     return manifest, records
 

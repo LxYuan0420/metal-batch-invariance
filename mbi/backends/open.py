@@ -5,7 +5,7 @@ from __future__ import annotations
 from mbi.backends.base import Backend
 from mbi.backends.fake import FakeBackend
 from mbi.backends.mlx_lm import MlxLmBackend
-from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmMetalBackend
+from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, VllmMetalBackend
 
 
 def open_backend(
@@ -20,6 +20,7 @@ def open_backend(
     http_mode: str | None = None,
     legacy_qmm: bool = False,
     worker_ops: tuple[str, ...] = (),
+    vllm_limits: VllmLimits | None = None,
 ) -> Backend:
     if max_num_seqs is not None and name != "vllm-metal":
         raise ValueError("--max-num-seqs requires --backend vllm-metal")
@@ -42,7 +43,11 @@ def open_backend(
     if name == "vllm-metal":
         capacity = DEFAULT_MAX_NUM_SEQS if max_num_seqs is None else max_num_seqs
         return VllmMetalBackend(
-            model, max_num_seqs=capacity, legacy_qmm=legacy_qmm, worker_ops=worker_ops
+            model,
+            max_num_seqs=capacity,
+            legacy_qmm=legacy_qmm,
+            worker_ops=worker_ops,
+            limits=vllm_limits,
         )
     if name == "mlx-lm":
         return MlxLmBackend(model)
