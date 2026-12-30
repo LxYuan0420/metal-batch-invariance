@@ -23,6 +23,8 @@ htmlcov/
 runs/
 results/**
 !results/README.md
+!results/qsa-m2-max.md
+!results/qsa-m2-max.json
 !results/projection-cost-m2-max-mlx-0.32.5.json.gz
 !results/projection-cost-m2-max-mlx-0.32.5.md
 !results/projection-cost-m2-max-mlx-0.32.5.png

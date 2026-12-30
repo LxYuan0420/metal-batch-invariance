@@ -323,6 +323,13 @@ the four cache comparisons. Add `--timing` to measure throughput.
 uv run --extra metal python -m examples.bench_prefill --model "$MODEL" --fixed-projections --pad-short
 ```
 
+### Qwen sparse attention on M2 Max
+
+With two decode requests, a longer neighbor changed eight FP16 values
+and one BF16 value in the same target. Holding the KV split count fixed
+restored all 4,096 values in each dtype.
+[Reproduce the comparison without a checkpoint](qsa-m2-max.md)
+
 ### Native paged decode on M2 Max
 
 At 512 tokens, every batched result matched its single-request output. From

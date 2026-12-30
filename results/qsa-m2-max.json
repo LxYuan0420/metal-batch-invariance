@@ -1,0 +1,190 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "runtime": {
+    "mlx_version": "0.32.4",
+    "source_sha": "36969c094354086e15d2a327a9c50feb20b9cf11",
+    "source_kind": "release_tag",
+    "architecture": "applegpu_g14s",
+    "device_name": "Apple M2 Max",
+    "mlx_metal_version": "0.32.4"
+  },
+  "source_sha256": {
+    "qsa.py": "7c8085b7df92d104d1077abcee6a003414dc5fae5b24e23904c539d84348e869",
+    "attention": "959e6a9dc453c9f9f1ab7ecf8af50f7393e2c8f69bafb94d61fc6f854805a6a5",
+    "reduce": "b2b1fd756718d0272d5c34218e2f9246de421f030f87f811ee37efda03a67b17"
+  },
+  "seed": 2049,
+  "context": 2305,
+  "results": {
+    "float16": [
+      {
+        "case": "solo",
+        "rows": 1,
+        "slot": 0,
+        "splits": 32,
+        "solo_splits": 32,
+        "changed_with_solo_splits": null,
+        "changed_words": 0,
+        "total_words": 4096,
+        "max_abs_vs_solo": 0.0,
+        "max_abs_vs_fp64": 4.484136098262259e-05,
+        "first_difference": null
+      },
+      {
+        "case": "short_neighbor",
+        "rows": 2,
+        "slot": 0,
+        "splits": 32,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 0,
+        "total_words": 4096,
+        "max_abs_vs_solo": 0.0,
+        "max_abs_vs_fp64": 4.484136098262259e-05,
+        "first_difference": null
+      },
+      {
+        "case": "long_neighbor",
+        "rows": 2,
+        "slot": 0,
+        "splits": 16,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 8,
+        "total_words": 4096,
+        "max_abs_vs_solo": 6.103515625e-05,
+        "max_abs_vs_fp64": 4.484136098262259e-05,
+        "first_difference": {
+          "head": 1,
+          "channel": 8,
+          "solo": -0.0004634857177734375,
+          "batch": -0.00046324729919433594,
+          "fp64": -0.0004633693469125277
+        }
+      },
+      {
+        "case": "long_neighbor_first",
+        "rows": 2,
+        "slot": 1,
+        "splits": 16,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 8,
+        "total_words": 4096,
+        "max_abs_vs_solo": 6.103515625e-05,
+        "max_abs_vs_fp64": 4.484136098262259e-05,
+        "first_difference": {
+          "head": 1,
+          "channel": 8,
+          "solo": -0.0004634857177734375,
+          "batch": -0.00046324729919433594,
+          "fp64": -0.0004633693469125277
+        }
+      },
+      {
+        "case": "mixed",
+        "rows": 32,
+        "slot": 0,
+        "splits": 1,
+        "solo_splits": 32,
+        "changed_with_solo_splits": null,
+        "changed_words": 11,
+        "total_words": 4096,
+        "max_abs_vs_solo": 6.103515625e-05,
+        "max_abs_vs_fp64": 4.484136098262259e-05,
+        "first_difference": {
+          "head": 2,
+          "channel": 22,
+          "solo": 0.00258636474609375,
+          "batch": 0.0025882720947265625,
+          "fp64": 0.0025872422178074544
+        }
+      }
+    ],
+    "bfloat16": [
+      {
+        "case": "solo",
+        "rows": 1,
+        "slot": 0,
+        "splits": 32,
+        "solo_splits": 32,
+        "changed_with_solo_splits": null,
+        "changed_words": 0,
+        "total_words": 4096,
+        "max_abs_vs_solo": 0.0,
+        "max_abs_vs_fp64": 0.0004372920829538718,
+        "first_difference": null
+      },
+      {
+        "case": "short_neighbor",
+        "rows": 2,
+        "slot": 0,
+        "splits": 32,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 0,
+        "total_words": 4096,
+        "max_abs_vs_solo": 0.0,
+        "max_abs_vs_fp64": 0.0004372920829538718,
+        "first_difference": null
+      },
+      {
+        "case": "long_neighbor",
+        "rows": 2,
+        "slot": 0,
+        "splits": 16,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 1,
+        "total_words": 4096,
+        "max_abs_vs_solo": 7.62939453125e-06,
+        "max_abs_vs_fp64": 0.0004372920829538718,
+        "first_difference": {
+          "head": 11,
+          "channel": 102,
+          "solo": 0.0015869140625,
+          "batch": 0.00159454345703125,
+          "fp64": 0.0015907219244341115
+        }
+      },
+      {
+        "case": "long_neighbor_first",
+        "rows": 2,
+        "slot": 1,
+        "splits": 16,
+        "solo_splits": 32,
+        "changed_with_solo_splits": 0,
+        "changed_words": 1,
+        "total_words": 4096,
+        "max_abs_vs_solo": 7.62939453125e-06,
+        "max_abs_vs_fp64": 0.0004372920829538718,
+        "first_difference": {
+          "head": 11,
+          "channel": 102,
+          "solo": 0.0015869140625,
+          "batch": 0.00159454345703125,
+          "fp64": 0.0015907219244341115
+        }
+      },
+      {
+        "case": "mixed",
+        "rows": 32,
+        "slot": 0,
+        "splits": 1,
+        "solo_splits": 32,
+        "changed_with_solo_splits": null,
+        "changed_words": 3,
+        "total_words": 4096,
+        "max_abs_vs_solo": 1.52587890625e-05,
+        "max_abs_vs_fp64": 0.0004372920829538718,
+        "first_difference": {
+          "head": 1,
+          "channel": 5,
+          "solo": 0.0024261474609375,
+          "batch": 0.00244140625,
+          "fp64": 0.0024337733174443193
+        }
+      }
+    ]
+  }
+}
