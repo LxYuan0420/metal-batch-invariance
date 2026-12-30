@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare a greedy request alone and with staggered arrivals during chunked prefill and decode. The saved worker traces can be checked on a CPU.
+
 - Add a checkpoint-free Qwen sparse attention probe with isolated Metal replay, a fixed split-count control and an independent FP64 reference.
 
 - Measure paired stock and invariant vLLM-Metal generation with `mbi perf --compare`. Each trial excludes worker startup, warmups and teardown.

@@ -26,6 +26,8 @@ results/**
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
 !results/mlx-invariant-qmm-m2-max-7666ea5.json.gz
+!results/staggered-m2-max.md
+!results/staggered-m2-max.jsonl.gz
 !results/projection-cost-m2-max-mlx-0.32.5.json.gz
 !results/projection-cost-m2-max-mlx-0.32.5.md
 !results/projection-cost-m2-max-mlx-0.32.5.png

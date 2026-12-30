@@ -143,6 +143,41 @@ python -m mbi report runs/vllm.jsonl --report runs/vllm.md
 
 To measure the noise floor, pass `--repeat-control 3` to `mbi run`. This makes three additional calls with each original batch. `mbi report` shows how many complete batches matched, alongside confidence intervals for sequence agreement across prompts. Older runs have no measured repeat control.
 
+### Check arrivals during generation
+
+The [staggered-request experiment](examples/staggered.py) uses an offline
+0.34.0 Metal worker and a local Qwen2.5-0.5B-Instruct 4-bit checkpoint.
+On an Apple M2 Max, [all 200 probes](results/staggered-m2-max.md) matched
+their solo token sequences across staggered arrivals. The experiment
+uses synthetic input IDs and compares within each scheduler budget.
+Set `MODEL` to the snapshot directory.
+
+```bash
+python -m examples.staggered --model "$MODEL" --out runs/staggered.jsonl
+```
+
+Each of 200 seeds chooses a probe and two neighbors. The first shares the
+initial prefill. The second joins during decoding, prefills in chunks and
+finishes before the probe. Each comparison uses the same worker and token
+budget for solo and mixed execution. The budgets cycle through 16, 32 and
+48 tokens per step. Prefix caching and asynchronous scheduling are off.
+
+The command checks actual worker steps and compares all 12 generated probe
+tokens. It exits with an error for incomplete coverage or unequal tokens.
+The JSONL records input IDs, arrivals, observed chunks, decode groups, both
+outputs and the runtime. To replay a failing seed with the same checkpoint
+and software, use a new output file.
+
+```bash
+python -m examples.staggered --model "$MODEL" --seed "$SEED" --scenarios 1 \
+  --out runs/staggered-replay.jsonl
+```
+
+A single-seed replay starts a new worker. If it passes after a failure
+in a longer run, repeat the original seed range to reproduce earlier
+cache allocations. Each record includes the worker's first seed and a
+configuration digest. Use the same weight revision for both runs.
+
 ## Configurable sweeps
 
 ```sh
