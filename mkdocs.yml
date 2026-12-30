@@ -35,6 +35,7 @@ nav:
       - Kernel row invariance: reference/invariance-spec.md
       - Run JSONL schema: reference/run-schema.md
       - Invariant operation registry: reference/invariant-mode.md
+      - Invariant mode startup checks: reference/support-matrix.md
   - Explanation:
       - explanation/index.md
       - Architecture: architecture.md

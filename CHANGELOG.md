@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check model and weight formats before the first invariant vLLM-Metal request. Unsupported configurations require an explicit opt-in.
+
 - Trace the target prompt's last real token at each native paged transformer block with `mbi bisect --backend vllm-metal`.
 
 - Add a one-token paged attention prototype that merges 512-token partitions in a fixed order. Compare it with native decode on the same resident KV cache.

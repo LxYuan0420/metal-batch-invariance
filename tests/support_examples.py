@@ -1,0 +1,105 @@
+"""Render the startup policy without importing vLLM or loading a checkpoint."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+
+from mbi.invariant.support import (
+    AFFINE_BITS,
+    AFFINE_GROUPS,
+    ALLOW_UNSUPPORTED,
+    MODEL_TYPES,
+    supports_batch_invariance,
+)
+
+_TESTS = (
+    "https://github.com/LxYuan0420/metal-batch-invariance/blob/main/tests/test_support_matrix.py"
+)
+
+
+@dataclass
+class Model:
+    hf_config: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(model_type="qwen2"))
+    dtype: object = "torch.bfloat16"
+    quantization: str | None = None
+    is_moe: bool = False
+    is_hybrid: bool = False
+    use_mla: bool = False
+    is_multimodal_model: bool = False
+    sliding_window: int | None = None
+
+    def get_sliding_window(self) -> int | None:
+        return self.sliding_window
+
+
+REFUSALS = (
+    (Model(is_moe=True), "MoE"),
+    (Model(is_hybrid=True), "GDN"),
+    (Model(use_mla=True), "MLA"),
+    (Model(is_multimodal_model=True), "multimodal"),
+    (Model(sliding_window=4096), "sliding-window"),
+    (Model(quantization="gguf"), "gguf"),
+    (
+        Model(
+            hf_config=SimpleNamespace(
+                model_type="llama", quantization_config={"quant_method": "fp8"}
+            )
+        ),
+        "quantization method",
+    ),
+    (Model(dtype="torch.float16"), "float16"),
+    (Model(hf_config=SimpleNamespace(model_type="custom")), "custom"),
+)
+
+
+def _row(model: Model, test: str, weights: dict[str, int] | None = None) -> str:
+    """Resolve an example through the same checks as an offline engine."""
+    allowed, reason = supports_batch_invariance(model, weights)
+    status = "Eligible" if allowed else "Refused"
+    return f"| {reason} | {status} | [`{test}`]({_TESTS}) |"
+
+
+def render() -> str:
+    """Generate the reference from the model examples and the accepted formats."""
+    families = ", ".join(f"`{name}`" for name in MODEL_TYPES)
+    rows = [_row(Model(), "test_dense_bfloat16")]
+    for bits in AFFINE_BITS:
+        for group in AFFINE_GROUPS:
+            weights = {"bits": bits, "group_size": group}
+            rows.append(_row(Model(), "test_affine_weights", weights))
+    for model, _reason in REFUSALS:
+        rows.append(_row(model, "test_refusal_exposes_the_reason"))
+    table = "\n".join(rows)
+    return f"""---
+quadrant: reference
+---
+
+# Invariant mode startup checks
+
+<!-- Regenerate with uv run python tests/support_examples.py > docs/reference/support-matrix.md -->
+
+The offline vLLM-Metal backend checks the resolved model after engine creation
+and before the first invariant request. Stock runs skip this check.
+Eligible configurations use {families} with full attention, bfloat16
+activations and one of the weight formats below. Unknown families, mixed
+quantization, per-layer overrides and other formats are refused.
+
+| Weight format or reason for refusal | Startup | Policy test |
+| --- | --- | --- |
+{table}
+
+Eligibility only permits a measurement. The tests linked here verify the
+startup decision. They do not establish token equality or that a separate
+worker installed the requested operations. Check the [registry](invariant-mode.md)
+and compare the target request with its solo run.
+
+For exploratory measurements, `{ALLOW_UNSUPPORTED}=1` permits an unsupported
+configuration with a warning. It cannot bypass the engine's own restrictions
+or enable missing kernels. Removing the override restores the check on a
+reused Python backend.
+"""
+
+
+if __name__ == "__main__":
+    print(render(), end="")

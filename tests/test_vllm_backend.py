@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from mbi import invariant
 from mbi.backends import vllm_metal
 from mbi.backends.vllm_metal import VllmMetalBackend, completion_from_output
 from mbi.cli import main
@@ -105,6 +106,7 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
                     scheduler_config=seen.scheduler,
                     model_config=SimpleNamespace(
                         model="toy",
+                        is_moe=True,
                         dtype="float16",
                         max_model_len=2048,
                         logprobs_mode="raw_logprobs",
@@ -181,6 +183,38 @@ def test_refuses_effective_prefix_caching(stub_engine: _EngineCalls) -> None:
     with pytest.raises(RuntimeError, match="enabled prefix caching"):
         VllmMetalBackend("toy").generate(["hello"], sampling=Sampling())
     assert stub_engine.calls == []
+    assert stub_engine.shutdowns == 1
+
+
+def test_unsupported_invariant_startup_closes_engine(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MBI_ALLOW_UNSUPPORTED", raising=False)
+    with invariant.use_invariant(), pytest.raises(ValueError, match="MoE"):
+        VllmMetalBackend("toy").generate(["hello"], sampling=Sampling())
+    assert stub_engine.calls == []
+    assert stub_engine.shutdowns == 1
+
+
+def test_invariant_guard_also_checks_reused_stock_engine(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = VllmMetalBackend("toy")
+    backend.prepare(1, Sampling())
+    monkeypatch.delenv("MBI_ALLOW_UNSUPPORTED", raising=False)
+    with invariant.use_invariant():
+        with pytest.raises(ValueError, match="MoE"):
+            backend.generate(["hello"], sampling=Sampling())
+        monkeypatch.setenv("MBI_ALLOW_UNSUPPORTED", "1")
+        with pytest.warns(UserWarning, match="MoE.*MBI_ALLOW_UNSUPPORTED=1") as warnings:
+            backend.generate(["hello"], sampling=Sampling())
+            backend.generate(["hello"], sampling=Sampling())
+        assert len(warnings) == 1
+        monkeypatch.delenv("MBI_ALLOW_UNSUPPORTED")
+        with pytest.raises(ValueError, match="MoE"):
+            backend.generate(["hello"], sampling=Sampling())
+    backend.close()
+    assert len(stub_engine.calls) == 2
     assert stub_engine.shutdowns == 1
 
 

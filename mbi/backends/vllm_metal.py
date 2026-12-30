@@ -11,9 +11,12 @@ import importlib
 import importlib.util
 import math
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
 from typing import Any
 
+from mbi import invariant
 from mbi.backends.base import batch_size
+from mbi.invariant.support import allow_unsupported, check_invariant_support
 from mbi.manifest import EngineManifest
 from mbi.types import Completion, Generation, Sampling, TokenLogprob
 
@@ -40,6 +43,7 @@ class VllmMetalBackend:
             )
         self.model = model
         self.max_num_seqs = max_num_seqs
+        self._checked_override: bool | None = None
         self._llm: Any = None  # The optional engine is imported only on this backend.
 
     def prepare(self, batch_size: int, sampling: Sampling) -> None:
@@ -98,9 +102,14 @@ class VllmMetalBackend:
         )
 
     def _engine(self) -> Any:
+        override = allow_unsupported() if invariant.is_enabled() else None
         if self._llm is None:
             llm_cls, _ = _vllm_symbols()
             self._llm = _open_engine(llm_cls, self.model, max_num_seqs=self.max_num_seqs)
+        elif override is not None and override != self._checked_override:
+            # Python callers can enter a new scope or revoke a previous opt-in.
+            check_invariant_support(self._llm.llm_engine.vllm_config.model_config)
+        self._checked_override = override
         return self._llm
 
 
@@ -109,9 +118,14 @@ def _open_engine(
 ) -> Any:
     """Start an offline engine and verify that every measured prefill runs uncached."""
     engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
-    if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
-        engine.llm_engine.engine_core.shutdown()
-        raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
+    with ExitStack() as cleanup:
+        cleanup.callback(engine.llm_engine.engine_core.shutdown)
+        config = engine.llm_engine.vllm_config
+        if config.cache_config.enable_prefix_caching:
+            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
+        if invariant.is_enabled():
+            check_invariant_support(config.model_config)
+        cleanup.pop_all()
     return engine
 
 

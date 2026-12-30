@@ -14,3 +14,4 @@ quadrant: reference
 | Which interfaces are stable? | [API stability](api-stability.md) |
 | What makes a kernel row invariant? | [Kernel row invariance](invariance-spec.md) |
 | Which operators were active? | [Invariant operation registry](invariant-mode.md) |
+| Which models can enter invariant mode? | [Startup checks](support-matrix.md) |
