@@ -48,8 +48,11 @@ compute the decode rows twice. RMSNorm, the sampler and prefill attention
 stay native. Token equality still needs a comparison with solo generation.
 
 At startup, look for one line per confirmed operation on stderr, such as
-`Enabled vllm_metal.qmm` and `Enabled vllm_metal.paged_decode`.
+`Enabled vllm_metal.qmm_tile32` and `Enabled vllm_metal.paged_decode`.
 The run records these names in `invariant.swapped_ops`. Workers must agree.
+The packed projection always uses 32 rows, including for solo generation.
+[Replay](cli.md) restores 16 rows for older `vllm_metal.qmm` recordings.
+The two schedules have distinct sweep identities.
 An unsupported model stops the run unless `MBI_ALLOW_UNSUPPORTED=1` is
 set. That override runs the unsupported model with stock operations and a
 warning. It cannot enable unsupported devices or cache layouts.

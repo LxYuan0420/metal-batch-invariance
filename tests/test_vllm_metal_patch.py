@@ -15,15 +15,37 @@ import pytest
 from mbi import invariant
 from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.invariant import ops
+from mbi.kernels import quantized
 from mbi.metal_probe import metal_status
 from mbi.types import Sampling
 
 from support_examples import Model
 
 
-def test_scoped_worker_restores_hidden_projection(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("operation", "expected_blocks", "options"),
+    [
+        ("matmul", None, {}),
+        ("qmm_tile32", [32], {}),
+        ("qmm", [16, 16], {"mbi_legacy_qmm": True}),
+    ],
+)
+def test_scoped_worker_restores_hidden_projection(
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    expected_blocks: list[int] | None,
+    options: dict[str, bool],
+) -> None:
     class Linear:
         weight = np.eye(4, dtype=np.float16)
+
+    class QuantizedLinear(dict[str, Any]):
+        mode = "affine"
+        group_size = 64
+        bits = 4
+        weight = np.zeros((4, 8), dtype=np.uint32)
+        scales = np.ones((4, 1), dtype=np.float16)
+        biases = np.zeros_like(scales)
 
     class Llama:
         __module__ = "mlx_lm.models.llama"
@@ -32,7 +54,7 @@ def test_scoped_worker_restores_hidden_projection(monkeypatch: pytest.MonkeyPatc
         def named_modules(self) -> list[tuple[str, Any]]:
             return [("", self), ("attn", owner), ("attn.k_proj", owner["k_proj"])]
 
-    original = Linear()
+    original = Linear() if expected_blocks is None else QuantizedLinear()
     owner: dict[str, Any] = {"k_proj": original}
     model = Llama()
     config = Model()
@@ -45,7 +67,7 @@ def test_scoped_worker_restores_hidden_projection(monkeypatch: pytest.MonkeyPatc
     native.__dict__["paged_attention_primitive"] = primitive
 
     class Base:
-        vllm_config = SimpleNamespace(model_config=config)
+        vllm_config = SimpleNamespace(model_config=config, additional_config=options)
         model_runner = SimpleNamespace(paged_attention_runtime=SimpleNamespace(kv_cache=cache))
         closed = False
 
@@ -65,11 +87,27 @@ def test_scoped_worker_restores_hidden_projection(monkeypatch: pytest.MonkeyPatc
     nn = SimpleNamespace(
         Module=object,
         Linear=Linear,
-        QuantizedLinear=type(None),
+        QuantizedLinear=QuantizedLinear,
         Embedding=object,
         QuantizedEmbedding=object,
     )
-    modules = {"mlx.nn": nn, "mlx.core": SimpleNamespace(float16=np.float16, bfloat16=object())}
+    blocks: list[int] = []
+
+    def capture(x: np.ndarray, *weights: Any, **kwargs: Any) -> np.ndarray:
+        blocks.append(len(x))
+        return x[:, :4]
+
+    mx = SimpleNamespace(
+        float16=np.float16,
+        bfloat16=object(),
+        uint32=np.uint32,
+        contiguous=np.ascontiguousarray,
+        pad=np.pad,
+        concatenate=np.concatenate,
+        quantized_matmul=capture,
+    )
+    modules = {"mlx.nn": nn, "mlx.core": mx}
+    monkeypatch.setattr(quantized, "import_module", modules.__getitem__)
     monkeypatch.setattr(ops, "import_module", modules.__getitem__)
     monkeypatch.setitem(sys.modules, "vllm_metal.v1.worker", SimpleNamespace(MetalWorker=Base))
     capabilities = {"decode_routing_metadata": True}
@@ -80,9 +118,16 @@ def test_scoped_worker_restores_hidden_projection(monkeypatch: pytest.MonkeyPatc
     worker_type = runpy.run_module("mbi.vllm_metal_patch")["InvariantWorker"]
     worker = worker_type()
     worker.load_model()
-    assert worker.mbi_operations() == ("matmul", "paged_decode")
+    assert worker.mbi_operations() == (operation, "paged_decode")
     bound = model.named_modules()[-1][1]
     assert bound is not original and bound.out_features == 4
+    if expected_blocks is not None:
+        x = np.arange(17 * 64, dtype=np.float16).reshape(1, 17, 64)
+        np.testing.assert_array_equal(bound(x[:, :1]), x[:, :1, :4])
+        assert blocks == expected_blocks[:1]
+        blocks.clear()
+        np.testing.assert_array_equal(bound(x), x[..., :4])
+        assert blocks == expected_blocks
     assert worker.execute_model("schedule")
     assert native.paged_attention_primitive is primitive
     capabilities["decode_routing_metadata"] = False
@@ -124,4 +169,4 @@ def test_native_worker_reports_effective_operations() -> None:
         assert len(result) == 2 and all(len(row.token_ids) >= 2 for row in result)
         names = backend.invariant_manifest().swapped_ops
         assert "vllm_metal.paged_decode" in names
-        assert set(names) & {"vllm_metal.matmul", "vllm_metal.qmm"}
+        assert set(names) & {"vllm_metal.matmul", "vllm_metal.qmm_tile32"}

@@ -75,7 +75,9 @@ may change. Use the run JSONL contract for long-lived data integrations.
   Use `fixed_paged_decode` from `mbi.kernels.paged_decode` for one-token attention.
   Metal callers can import `locked_matmul` and its capability predicate
   `supports_matmul` from `mbi.kernels.metal_ops`. Compare affine projections with
-  `invariant_qmm` from `mbi.kernels.quantized`.
+  `invariant_qmm` from `mbi.kernels.quantized`. Keep `tile_rows` fixed
+  across inputs. Its default is 16. The [worker schedule](invariant-mode.md#offline-vllm-metal-workers)
+  is selected separately.
   Other Python modules and unlisted names are implementation details.
 
 ## Run files
@@ -83,7 +85,7 @@ may change. Use the run JSONL contract for long-lived data integrations.
 Run JSONL uses its own `MAJOR.MINOR` version in the manifest's `schema_version`
 field. A schema minor adds features while preserving readability of older
 files in that major. An incompatible file-format change requires a new schema
-major. Today's writer emits `"1.3"`. The reader accepts `"1.0"` through
-`"1.3"` and treats the legacy integer `1` as `"1.0"`. It rejects a newer
+major. Today's writer emits `"1.4"`. The reader accepts `"1.0"` through
+`"1.4"` and treats the legacy integer `1` as `"1.0"`. It rejects a newer
 minor or an unknown major. Upgrade the reader before consuming files from a
 newer schema. [Run JSONL schema](run-schema.md)

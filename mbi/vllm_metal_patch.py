@@ -13,8 +13,12 @@ from typing import Any
 from mbi.invariant.ops import ProjectionPlan
 from mbi.invariant.paged import paged_scope
 from mbi.invariant.support import supports_batch_invariance
+from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows
 
 MetalWorker = import_module("vllm_metal.v1.worker").MetalWorker
+
+# One packed projection at batch 32. The same schedule must also handle solo.
+_WORKER_TILE_ROWS: TileRows = 32
 
 
 class InvariantWorker(MetalWorker):
@@ -31,9 +35,14 @@ class InvariantWorker(MetalWorker):
             return
         plan = ProjectionPlan(self.get_model())
         names = plan.select(())
+        # Older manifests used 16-row tiles for every projection.
+        legacy = self.vllm_config.additional_config.get("mbi_legacy_qmm", False)
+        tile_rows = DEFAULT_TILE_ROWS if legacy else _WORKER_TILE_ROWS
         with ExitStack() as bindings:
-            bindings.enter_context(plan.bind(names))
-            self._operations = (*names, "paged_decode")
+            bindings.enter_context(plan.bind(names, qmm_tile_rows=tile_rows))
+            qmm = "qmm" if legacy else f"qmm_tile{tile_rows}"
+            labels = (qmm if name == "qmm" else name for name in names)
+            self._operations = (*labels, "paged_decode")
             self._bindings = bindings.pop_all()
 
     def mbi_operations(self) -> tuple[str, ...]:

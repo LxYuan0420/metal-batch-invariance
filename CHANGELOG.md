@@ -4,6 +4,8 @@
 
 - Enable fixed projections and one-token paged decode in eligible offline vLLM-Metal workers with `VLLM_BATCH_INVARIANT=1`. Runs and sweeps record the operations confirmed by the workers.
 
+- Use fixed 32-row affine projections in new invariant Metal workers. Replay retains the original 16-row schedule for `vllm_metal.qmm` recordings.
+
 - Compare estimated projection costs with measured MLX-LM decode latency using `mbi bench --compare-invariant --model MODEL`.
 
 - Add `mbi ablate` to compare MLX-LM projection subsets with stock sampling and replay each measurement from its manifest.

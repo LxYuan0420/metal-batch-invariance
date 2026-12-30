@@ -9,7 +9,7 @@ from typing import Any
 
 from mbi import invariant
 from mbi.kernels.metal_ops import locked_matmul
-from mbi.kernels.quantized import invariant_qmm, validate_affine_format
+from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_affine_format
 
 PROJECTIONS = ("matmul", "qmm")
 _SUPPORTED_MODELS = {"mlx_lm.models.llama", "mlx_lm.models.qwen2", "mlx_lm.models.qwen3"}
@@ -30,7 +30,7 @@ def parse_ops(spec: str) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
-def project(layer: Any, op: str, x: Any) -> Any:
+def project(layer: Any, op: str, x: Any, *, qmm_tile_rows: TileRows = DEFAULT_TILE_ROWS) -> Any:
     """Apply the fixed projection, including any output bias, and restore leading axes."""
     rows = x.reshape(-1, x.shape[-1])
     if op == "qmm":
@@ -40,6 +40,7 @@ def project(layer: Any, op: str, x: Any) -> Any:
             layer.scales,
             layer.biases,
             group_size=layer.group_size,
+            tile_rows=qmm_tile_rows,
             bits=layer.bits,
         )
     else:
@@ -109,7 +110,11 @@ class ProjectionPlan:
 
     @contextmanager
     def bind(
-        self, names: tuple[str, ...], *, observe: Callable[[Any, str, Any], None] | None = None
+        self,
+        names: tuple[str, ...],
+        *,
+        qmm_tile_rows: TileRows = DEFAULT_TILE_ROWS,
+        observe: Callable[[Any, str, Any], None] | None = None,
     ) -> Generator[None, None, None]:
         """Bind one loaded model in a worker or an isolated projection experiment."""
         if self.active:
@@ -139,7 +144,7 @@ class ProjectionPlan:
                 called.add(key)
                 if observe is not None:
                     observe(self.original, ops[key], x)
-                return project(self.original, ops[key], x)
+                return project(self.original, ops[key], x, qmm_tile_rows=qmm_tile_rows)
 
         targets = [entry for entry in self._bindings if ops[id(entry[2])] in names]
         try:

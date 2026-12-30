@@ -26,6 +26,11 @@ results/**
 !results/projection-cost-m2-max-mlx-0.32.5.json.gz
 !results/projection-cost-m2-max-mlx-0.32.5.md
 !results/projection-cost-m2-max-mlx-0.32.5.png
+!results/projection-schedules/
+!results/projection-schedules/README.md
+!results/projection-schedules/decode-schedules.json.gz
+!results/projection-schedules/tile32.jsonl.gz
+!results/projection-schedules/tile32-perf.json.gz
 !results/projection-ablation-m2-max-mlx-0.32.4.json.gz
 !results/prefill-cpu-m2-max-mlx-0.32.4.json
 !results/prefill-metal-m2-max-mlx-0.32.4.json.gz

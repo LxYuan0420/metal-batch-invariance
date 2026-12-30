@@ -17,6 +17,9 @@ from kernel_harness import assert_row_invariant, stock_must_fail
 Strategy = Literal["padded", "dequant_locked"]
 
 
+_SCHEDULES = [("padded", 16), ("padded", 32), ("dequant_locked", 16)]
+
+
 @pytest.fixture(scope="module")
 def mx() -> Any:
     available, reason = metal_status()
@@ -26,10 +29,12 @@ def mx() -> Any:
 
 
 @pytest.mark.metal
-@pytest.mark.parametrize("strategy", ["padded", "dequant_locked"])
+@pytest.mark.parametrize(("strategy", "tile_rows"), _SCHEDULES)
 @pytest.mark.parametrize("bits", [4, 8])
 @pytest.mark.parametrize("group", [32, 64, 128])
-def test_all_row_counts(mx: Any, strategy: Strategy, bits: int, group: int) -> None:
+def test_all_row_counts(
+    mx: Any, strategy: Strategy, tile_rows: Literal[16, 32], bits: int, group: int
+) -> None:
     # A different cyclic permutation at each M moves rows across tile boundaries.
     # Compare every output word with the corresponding row's own singleton.
     rng = np.random.default_rng(193)
@@ -40,7 +45,9 @@ def test_all_row_counts(mx: Any, strategy: Strategy, bits: int, group: int) -> N
         packed = mx.quantize(weight, group_size=group, bits=bits)
 
         def words(x: Any) -> np.ndarray:
-            result = invariant_qmm(x, *packed, group_size=group, bits=bits, strategy=strategy)
+            result = invariant_qmm(
+                x, *packed, group_size=group, bits=bits, strategy=strategy, tile_rows=tile_rows
+            )
             return np.asarray(output_bits(mx, result))
 
         expected = np.concatenate([words(inputs[i : i + 1]) for i in range(rows)])
@@ -53,8 +60,10 @@ def test_all_row_counts(mx: Any, strategy: Strategy, bits: int, group: int) -> N
 
 @pytest.mark.metal
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
-@pytest.mark.parametrize("strategy", ["padded", "dequant_locked"])
-def test_strided_affine_values_and_nan_neighbors(mx: Any, dtype: str, strategy: Strategy) -> None:
+@pytest.mark.parametrize(("strategy", "tile_rows"), _SCHEDULES)
+def test_strided_affine_values_and_nan_neighbors(
+    mx: Any, dtype: str, strategy: Strategy, tile_rows: Literal[16, 32]
+) -> None:
     # Construct known packed nibbles independently of MLX quantize/dequantize.
     # Dyadic scale/bias and small integer inputs keep these dot products exact.
     rng = np.random.default_rng(193)
@@ -70,12 +79,17 @@ def test_strided_affine_values_and_nan_neighbors(mx: Any, dtype: str, strategy: 
         scalar = getattr(mx, dtype)
         packed = mx.array(words), mx.array(scales, dtype=scalar), mx.array(biases, dtype=scalar)
         inputs = mx.array(x, dtype=scalar)[:, ::2]
-        options = {"group_size": group, "bits": 4, "strategy": strategy}
-        result = invariant_qmm(inputs, *packed, **options)
+
+        def project(rows: Any) -> Any:
+            return invariant_qmm(
+                rows, *packed, group_size=group, bits=4, strategy=strategy, tile_rows=tile_rows
+            )
+
+        result = project(inputs)
         expected = mx.array(x[:, ::2] @ dense.T, dtype=scalar)
         np.testing.assert_array_equal(output_bits(mx, result), output_bits(mx, expected))
         padded = mx.pad(inputs, ((0, 15), (0, 0)), constant_values=float("nan"))
-        poisoned = invariant_qmm(padded, *packed, **options)
+        poisoned = project(padded)
         np.testing.assert_array_equal(output_bits(mx, poisoned)[:17], output_bits(mx, result))
 
 
@@ -112,7 +126,8 @@ def test_recorded_qmm_dispatch_witness(mx: Any, arm: Any) -> None:
         assert_row_invariant(project, np.arange, [2, 14, 17, 33], probe_rows=[0])
 
 
-def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("tile_rows", [16, 32])
+def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch, tile_rows: Literal[16, 32]) -> None:
     """Observe every underlying dispatch shape, including a noncontiguous tail."""
     from types import SimpleNamespace
 
@@ -143,11 +158,13 @@ def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
     packed = np.zeros((1, 8), dtype=np.uint32), scales, scales
     for m in (0, 1, 16, 17, 32, 33):
         calls.clear()
-        out = invariant_qmm(x[:m], *packed, group_size=64, bits=4)
+        out = invariant_qmm(x[:m], *packed, group_size=64, bits=4, tile_rows=tile_rows)
         np.testing.assert_array_equal(out, x[:m, :1])
-        assert [block.shape for block in calls] == [(16, 64)] * ((m + 15) // 16)
-        if m % 16:
-            np.testing.assert_array_equal(calls[-1][m % 16 :], 0)
+        assert [block.shape for block in calls] == [(tile_rows, 64)] * (
+            (m + tile_rows - 1) // tile_rows
+        )
+        if m % tile_rows:
+            np.testing.assert_array_equal(calls[-1][m % tile_rows :], 0)
 
 
 def test_affine_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,6 +180,7 @@ def test_affine_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch)
     inputs: dict[str, Any] = dict(x=x, w=w, scales=scale, biases=scale, group_size=64, bits=4)
     cases: list[tuple[dict[str, Any], str]] = [
         ({"strategy": "unknown"}, "strategy"),
+        ({"tile_rows": 17}, "tile_rows"),
         ({"bits": 3}, "4 or 8"),
         ({"group_size": 16}, "group size"),
         ({"x": x[0]}, "two matrices"),

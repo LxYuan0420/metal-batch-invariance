@@ -93,6 +93,11 @@ uv run --extra metal mbi bench --compare-invariant --model "$MODEL" \
   --batch-sizes 1,2,8,32 --repeats 7 --out runs/cost.json
 ```
 
+The [projection schedule study](projection-schedules/README.md) compares
+16-row and 32-row tiles, two ways to share packed weights and the cost
+of a full engine run. It also tests whether a schedule can change with
+the batch size without changing the reference.
+
 ## Operators
 
 On an Apple M2 Max with 32 GiB of unified memory (macOS 27.2.1, MLX and

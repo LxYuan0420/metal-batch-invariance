@@ -359,8 +359,14 @@ def test_replay_forwards_vllm_settings_and_closes_backend(
             closed.append(True)
 
     def fake_open(
-        name: str, *, model: str | None, diverge_at: int | None, max_num_seqs: int | None = None
+        name: str,
+        *,
+        model: str | None,
+        diverge_at: int | None,
+        max_num_seqs: int | None = None,
+        legacy_qmm: bool = False,
     ) -> StubBackend:
+        assert not legacy_qmm
         opened.append(
             {
                 "name": name,

@@ -209,6 +209,7 @@ def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -
         model=manifest.model,
         diverge_at=None,
         max_num_seqs=capacity,
+        legacy_qmm="vllm_metal.qmm" in manifest.invariant.swapped_ops,
     )
 
 

@@ -61,7 +61,9 @@ class VllmMetalBackend:
 
     name = "vllm-metal"
 
-    def __init__(self, model: str, *, max_num_seqs: int = DEFAULT_MAX_NUM_SEQS) -> None:
+    def __init__(
+        self, model: str, *, max_num_seqs: int = DEFAULT_MAX_NUM_SEQS, legacy_qmm: bool = False
+    ) -> None:
         if not model:
             raise ValueError("vllm-metal requires a model id")
         if max_num_seqs < 1:
@@ -73,6 +75,7 @@ class VllmMetalBackend:
             )
         self.model = model
         self.max_num_seqs = max_num_seqs
+        self._legacy_qmm = legacy_qmm
         self._checked_override: bool | None = None
         self._operations: tuple[str, ...] = ()
         self._llm: Any = None  # The optional engine is imported only on this backend.
@@ -151,7 +154,7 @@ class VllmMetalBackend:
         if self._llm is None:
             llm_cls, _ = _vllm_symbols()
             self._llm, self._operations = _open_engine(
-                llm_cls, self.model, max_num_seqs=self.max_num_seqs
+                llm_cls, self.model, max_num_seqs=self.max_num_seqs, legacy_qmm=self._legacy_qmm
             )
         elif override is not None and override != self._checked_override:
             # Python callers can enter a new scope or revoke a previous opt-in.
@@ -161,7 +164,12 @@ class VllmMetalBackend:
 
 
 def _open_engine(
-    factory: Callable[..., Any], model: str, *, max_num_seqs: int, **options: Any
+    factory: Callable[..., Any],
+    model: str,
+    *,
+    max_num_seqs: int,
+    legacy_qmm: bool = False,
+    **options: Any,
 ) -> tuple[Any, tuple[str, ...]]:
     """Start an uncached engine and verify the bindings in its serving workers."""
     enabled = invariant.is_enabled()
@@ -172,6 +180,8 @@ def _open_engine(
         ):
             raise ValueError("invariant vLLM-Metal requires the MLX GPU backend")
         options["worker_cls"] = _WORKER
+        if legacy_qmm:
+            options["additional_config"] = {"mbi_legacy_qmm": True}
     engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
     with ExitStack() as cleanup:
         cleanup.callback(engine.llm_engine.engine_core.shutdown)

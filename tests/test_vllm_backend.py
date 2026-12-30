@@ -246,13 +246,16 @@ def test_invariant_guard_also_checks_reused_stock_engine(
     assert not stub_engine.startup_calls
 
 
+@pytest.mark.parametrize("qmm", ["qmm_tile32", "qmm"])
 def test_worker_replacements_follow_mode_and_replay(
+    qmm: str,
     stub_engine: _EngineCalls,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     stub_engine.model_settings = Model()
+    stub_engine.workers = ((qmm, "paged_decode"),)
     monkeypatch.setenv(invariant.ENV_VAR, " YES ")
     out = tmp_path / "run.jsonl"
     assert (
@@ -277,7 +280,7 @@ def test_worker_replacements_follow_mode_and_replay(
     )
     assert os.environ[invariant.ENV_VAR] == " YES "
     assert stub_engine.constructors[0]["worker_cls"] == "mbi.vllm_metal_patch.InvariantWorker"
-    expected = ("vllm_metal.paged_decode", "vllm_metal.qmm")
+    expected = ("vllm_metal.paged_decode", f"vllm_metal.{qmm}")
     manifest, rows = read_run(out)
     assert manifest.invariant.enabled and manifest.invariant.swapped_ops == expected
     logs = capsys.readouterr().err.splitlines()
@@ -287,6 +290,9 @@ def test_worker_replacements_follow_mode_and_replay(
     replay = tmp_path / "replay.jsonl"
     assert main(["replay", str(out), "--out", str(replay)]) == 0
     other, repeated = read_run(replay)
+    assert "additional_config" not in stub_engine.constructors[0]
+    expected_config = {"mbi_legacy_qmm": True} if qmm == "qmm" else None
+    assert stub_engine.constructors[1].get("additional_config") == expected_config
     assert other.invariant == manifest.invariant
     assert [r.completion for r in repeated] == [r.completion for r in rows]
     assert stub_engine.startup_calls == stub_engine.shutdowns == 2

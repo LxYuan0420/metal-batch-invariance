@@ -16,13 +16,17 @@ bits and groups of 32, 64 or 128 input features.
 
 | Strategy | Work per call | Cost to measure |
 | --- | --- | --- |
-| `padded` | Project each block of exactly 16 rows against the packed weights. Fill the last block with zero rows and return only real rows. | A singleton pays for 16 rows. Large batches need multiple launches and a join. |
+| `padded` | Use a fixed block of 16 or 32 rows against packed weights. Fill the last block with zeros and return only real rows. | A singleton pays for a full block. Large batches need multiple launches and a join. |
 | `dequant_locked` | Dequantize the weights and accumulate each output in ascending K order with the fixed-order dense kernel. | Each call materializes two bytes per weight and pays for one sequential fp32 reduction per output. |
 
 Rounding the entire batch up once would still let MLX see different row
 counts and choose different K partitions. Calling the packed operator on
-individual 16-row blocks fixes that dispatch input. At the measured shape the
-vector limit is 14, so MLX sees the matrix branch even for one real row.
+fixed-size blocks keeps that dispatch input constant. The offline Metal
+worker binds 32-row tiles at load time. Standalone MLX-LM and older
+worker replays use 16. [Decision](../adr/0003-quantized-projection.md)
+
+At the measured shape the vector limit is 14, so MLX sees the matrix
+branch even for one real row.
 Each strategy has its own singleton result. Changing a reduction order can
 change the rounded answer.
 

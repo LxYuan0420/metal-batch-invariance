@@ -6,14 +6,15 @@
 from __future__ import annotations
 
 from importlib import import_module
-from typing import Any, Literal
+from typing import Any, Literal, TypeAlias
 
 from .metal_ops import locked_matmul
 from .plan import tile_spans
 
 __all__ = ["invariant_qmm"]
 
-_TILE_ROWS = 16
+TileRows: TypeAlias = Literal[16, 32]
+DEFAULT_TILE_ROWS: TileRows = 16
 
 
 def validate_affine_format(group_size: int, bits: int) -> None:
@@ -31,16 +32,19 @@ def invariant_qmm(
     group_size: int,
     bits: int,
     strategy: Literal["padded", "dequant_locked"] = "padded",
+    tile_rows: int = DEFAULT_TILE_ROWS,
 ) -> Any:
     """Project x[M,K] with affine packed w[N,K*bits/32], returning x.dtype[M,N].
 
-    The padded strategy submits exactly 16 rows per MLX projection. The dense
+    Fix tile_rows for the lifetime of the model, including solo calls. The dense
     alternative materializes dequantized weights and uses a sequential fp32
     reduction. Each strategy defines its own singleton reference.
     """
     mx = import_module("mlx.core")
     if strategy not in ("padded", "dequant_locked"):
         raise ValueError(f"unknown invariant QMM strategy: {strategy!r}")
+    if tile_rows not in (16, 32):
+        raise ValueError("tile_rows must be 16 or 32")
     validate_affine_format(group_size, bits)
     if x.ndim != 2 or w.ndim != 2:
         raise ValueError("expected two matrices x[M,K] and packed w[N,K*bits/32]")
@@ -65,11 +69,11 @@ def invariant_qmm(
     # counts. Fix the physical M on every call, including each complete tile.
     w, scales, biases = mx.contiguous(w), mx.contiguous(scales), mx.contiguous(biases)
     tiles = []
-    for start, stop in tile_spans(m, _TILE_ROWS):
+    for start, stop in tile_spans(m, tile_rows):
         block = x[start:stop]
         rows = block.shape[0]
-        if rows < _TILE_ROWS:
-            block = mx.pad(block, ((0, _TILE_ROWS - rows), (0, 0)))
+        if rows < tile_rows:
+            block = mx.pad(block, ((0, tile_rows - rows), (0, 0)))
         result = mx.quantized_matmul(
             mx.contiguous(block),
             w,

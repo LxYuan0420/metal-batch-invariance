@@ -105,6 +105,11 @@ When enabled, each generation also stores a `repeat_control` object with integer
 
 ## Replaying a run
 
+For quantized Metal workers, `vllm_metal.qmm` preserves the original
+16-row schedule and `vllm_metal.qmm_tile32` selects 32 rows. Replay uses
+one schedule for every batch size. The operation name also distinguishes
+sweep cells that otherwise have the same settings.
+
 Projection ablation records model-local swaps as `mlx_lm.matmul` and
 `mlx_lm.qmm`. Replay installs those projections on the loaded model and
 keeps stock sampling. See [projection comparisons](invariant-mode.md#compare-projection-replacements).
