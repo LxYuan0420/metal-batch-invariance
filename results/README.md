@@ -280,3 +280,21 @@ mbi bisect --backend mlx-lm --model "$MODEL" --granularity op \
   --prompts data/prompts.jsonl --prompt-index 0 --batch-size 32 --slot 0 \
   --tol 0 --out runs/bisect-op.json
 ```
+
+### Engine and standalone prefill on M2 Max
+
+On Qwen2.5-0.5B-Instruct-4bit at `a5339a4`, the first difference between
+a single request and slot 0 of a 32-request batch appeared at **block 0**
+in both MLX-LM and vLLM-Metal. Each path compared the last real token
+of `p000` at zero tolerance. All 807 input IDs in the 32 prompts agreed
+between tokenizers, including the target's 16 tokens.
+
+MLX-LM padded on the right. The engine packed the prompts into one sequence
+and used paged attention. The worker observed all 32 requests together in
+the target's final prefill. A difference at the same block does not identify
+the operation responsible.
+
+The run used MLX 0.32.4, MLX-LM `4cfc64784` and vLLM-Metal 0.34.0 with
+a 2 GiB KV cache budget, a 2,112-token context limit and prefix caching
+disabled. The launcher set the budget and context limit at engine construction.
+[Both reports and runtime details](bisect-engine-m2-max-v0.34.0.json) · [Commands and interpretation](../docs/SPEC.md#layer-bisect)

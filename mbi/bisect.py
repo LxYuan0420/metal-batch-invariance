@@ -30,7 +30,7 @@ def first_diverging_layer(
     for index in range(limit):
         if left[index].index != right[index].index:
             return index
-        if _max_abs(left[index].values, right[index].values) > tol:
+        if _max_abs(left[index].values, right[index].values, name=left[index].name) > tol:
             return index
     if len(left) != len(right):
         return limit
@@ -64,12 +64,16 @@ class FakeLayerSource:
         return tuple(rows)
 
 
-def _max_abs(left: Sequence[float], right: Sequence[float]) -> float:
+def _max_abs(left: Sequence[float], right: Sequence[float], *, name: str) -> float:
     if len(left) != len(right):
         return float("inf")
-    if not left:
-        return 0.0
-    return max(abs(a - b) for a, b in zip(left, right, strict=True))
+    maximum = 0.0
+    for a, b in zip(left, right, strict=True):
+        distance = abs(a - b)
+        if not math.isfinite(distance):
+            raise ValueError(f"non-finite activation at {name}")
+        maximum = max(maximum, distance)
+    return maximum
 
 
 @dataclass(frozen=True)
@@ -92,12 +96,6 @@ def compare_ops(solo: Sequence[OpVector], grouped: Sequence[OpVector]) -> tuple[
             len(right.values),
         ):
             raise ValueError(f"incompatible solo and batched traces at {left.name} / {right.name}")
-        pairs = zip(left.values, right.values, strict=True)
-        distances = (abs(a - b) for a, b in pairs)
-        maximum = 0.0
-        for distance in distances:
-            if not math.isfinite(distance):
-                raise ValueError(f"non-finite activation at {left.name}")
-            maximum = max(maximum, distance)
+        maximum = _max_abs(left.values, right.values, name=left.name)
         result.append(OpComparison(left.name, left.dtype, left.words == right.words, maximum))
     return tuple(result)

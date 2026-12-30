@@ -28,6 +28,13 @@ def test_the_first_layer_past_tolerance_is_reported() -> None:
         first_diverging_layer(left, right, tol=-1)
 
 
+def test_nonfinite_hidden_state_cannot_report_an_equal_block() -> None:
+    left = (_layer(0, (0.0, 5.0)),)
+    right = (_layer(0, (0.0, float("nan"))),)
+    with pytest.raises(ValueError, match=r"non-finite activation at layer\.0"):
+        first_diverging_layer(left, right, tol=0.0)
+
+
 @given(width=st.integers(1, 6), layers=st.integers(1, 32), data=st.data())
 def test_a_single_edit_is_found_at_that_layer(width: int, layers: int, data: st.DataObject) -> None:
     flip = data.draw(st.integers(0, layers - 1))

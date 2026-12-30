@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Trace the target prompt's last real token at each native paged transformer block with `mbi bisect --backend vllm-metal`.
+
 - Add a one-token paged attention prototype that merges 512-token partitions in a fixed order. Compare it with native decode on the same resident KV cache.
 
 - Add a checkpoint-free attention padding probe and compare each MLX-LM prompt’s logical cache with its solo prefill.

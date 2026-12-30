@@ -199,7 +199,40 @@ are each compared with an independent one-row call on that exact input.
 
 ## Layer bisect
 
-`mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. vLLM's engine does not expose per-layer hidden states through `LLM.generate`; that path is not hooked.
+`mbi bisect` runs the prompt alone and inside a batch, captures the last real token's hidden state after each transformer block, and reports the first block whose max absolute difference exceeds the tolerance. The fake backend implements the hook in-process. The mlx-lm backend wraps `layers[i].__call__` on a loaded model. For native paged prefill, enable the diagnostic and select the engine backend.
+
+```bash
+MBI_VLLM_TRACE_LAYERS=1 mbi bisect --backend vllm-metal --model "$MODEL" \
+  --prompt-index 0 --batch-size 32 --slot 0 --tol 0 --out runs/engine-blocks.json
+mbi bisect --backend mlx-lm --model "$MODEL" \
+  --prompt-index 0 --batch-size 32 --slot 0 --tol 0 --out runs/mlx-blocks.json
+```
+
+Both reports use zero-based block indices. A null `first_layer` means the
+largest absolute difference at every measured block was within `--tol`. A
+non-finite activation raises an error that identifies the block.
+Compare `prompt_token_ids_sha256` before comparing the reported layers. This
+fingerprint hashes the ASCII compact JSON array of token IDs, including special
+tokens, for the target prompt.
+
+The engine diagnostic starts its own single-worker engine with prefix caching
+off. While enqueuing the cohort it holds the separate engine scheduler without
+clearing its cache. It arms the selected request ID before scheduling resumes,
+waits for that request's final prefill chunk and
+selects its last position from the packed hidden states. The engine's internal
+request ID must match the ID returned by the offline enqueue API and the
+external ID on the completed output. A prefix-cache hit on any request
+invalidates the comparison. The capture
+checks the number of requests in that forward and the physical slot of the
+probe. If the scheduler splits or reorders the cohort, the command reports
+the observed count or slot.
+The runner hook is removed after each arm. Ordinary generation uses the
+unmodified worker.
+
+The MLX-LM block probe uses a right-padded matrix. The engine packs query
+tokens into one sequence and routes attention through its paged KV cache.
+Matching token IDs establish that both paths saw the same logical probe.
+Their reduction schedules and the first observed difference can still differ.
 
 For Qwen2 and Llama blocks in MLX-LM, add `--granularity op` to capture the probe vector at ten points per block. They include the input norm, query/key/value projections, attention output immediately before the output projection, the output projection, the post-attention norm and the MLP gate/up/down projections. Taps run during causal prefill at the last real token in the selected row. Other block classes produce an unsupported-adapter error.
 

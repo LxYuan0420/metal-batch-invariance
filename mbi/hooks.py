@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Callable, Sequence
-from typing import Any, cast
+from contextlib import ExitStack
+from typing import Any, TypeVar, cast
+
+_Observed = TypeVar("_Observed")
 
 
 def trace_layers(
@@ -24,21 +27,29 @@ def trace_layers(
     `__call__` is looked up on the class, so the wrapper is installed there
     and filters by instance identity. Every class is restored afterwards.
     """
+    return observe_layer_outputs(
+        layers, forward, lambda out: hidden_vector(out, batch_index=batch_index, position=position)
+    )
+
+
+def observe_layer_outputs(
+    layers: Sequence[Any], forward: Callable[[], object], select: Callable[[Any], _Observed]
+) -> tuple[_Observed, ...]:
+    """Select from each block's real return value while preserving its call and bindings."""
     targets = {id(layer) for layer in layers}
-    captured: dict[int, tuple[float, ...]] = {}
-    originals: dict[type[Any], Callable[..., object]] = {}
-    for layer in layers:
-        cls = type(layer)
-        if cls in originals:
-            continue
-        original = cls.__call__
-        originals[cls] = original
-        cls.__call__ = _recording(original, targets, captured, batch_index, position)
-    try:
-        forward()
-    finally:
+    captured: dict[int, _Observed] = {}
+    originals = {type(layer): type(layer).__call__ for layer in layers}
+    with ExitStack() as stack:
         for cls, original in originals.items():
-            cls.__call__ = original
+            local = "__call__" in vars(cls)
+            cls.__call__ = _recording(original, targets, captured, select)
+            if local:
+                stack.callback(setattr, cls, "__call__", original)
+            else:
+                stack.callback(delattr, cls, "__call__")
+        forward()
+    if len(captured) != len(targets):
+        raise RuntimeError("model forward skipped a requested transformer block")
     return tuple(captured[id(layer)] for layer in layers)
 
 
@@ -118,14 +129,13 @@ def _is_number(value: object) -> bool:
 def _recording(
     original: Callable[..., object],
     targets: set[int],
-    captured: dict[int, tuple[float, ...]],
-    batch_index: int,
-    position: int,
+    captured: dict[int, _Observed],
+    select: Callable[[Any], _Observed],
 ) -> Callable[..., object]:
     def wrapped(self: object, *args: object, **kwargs: object) -> object:
         out = original(self, *args, **kwargs)
         if id(self) in targets:
-            captured[id(self)] = hidden_vector(out, batch_index=batch_index, position=position)
+            captured[id(self)] = select(out)
         return out
 
     return wrapped

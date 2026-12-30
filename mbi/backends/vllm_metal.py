@@ -98,19 +98,21 @@ class VllmMetalBackend:
         )
 
     def _engine(self) -> Any:
-        if self._llm is not None:
-            return self._llm
-        llm_cls, _params_cls = _vllm_symbols()
-        engine = llm_cls(
-            model=self.model,
-            max_num_seqs=self.max_num_seqs,
-            enable_prefix_caching=False,
-        )
-        self._llm = engine
-        if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
-            self.close()
-            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
-        return engine
+        if self._llm is None:
+            llm_cls, _ = _vllm_symbols()
+            self._llm = _open_engine(llm_cls, self.model, max_num_seqs=self.max_num_seqs)
+        return self._llm
+
+
+def _open_engine(
+    factory: Callable[..., Any], model: str, *, max_num_seqs: int, **options: Any
+) -> Any:
+    """Start an offline engine and verify that every measured prefill runs uncached."""
+    engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
+    if engine.llm_engine.vllm_config.cache_config.enable_prefix_caching:
+        engine.llm_engine.engine_core.shutdown()
+        raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
+    return engine
 
 
 def _check_capacity(size: int, name: str, limit: int) -> None:
@@ -129,9 +131,13 @@ def _admission_limits(scheduler: Any) -> tuple[int, int]:
     )
 
 
-def completion_from_output(output: object) -> Completion:
+def _check_uncached(output: object) -> None:
     if getattr(output, "num_cached_tokens", 0):
         raise ValueError("vLLM returned cached prompt tokens with prefix caching disabled")
+
+
+def completion_from_output(output: object) -> Completion:
+    _check_uncached(output)
     choices = getattr(output, "outputs", None)
     if not isinstance(choices, list) or not choices:
         raise ValueError("vLLM request has no completion")

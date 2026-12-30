@@ -8,7 +8,7 @@ quadrant: reference
 | --- | --- | --- | --- |
 | `fake` | CPU, base installation | Synthetic token IDs, chosen logprobs and up to two top logprobs | Exercise the harness, introduce a known divergence and test report generation. |
 | `mlx-lm` | Apple Silicon with MLX-LM and a compatible checkpoint | Generated token IDs and chosen logprobs | Compare rows in greedy text generation. Partial KL is unavailable. |
-| `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. |
+| `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. The block bisect can observe native paged prefill in an isolated worker. [Measurement spec](../SPEC.md#layer-bisect) |
 | `http` | OpenAI-compatible completions endpoint, base installation | Server-provided IDs, token pieces or decoded text, depending on response mode | Compare one request with concurrent requests sent to the same endpoint. |
 
 ## HTTP completions

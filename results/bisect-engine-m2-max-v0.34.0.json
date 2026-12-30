@@ -1,0 +1,78 @@
+{
+  "tokenizer_preflight": {
+    "rows": 32,
+    "tokens": 807,
+    "target_tokens": 16,
+    "cohort_sha256": "7846e36c9424a8f29c514d0ce4e9fdb1c6eab9f2fa43b19143ff5d00256c29cf",
+    "target_sha256": "f5e1115957bea50e3522b41554775ad4f6c645101745cb8703018e5757b86783"
+  },
+  "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+  "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+  "corpus_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+  "versions": {
+    "mlx": "0.32.4",
+    "mlx-metal": "0.32.4",
+    "mlx-lm": "0.32.3.dev12+g4cfc64784",
+    "vllm": "0.34.0+cpu",
+    "vllm-metal": "0.34.0"
+  },
+  "engine_kv_cache_bytes": 2147483648,
+  "engine_max_model_len": 2112,
+  "runtime": {
+    "chip": "Apple M2 Max",
+    "physical_memory_bytes": 34359738368,
+    "macos": "27.2.1",
+    "arch": "arm64",
+    "python": "3.12.7",
+    "mlx": {
+      "version": "0.32.4",
+      "release_tag_commit": "36969c094354086e15d2a327a9c50feb20b9cf11"
+    },
+    "mlx-lm": {
+      "version": "0.32.3.dev12+g4cfc64784",
+      "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+    },
+    "vllm": {
+      "version": "0.34.0+cpu",
+      "build_commit": "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"
+    },
+    "vllm-metal": {
+      "version": "0.34.0",
+      "release_tag_commit": "d1447c4a539b86166ae85293d269fbdfada47753",
+      "wheel": "vllm_metal-0.34.0-cp312-cp312-macosx_15_0_arm64.whl",
+      "wheel_sha256": "27141e0134e92358b494b3609df3a3f4be611852a9201b34ad7dbc0cbad8029f"
+    }
+  },
+  "first_block_matches": true,
+  "traces": {
+    "mlx-lm": {
+      "prompt_id": "p000",
+      "batch_size": 32,
+      "slot": 0,
+      "first_layer": 0,
+      "layer_name": "layer.0",
+      "tol": 0.0,
+      "backend": "mlx-lm",
+      "prompt_tokens": 16,
+      "prompt_token_ids_sha256": "f5e1115957bea50e3522b41554775ad4f6c645101745cb8703018e5757b86783"
+    },
+    "vllm-metal": {
+      "prompt_id": "p000",
+      "batch_size": 32,
+      "slot": 0,
+      "first_layer": 0,
+      "layer_name": "layer.0",
+      "tol": 0.0,
+      "backend": "vllm-metal",
+      "prompt_tokens": 16,
+      "prompt_token_ids_sha256": "f5e1115957bea50e3522b41554775ad4f6c645101745cb8703018e5757b86783"
+    }
+  },
+  "source_sha256": {
+    "mbi/engine_bisect.py": "97d5c25a6db1746f69d78d34ae79e6a83182f74c30dabe819eccb428a7e72188",
+    "mbi/hooks.py": "fff944b500ae9b6d4c508240be0019710ea98e255d3f8a374eef5a9a80ea449e",
+    "mbi/bisect.py": "8493cea20f36ac26165c18b3a0c61cebd2dd4c8ba1334fe899c9f0b1859aa93c",
+    "mbi/cli.py": "d1072038985e60db491b9b35d84447b5a967b5931d585db5312f38314a942b1e",
+    "mbi/backends/vllm_metal.py": "aa08c6fc688495859e0a926ee3b5952fc0c94d32536c6f02082eb0865329d763"
+  }
+}

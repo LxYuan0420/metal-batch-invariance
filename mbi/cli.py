@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -137,7 +138,7 @@ def _parser() -> argparse.ArgumentParser:
     bench.add_argument("--repeats", type=int, default=None)
     bench.add_argument("--out", type=Path, required=True)
     bisect = sub.add_parser("bisect", help="find the first diverging block or operation")
-    bisect.add_argument("--backend", default="fake", choices=("fake", "mlx-lm"))
+    bisect.add_argument("--backend", default="fake", choices=("fake", "mlx-lm", "vllm-metal"))
     bisect.add_argument("--model", default=None)
     bisect.add_argument("--granularity", choices=("block", "op"), default="block")
     bisect.add_argument("--prompts", type=Path, default=None)
@@ -462,8 +463,8 @@ def _cmd_bench(args: argparse.Namespace) -> int:
 
 
 def _cmd_bisect(args: argparse.Namespace) -> int:
-    if args.backend == "mlx-lm" and not args.model:
-        raise ValueError("--backend mlx-lm requires --model")
+    if args.backend in ("mlx-lm", "vllm-metal") and not args.model:
+        raise ValueError(f"--backend {args.backend} requires --model")
     prompts_path = repo_prompts_path() if args.prompts is None else Path(args.prompts)
     prompts = load_prompts(prompts_path)
     index = int(args.prompt_index)
@@ -479,6 +480,7 @@ def _cmd_bisect(args: argparse.Namespace) -> int:
             raise ValueError("--granularity op requires --backend mlx-lm")
         return _bisect_ops(args, batch, prompts[index].prompt_id, prompts_path)
     backend = str(args.backend)
+    probe_tokens: Sequence[int] | None = None
     if backend == "fake":
         source = FakeLayerSource(diverge_at=int(args.diverge_at))
         solo = source.capture([prompts[index].text])[0]
@@ -486,8 +488,13 @@ def _cmd_bisect(args: argparse.Namespace) -> int:
     elif backend == "mlx-lm":
         with closing(MlxLmBackend(args.model)) as engine:
             model, _, tokens = engine.prefill_inputs(batch)
-            solo = _mlx_blocks(model, [tokens[args.slot]], slot=0)
+            probe_tokens = tokens[args.slot]
+            solo = _mlx_blocks(model, [probe_tokens], slot=0)
             grouped = _mlx_blocks(model, tokens, slot=args.slot)
+    elif backend == "vllm-metal":
+        from mbi.engine_bisect import capture_engine_blocks
+
+        solo, grouped, probe_tokens = capture_engine_blocks(args.model, batch, slot=args.slot)
     else:
         raise ValueError(f"unknown backend {backend}")
     found = first_diverging_layer(solo, grouped, tol=float(args.tol))
@@ -500,6 +507,13 @@ def _cmd_bisect(args: argparse.Namespace) -> int:
         "layer_name": name,
         "tol": float(args.tol),
     }
+    if probe_tokens is not None:
+        encoded = json.dumps(list(probe_tokens), separators=(",", ":")).encode("ascii")
+        payload.update(
+            backend=backend,
+            prompt_tokens=len(probe_tokens),
+            prompt_token_ids_sha256=hashlib.sha256(encoded).hexdigest(),
+        )
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
