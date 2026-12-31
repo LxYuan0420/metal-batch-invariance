@@ -16,7 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
-from mbi import invariant
+from mbi import invariant, perf_budget
 from mbi.ablate import ablate
 from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
@@ -178,6 +178,9 @@ def _parser() -> argparse.ArgumentParser:
     modes = perf.add_mutually_exclusive_group()
     modes.add_argument("--mode", choices=("off", "on"))
     modes.add_argument("--compare", action="store_true", help="measure matched on/off repeats")
+    perf.add_argument(
+        "--budget", type=Path, help="check paired generation slowdown against a TOML budget"
+    )
     perf.add_argument(
         "--ops",
         help="time selected MLX-LM operations (e.g. solo_qmm,unpad) alone or with --compare",
@@ -388,7 +391,14 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     mode = args.mode or ("on" if requested is not None else "off")
     prompts_path = args.prompts or repo_prompts_path()
     outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
-    _check_destinations([prompts_path], outputs)
+    budget = None
+    inputs = [prompts_path]
+    if args.budget:
+        if not args.compare or args.backend == "fake":
+            raise ValueError("--budget requires --compare with mlx-lm or vllm-metal")
+        inputs.append(args.budget)
+        budget = perf_budget.Budget.read(args.budget)
+    _check_destinations(inputs, outputs)
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
@@ -423,6 +433,13 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
     }
     table = render_perf_markdown(run)
+    status = 0
+    if budget is not None:
+        checks = budget.generation_checks(run)
+        payload["budget"] = {"generation": budget.generation, "verdicts": checks}
+        table += f"\n## Generation budget ({budget.generation:g}\u00d7 stock)\n\n"
+        table += "".join(f"- Batch {size} — {verdict}\n" for size, verdict in checks.items())
+        status = perf_budget.exit_code(checks.values())
     with _staged_outputs(outputs) as staged:
         staged[args.out].write_text(
             json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
@@ -432,7 +449,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         if args.plot is not None:
             plot_slowdown(run, staged[args.plot])
     print(table)
-    return 0
+    return status
 
 
 def _check_destinations(inputs: Sequence[Path], outputs: Sequence[Path]) -> None:

@@ -42,3 +42,6 @@ jobs:
         with:
           name: cache-failure
           path: cache-failure.seed
+      - name: Check worker projection latency
+        shell: bash
+        run: uv run --frozen --extra metal python -m scripts.benchmark_qmm | tee -a "$GITHUB_STEP_SUMMARY"
