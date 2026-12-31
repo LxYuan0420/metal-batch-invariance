@@ -179,12 +179,16 @@ class HttpBackend:
         self._servers: set[str] = set()
         self._fingerprints: set[str] = set()
 
-    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[HttpCompletion, ...]:
-        size = batch_size(prompts)
-        if size > _MAX_CONCURRENT_REQUESTS:
+    def prepare(self, batch_size: int, sampling: Sampling) -> None:
+        """Check the largest group before sending any requests."""
+        if batch_size > _MAX_CONCURRENT_REQUESTS:
             raise ValueError(
                 f"HTTP batch size exceeds the concurrency limit of {_MAX_CONCURRENT_REQUESTS}"
             )
+
+    def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[HttpCompletion, ...]:
+        size = batch_size(prompts)
+        self.prepare(size, sampling)
         with ThreadPoolExecutor(max_workers=size) as pool:
             responses = tuple(pool.map(partial(self._request, sampling=sampling), prompts))
         for response in responses:

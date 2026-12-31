@@ -111,6 +111,44 @@ def test_detect_version_drift_reports_each_changed_package() -> None:
     assert "vllm-metal: recorded not installed -> installed 0.34.0@deadbeef" in message
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("batch_sizes", [], "batch sizes are empty"),
+        ("batch_sizes", [1, 1], "batch sizes must be unique"),
+        ("batch_sizes", [0], "positive integers"),
+        ("batch_sizes", [1.5], "positive integers"),
+        ("batch_sizes", [True], "positive integers"),
+        ("batch_sizes", ["1"], "positive integers"),
+        ("limit", -1, "limit must be positive"),
+        ("limit", 1.5, "limit"),
+        ("limit", "1", "limit"),
+        ("repeat_control", 0.5, "nonnegative integer"),
+    ],
+)
+def test_replay_rejects_invalid_plan_before_opening_backend(
+    field: str,
+    value: object,
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def unexpected_open(*args: object, **kwargs: object) -> None:
+        pytest.fail("invalid replay plan reached the backend")
+
+    monkeypatch.setattr(replay, "open_backend", unexpected_open)
+    source, out = tmp_path / "run.jsonl", tmp_path / "replay.jsonl"
+    header, *rows = V1_1.read_text().splitlines()
+    manifest = json.loads(header)
+    manifest[field] = value
+    source.write_text("\n".join([json.dumps(manifest), *rows]))
+    out.write_bytes(b"keep existing output")
+    assert main(["replay", str(source), "--out", str(out)]) == 2
+    assert message in capsys.readouterr().err
+    assert out.read_bytes() == b"keep existing output"
+
+
 def test_replay_refuses_contradictory_projection_schedules(tmp_path: Path) -> None:
     manifest, records = read_run(V1_1)
     conflicting = InvariantManifest(True, ("mlx_lm.qmm", "mlx_lm.solo_qmm"))

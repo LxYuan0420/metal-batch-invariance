@@ -80,7 +80,7 @@ def render_markdown(
 ) -> str:
     """Render a Markdown report with Wilson intervals, cell breakdowns, and repeat controls."""
     repeat_rows = summarize_repeat_controls(controls)
-    warnings_list = _report_warnings(summary, repeat_rows)
+    warnings_list = _report_warnings(summary, repeat_rows, manifest, candidate_manifest)
     lines = ["# Batch invariance report", ""]
     if manifest is not None:
         lines.append(f"- Backend: `{manifest.backend}`")
@@ -181,6 +181,8 @@ def render_json(
     summary: Summary,
     pairs: Sequence[PairMetric],
     *,
+    manifest: RunManifest | None = None,
+    candidate_manifest: RunManifest | None = None,
     controls: Mapping[str, Sequence[Generation]] | None = None,
 ) -> str:
     """Render a JSON report with Wilson intervals, per-cell stats, and repeat controls."""
@@ -238,7 +240,7 @@ def render_json(
             }
             for row in repeat_rows
         ],
-        "warnings": _report_warnings(summary, repeat_rows),
+        "warnings": _report_warnings(summary, repeat_rows, manifest, candidate_manifest),
         "pairs": [
             {
                 "prompt_id": pair.prompt_id,
@@ -267,21 +269,46 @@ def write_report(
     controls: Mapping[str, Sequence[Generation]] | None = None,
     stem: str = "report",
 ) -> tuple[Path, Path]:
-    directory.mkdir(parents=True, exist_ok=True)
+    """Write both report formats under a shared directory and filename stem."""
     markdown = directory / f"{stem}.md"
     document = directory / f"{stem}.json"
-    markdown.write_text(
-        render_markdown(
-            summary,
-            pairs,
-            manifest=manifest,
-            candidate_manifest=candidate_manifest,
-            controls=controls,
-        ),
-        encoding="utf-8",
+    write_report_files(
+        markdown,
+        document,
+        summary,
+        pairs,
+        manifest=manifest,
+        candidate_manifest=candidate_manifest,
+        controls=controls,
     )
-    document.write_text(render_json(summary, pairs, controls=controls), encoding="utf-8")
     return markdown, document
+
+
+def write_report_files(
+    markdown: Path,
+    document: Path | None,
+    summary: Summary,
+    pairs: Sequence[PairMetric],
+    *,
+    manifest: RunManifest | None = None,
+    candidate_manifest: RunManifest | None = None,
+    controls: Mapping[str, Sequence[Generation]] | None = None,
+) -> None:
+    """Render Markdown and optional JSON with the same comparison inputs."""
+    for path, render in ((markdown, render_markdown), (document, render_json)):
+        if path is None:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            render(
+                summary,
+                pairs,
+                manifest=manifest,
+                candidate_manifest=candidate_manifest,
+                controls=controls,
+            ),
+            encoding="utf-8",
+        )
 
 
 def _identical_line(summary: Summary) -> str:
@@ -292,11 +319,33 @@ def _identical_line(summary: Summary) -> str:
     return f"- Identical: {rate}{pooled}"
 
 
+def comparison_warnings(reference: RunManifest | None, candidate: RunManifest | None) -> list[str]:
+    """Flag differences that can change answers even for matching prompt IDs."""
+    messages: list[str] = []
+    if reference is None or candidate is None:
+        return messages
+    if reference.prompts_sha256 != candidate.prompts_sha256:
+        messages.append(
+            "Prompt file SHA-256 differs "
+            f"(reference {reference.prompts_sha256}, candidate {candidate.prompts_sha256}). "
+            "Check that matching prompt IDs have the same text."
+        )
+    ref_limit, cand_limit = reference.sampling.max_tokens, candidate.sampling.max_tokens
+    if ref_limit != cand_limit:
+        messages.append(
+            f"--max-tokens differs (reference {ref_limit}, candidate {cand_limit}). "
+            "The shorter limit can truncate an otherwise identical answer."
+        )
+    return messages
+
+
 def _report_warnings(
     summary: Summary,
     repeat_rows: Sequence[RepeatControlSummary],
+    manifest: RunManifest | None,
+    candidate_manifest: RunManifest | None,
 ) -> list[str]:
-    messages: list[str] = []
+    messages = comparison_warnings(manifest, candidate_manifest)
     if summary.small_sample_cells > 0:
         messages.append(
             f"small sample (n < {SMALL_SAMPLE_THRESHOLD}) in "

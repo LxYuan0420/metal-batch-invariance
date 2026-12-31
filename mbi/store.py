@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TypeVar, cast
 
+from mbi.batch import validate_batch_sizes, validate_limit
 from mbi.manifest import (
     PARTIAL_KL_UNAVAILABLE,
     SCHEMA_MAJOR,
@@ -193,10 +194,6 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
             )
         )
     env = tuple((str(key), str(value)) for key, value in env_raw.items())
-    sizes = raw["batch_sizes"]
-    if not isinstance(sizes, list):
-        raise ValueError("batch_sizes is not a list")
-    limit = _required(raw, "limit")
     # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
     notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
     if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
@@ -208,9 +205,9 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
         backend=str(raw["backend"]),
         model=None if raw["model"] is None else str(raw["model"]),
         quantization=None if raw["quantization"] is None else str(raw["quantization"]),
-        batch_sizes=tuple(int(size) for size in sizes),
+        batch_sizes=validate_batch_sizes(_as_list(raw, "batch_sizes")),
         slots=str(raw["slots"]),
-        limit=None if limit is None else _as_int(limit, "limit"),
+        limit=validate_limit(_required(raw, "limit")),
         sampling=Sampling(
             temperature=_as_float(sampling_raw["temperature"], "temperature"),
             max_tokens=_as_int(sampling_raw["max_tokens"], "max_tokens"),

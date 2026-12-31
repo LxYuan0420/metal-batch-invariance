@@ -6,21 +6,37 @@ depend on the clock or on which kernel will run.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from mbi.types import Prompt
 
 
 def parse_batch_sizes(text: str) -> tuple[int, ...]:
-    parts = [part.strip() for part in text.split(",") if part.strip()]
-    if not parts:
+    return validate_batch_sizes(int(part) for part in text.split(",") if part.strip())
+
+
+def validate_batch_sizes(values: Iterable[object]) -> tuple[int, ...]:
+    """Preserve the requested order and reject duplicate or noninteger widths."""
+    sizes: list[int] = []
+    for value in values:
+        if type(value) is not int or value < 1:
+            raise ValueError("batch sizes must be positive integers")
+        sizes.append(value)
+    if not sizes:
         raise ValueError("batch sizes are empty")
-    sizes = tuple(int(part) for part in parts)
-    if any(size < 1 for size in sizes):
-        raise ValueError("batch sizes must be positive")
     if len(set(sizes)) != len(sizes):
         raise ValueError("batch sizes must be unique")
-    return sizes
+    return tuple(sizes)
+
+
+def validate_limit(value: object) -> int | None:
+    """A missing target cap uses the full prompt corpus."""
+    if value is not None:
+        if type(value) is not int:
+            raise ValueError("limit must be an integer or null")
+        if value < 1:
+            raise ValueError("--limit must be positive")
+    return value
 
 
 def slots_for(spec: str, batch_size: int) -> tuple[int, ...]:
@@ -47,14 +63,21 @@ def slots_for(spec: str, batch_size: int) -> tuple[int, ...]:
     return unique
 
 
+def check_prompt_count(prompts: Sequence[Prompt], batch_size: int) -> None:
+    """A batched target needs at least one other prompt, which can be reused."""
+    if not prompts:
+        raise ValueError("no prompts to run")
+    if batch_size > 1 and len(prompts) < 2:
+        raise ValueError("a batch larger than 1 needs a filler prompt")
+
+
 def assemble_batch(
     prompts: Sequence[Prompt],
     target_index: int,
     batch_size: int,
     slot: int,
 ) -> tuple[str, ...]:
-    if not prompts:
-        raise ValueError("prompt set is empty")
+    check_prompt_count(prompts, batch_size)
     if batch_size < 1:
         raise ValueError("batch size must be positive")
     if not 0 <= target_index < len(prompts):
@@ -63,8 +86,6 @@ def assemble_batch(
         raise ValueError("slot is outside the batch")
     if batch_size == 1:
         return (prompts[target_index].text,)
-    if len(prompts) < 2:
-        raise ValueError("a batch larger than 1 needs a filler prompt")
     fillers: list[str] = []
     step = 0
     while len(fillers) < batch_size - 1:

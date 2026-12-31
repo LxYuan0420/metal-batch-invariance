@@ -34,9 +34,9 @@ Reader rules in `mbi/store.py`:
 | `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`, `"http"`). |
 | `model` | `string \| null` | 1.0 | Model identifier or local checkpoint path. |
 | `quantization` | `string \| null` | 1.0 | Optional quantization label passed on the CLI. |
-| `batch_sizes` | `list[int]` | 1.0 | Positive batch sizes swept, in execution order. |
+| `batch_sizes` | `list[int]` | 1.0 | Nonempty list of unique positive integers in execution order. |
 | `slots` | `string` | 1.0 | Slot specification (for example `"0,mid,last"`). |
-| `limit` | `int \| null` | 1.0 | Optional cap on target prompts from the prompt file. |
+| `limit` | `int \| null` | 1.0 | Optional positive cap on target prompts. Fillers can come from anywhere in the file. |
 | `sampling` | `object` | 1.0 | Greedy decoding parameters (`temperature`, `max_tokens`, `top_logprobs`, `seed`). |
 | `prompt_seed` | `int` | 1.0 | LCG seed for the canonical prompt generator. |
 | `prompt_count` | `int` | 1.0 | Number of target prompts measured. |

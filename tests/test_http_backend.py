@@ -12,6 +12,7 @@ import pytest
 from mbi.backends.http import HttpBackend
 from mbi.cli import main
 from mbi.metrics import compare_pair, summarize
+from mbi.prompts import build_prompts, dumps_prompts
 from mbi.report import render_markdown
 from mbi.store import read_run, write_run
 from mbi.types import Generation, HttpCompletion, Sampling
@@ -168,6 +169,39 @@ def test_cli_run_report_and_replay_against_server(mode: str, basis: str, tmp_pat
         assert ("logprobs" in request) == (mode != "text")
         assert request.get("return_token_ids", False) == (mode == "token-ids")
         assert request.get("return_tokens_as_token_ids", False) == (mode == "token-ids")
+
+
+@pytest.mark.parametrize(
+    ("count", "options", "error"),
+    [
+        (2, ["--batch-sizes", "1,4", "--slots", "4"], "slot out of range"),
+        (1, ["--batch-sizes", "1,4"], "filler prompt"),
+        (2, ["--batch-sizes", "1", "--limit", "-1"], "limit must be positive"),
+        (2, ["--batch-sizes", "1,129"], "concurrency limit"),
+    ],
+)
+def test_invalid_sweep_sends_no_requests(
+    count: int,
+    options: list[str],
+    error: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    requests: list[dict] = []
+
+    def reply(request: dict) -> dict:
+        requests.append(request)
+        return {"choices": [{"text": "hi"}], "usage": {"completion_tokens": 1}}
+
+    prompts, out = tmp_path / "prompts.jsonl", tmp_path / "run.jsonl"
+    prompts.write_text(dumps_prompts(build_prompts(count)))
+    args = ["run", "--backend", "http", "--model", "local", "--http-mode", "text"]
+    args.extend(["--prompts", str(prompts), "--out", str(out)])
+    with serve(reply) as url:
+        code = main([*args, "--base-url", url, *options])
+    assert not requests
+    assert code == 2 and error in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_token_boundaries_and_text_equality_report_distinct_observations() -> None:

@@ -39,7 +39,7 @@ from mbi.microbench.run import run_bench
 from mbi.perf import mlx_peak_memory, run_perf
 from mbi.prompts import PromptCorpus, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
-from mbi.report import render_json, render_markdown, render_perf_markdown
+from mbi.report import comparison_warnings, render_perf_markdown, write_report_files
 from mbi.runner import run_to_path
 from mbi.store import read_run, same_path
 from mbi.sweep import run_config
@@ -80,7 +80,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--max-tokens", type=int, default=64)
     run.add_argument("--top-logprobs", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
-    run.add_argument("--limit", type=int, default=None)
+    run.add_argument(
+        "--limit",
+        type=int,
+        help="positive cap on target prompts. Other prompts may still be sent as fillers.",
+    )
     run.add_argument(
         "--repeat-control",
         type=int,
@@ -851,22 +855,19 @@ def _emit(
         outputs.extend(plot_paths(plots))
     _check_destinations(inputs, outputs)
     summary = summarize(pairs)
-    report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(
-        render_markdown(
-            summary,
-            pairs,
-            manifest=manifest,
-            candidate_manifest=candidate_manifest,
-            controls=controls,
-        ),
-        encoding="utf-8",
+    write_report_files(
+        report,
+        document,
+        summary,
+        pairs,
+        manifest=manifest,
+        candidate_manifest=candidate_manifest,
+        controls=controls,
     )
-    if document is not None:
-        document.parent.mkdir(parents=True, exist_ok=True)
-        document.write_text(render_json(summary, pairs, controls=controls), encoding="utf-8")
     if plots is not None:
         write_plots(plots, pairs)
+    for warning in comparison_warnings(manifest, candidate_manifest):
+        print(f"warning: {warning}", file=sys.stderr)
     identical = summary.n_identical
     total = summary.n_pairs
     if not total:
