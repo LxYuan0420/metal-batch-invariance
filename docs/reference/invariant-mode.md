@@ -72,7 +72,7 @@ dispatch points and cleanup order.
 ## Compare projection replacements
 
 By default, `mbi ablate` uses MLX-LM. It compares stock with each subset of
-the projection types on Llama, Qwen2, Qwen3 and dense Qwen3.5 checkpoints.
+the available operations on Llama, Qwen2, Qwen3, Qwen3 MoE and dense Qwen3.5.
 Start with a short smoke test on a Mac.
 
 ```bash
@@ -94,7 +94,9 @@ Input lookups stay unchanged.
 - `qmm` uses 16-row tiles for affine 4-bit and 8-bit projections.
 - `matmul` uses the fixed-order dense kernel. A linear bias is added after
   the projection, which can round differently from a fused bias.
-- `all` discovers the projection types on the checkpoint. Request
+- `moe` orders tied experts by increasing ID and keeps a single row per
+  selected expert on [unsharded Qwen3 MoE](#check-qwen3-moe).
+- `all` discovers the projection types and supported expert blocks. Request
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
   has no dense projection to replace. The default keeps attention native.
 - `solo_qmm` and `unpad` are explicit MLX-LM experiments on Qwen2, Qwen3,
@@ -103,6 +105,45 @@ Input lookups stay unchanged.
   sizes of 32, 64 or 128, and FP16 or BF16 scales.
   `unpad` needs a full attention cache. It rejects
   Llama layers with a sliding window.
+
+### Check Qwen3 MoE
+
+Run this on Apple Silicon without downloading a checkpoint.
+
+```sh
+uv run --frozen --extra metal pytest -sm metal tests/test_moe_invariant.py
+```
+
+The test builds a two-layer model that selects two of eight experts per
+token. Each batch contains 1 to 32 five-token prompts. Each row is compared
+with its own solo forward using the same settings. The table counts changed
+16-bit logits out of 337,920 per column on an M2 Max with MLX 0.32.5 and
+MLX-LM 0.32.2. The 4-bit models use 8-bit routers.
+
+| Weights and activations | Stock | Projections only | Experts only | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Dense FP16 | 102,077 | 77,329 | 52,039 | 0 |
+| Dense BF16 | 1,222 | 1,215 | 7 | 0 |
+| 4-bit FP16 | 270,512 | 227,893 | 268,678 | 0 |
+| 4-bit BF16 | 271,120 | 229,090 | 268,877 | 0 |
+
+MLX-LM groups rows by expert at 64 assignments. With the expert IDs held
+fixed, the first FP16 block matched all 7,936 solo expert values at 31
+single-token inputs. At 32 inputs, 174 of 8,192 values changed. The
+`moe` operation keeps the native expert projections in input order.
+It also uses a stable descending sort of the router probabilities.
+The other projections, including the router itself, need `matmul` or `qmm`.
+
+For a local checkpoint, set `MODEL` to its directory and run
+
+```sh
+uv run --frozen --extra metal mbi ablate --model "$MODEL" --batch-size 32 \
+  --limit 2 --max-tokens 8 --out runs/moe
+```
+
+The report compares generated tokens and chosen scores. The full-logit
+counts above apply only to the seeded model. Check the solo comparison
+with stock too, since a tie can change which experts win.
 
 ### Run one configuration
 

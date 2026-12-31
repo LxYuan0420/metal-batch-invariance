@@ -12,8 +12,14 @@ from mbi.kernels.metal_ops import locked_matmul
 from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_affine_format
 
 PROJECTIONS = ("matmul", "qmm")
-MLX_ABLATIONS = (*PROJECTIONS, "solo_qmm", "unpad")
-_SUPPORTED_MODELS = {"mlx_lm.models.llama", "mlx_lm.models.qwen2", "mlx_lm.models.qwen3"}
+MLX_ABLATIONS = (*PROJECTIONS, "moe", "solo_qmm", "unpad")
+_QWEN3_MOE = "mlx_lm.models.qwen3_moe"
+_SUPPORTED_MODELS = {
+    "mlx_lm.models.llama",
+    "mlx_lm.models.qwen2",
+    "mlx_lm.models.qwen3",
+    _QWEN3_MOE,
+}
 
 
 def parse_ops(spec: str, *, backend: str = "mlx-lm") -> tuple[str, ...]:
@@ -59,6 +65,25 @@ def project(layer: Any, op: str, x: Any, *, qmm_tile_rows: TileRows = DEFAULT_TI
     return result.reshape(*x.shape[:-1], layer.weight.shape[0])
 
 
+def _ordered_experts(block: Any, x: Any) -> Any:
+    """Run an unsharded Qwen3 MoE block with one row per selected expert."""
+    mx = import_module("mlx.core")
+    probabilities = mx.softmax(block.gate(x), axis=-1, precise=True)
+    # MLX argsort is stable. Equal probabilities keep the lower expert ID first.
+    ids = mx.argsort(-probabilities, axis=-1)[..., : block.top_k]
+    scores = mx.take_along_axis(probabilities, ids, axis=-1)
+    if block.norm_topk_prob:
+        scores = scores / scores.sum(axis=-1, keepdims=True)
+
+    # SwitchGLU changes to sorted grouped projections at 64 assignments.
+    # Use its native unsorted projections until it exposes a fixed dispatch.
+    experts = block.switch_mlp
+    rows = x[..., None, None, :]
+    hidden = experts.activation(experts.up_proj(rows, ids), experts.gate_proj(rows, ids))
+    values = experts.down_proj(hidden, ids).squeeze(-2)
+    return (values * scores[..., None]).sum(axis=-2).astype(values.dtype)
+
+
 class ProjectionPlan:
     """Keep the original MLX leaves for the lifetime of a single, serial experiment."""
 
@@ -73,10 +98,12 @@ class ProjectionPlan:
                 raise ValueError("projection ablation does not cover Qwen3.5 routed experts")
         elif self.attention_module not in _SUPPORTED_MODELS:
             raise ValueError(
-                "projection ablation supports MLX-LM Llama, Qwen2, Qwen3 and dense Qwen3.5"
+                "MLX-LM ablation supports Llama, Qwen2, Qwen3, Qwen3 MoE and dense Qwen3.5"
             )
         nn = import_module("mlx.nn")
         types = {nn.Linear: "matmul", nn.QuantizedLinear: "qmm"}
+        if self.attention_module == _QWEN3_MOE:
+            types[import_module(_QWEN3_MOE).Qwen3MoeSparseMoeBlock] = "moe"
         if model.args.tie_word_embeddings:
             types.update({nn.Embedding: "matmul", nn.QuantizedEmbedding: "qmm"})
         # Paged attention hides the original attention module after model load.
@@ -95,15 +122,19 @@ class ProjectionPlan:
         self._expected: set[int] = set()
 
     def select(self, requested: tuple[str, ...]) -> tuple[str, ...]:
-        """Fail before the stock sweep if an explicit arm would have no effect."""
-        missing = set(requested).difference(self.available)
-        if missing or not self.available:
+        """Default to projection leaves for callers that measure only matmul cost."""
+        selected = requested or tuple(op for op in self.available if op in PROJECTIONS)
+        missing = set(selected).difference(self.available)
+        if missing or not selected:
             raise ValueError(f"no matching projection for {sorted(missing) or 'this model'}")
-        selected = requested or self.available
         mx = import_module("mlx.core")
         for _, _, layer in self._bindings:
             op = self._ops[id(layer)]
             if op not in selected:
+                continue
+            if op == "moe":
+                if layer.sharding_group is not None:
+                    raise ValueError("moe requires unsharded Qwen3 experts")
                 continue
             if op == "qmm":
                 if layer.mode != "affine":
@@ -122,7 +153,7 @@ class ProjectionPlan:
         observe: Callable[[Any, str, Any], None] | None = None,
         qmm_override: Callable[[Any, Any], Any] | None = None,
     ) -> Generator[None]:
-        """Swap only projection calls, leaving input embedding lookup unchanged."""
+        """Swap selected projections or expert blocks, leaving input lookups unchanged."""
         if invariant.is_enabled():
             raise ValueError("projection ablation requires stock sampling and no active swaps")
         with self.bind(names, observe=observe, qmm_override=qmm_override):
@@ -148,6 +179,15 @@ class ProjectionPlan:
         called = self._called
         ops = self._ops
 
+        class RoutedExperts(nn.Module):
+            def __init__(self, block: Any) -> None:
+                super().__init__()
+                self.original = block
+
+            def __call__(self, x: Any) -> Any:
+                called.add(id(self.original))
+                return _ordered_experts(self.original, x)
+
         class Projection(nn.Module):
             def __init__(self, layer: Any) -> None:
                 super().__init__()
@@ -172,7 +212,7 @@ class ProjectionPlan:
         targets = [entry for entry in self._bindings if ops[id(entry[2])] in names]
         try:
             for owner, key, layer in targets:
-                owner[key] = Projection(layer)
+                owner[key] = RoutedExperts(layer) if ops[id(layer)] == "moe" else Projection(layer)
             self._expected = {key for key, op in ops.items() if op in names}
             self.active = tuple(sorted(names))
             yield

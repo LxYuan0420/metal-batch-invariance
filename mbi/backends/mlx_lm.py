@@ -132,11 +132,11 @@ class MlxLmBackend:
         return tuple("qmm" if name == "solo_qmm" else name for name in names if name != "unpad")
 
     def select_ops(self, requested: tuple[str, ...]) -> tuple[str, ...]:
-        """Keep attention opt-in. The default discovers only projections."""
+        """Discover projections and supported expert blocks. Keep attention opt-in."""
         plan = self.projections()
         projections = self._projection_ops(requested)
         if not requested:
-            return plan.select(())
+            return plan.select(plan.available)
         if projections:
             plan.select(projections)
         return requested

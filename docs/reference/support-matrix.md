@@ -39,3 +39,11 @@ For exploratory measurements, `MBI_ALLOW_UNSUPPORTED=1` runs an unsupported
 model with stock operations and a warning. Its manifest records an empty
 `invariant.swapped_ops` list. The override cannot bypass the engine's own
 restrictions. Removing it restores the check on a reused Python backend.
+
+## MLX-LM experiments
+
+These checks run outside the vLLM-Metal worker and do not change its startup policy.
+
+| Model | Operations | Measured scope |
+| --- | --- | --- |
+| [Qwen3 MoE](invariant-mode.md#check-qwen3-moe) | `moe` + `matmul` or `qmm` | Seeded, B=1 to 32 |
