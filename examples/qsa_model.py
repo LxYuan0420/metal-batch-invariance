@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from importlib import import_module
 from itertools import pairwise
@@ -20,6 +20,8 @@ from mbi.invariant.qsa import request_attention
 _BUDGET, _PROMPT, _NEIGHBOR = 256, 272, 95
 _PAGE, _TOKENS = 16, 8
 _SEED = 8007  # The upstream Qwen4 integration fixture's initialization.
+# FP16 cases selected for a greedy change and an expert change on the M2 Max.
+_FP16_SEEDS = (8092, 8115)
 _SPARSE_TOP_K = 2  # Exercise expert selection as well as the all-experts fixture.
 # Fixed vocabulary ranges. The neighbor joins the target's first decode step.
 _PROMPTS = {"target": (0, range(5, 5 + _PROMPT)), "neighbor": (1, range(66, 66 + _NEIGHBOR))}
@@ -62,21 +64,84 @@ def _isolate_projections(model: Any, mx: Any) -> None:
             setattr(modules[parent], name, PerRequest(operation))
 
 
+@dataclass(frozen=True)
+class _Trace:
+    """One request's next-token logits and expert sets [input position, layer, expert]."""
+
+    logits: np.ndarray
+    experts: np.ndarray
+
+
+def _capture_experts(model: Any) -> list[list[Any]]:
+    """Observe the router's actual choices before the grouped MLP reorders them."""
+    nn = import_module("mlx.nn")
+    calls: list[list[Any]] = [[] for _ in model.model.layers]
+
+    class Capture(nn.Module):
+        def __init__(self, operation: Any, index: int) -> None:
+            super().__init__()
+            self.operation = operation
+            self.index = index
+
+        def __call__(self, x: Any, indices: Any) -> Any:
+            calls[self.index].append(indices)
+            return self.operation(x, indices)
+
+    for i, layer in enumerate(model.model.layers):
+        layer.mlp.switch_mlp = Capture(layer.mlp.switch_mlp, i)
+    return calls
+
+
+def _expert_sets(calls: list[list[Any]], lengths: Sequence[int], k: int) -> list[np.ndarray]:
+    """Join per-request or packed calls in execution order, then restore request boundaries."""
+    layers = []
+    for i, parts in enumerate(calls):
+        if not parts or any(p.shape[-1] != k for p in parts):
+            raise ValueError(f"missing or invalid expert selections at layer {i}")
+        rows = np.concatenate([np.asarray(p).reshape(-1, k) for p in parts])
+        if len(rows) != sum(lengths):
+            raise ValueError(f"unexpected number of expert selections at layer {i}")
+        layers.append(rows)
+        parts.clear()
+    # argpartition returns an unordered selection. Ignore permutations of the same set.
+    choices = np.sort(np.stack(layers, axis=1), axis=-1)
+    return np.split(choices, np.cumsum(lengths)[:-1])
+
+
+def _next_input(row: np.ndarray, reference: _Trace | None, step: int) -> int:
+    """Replay native solo decisions to keep the input history fixed after a disagreement."""
+    return int(np.argmax(row if reference is None else reference.logits[step]))
+
+
 def _generate(
-    fixture: Any, build: Callable[[], Any], *, solo: str | None, planned: bool, isolated: bool
-) -> dict[str, np.ndarray]:
-    """Generate greedily with fresh pages and identical weights in each arm."""
+    fixture: Any,
+    build: Callable[[], Any],
+    seed: int,
+    fp16: bool,
+    *,
+    solo: str | None,
+    planned: bool,
+    isolated: bool,
+    replay: dict[str, _Trace] | None = None,
+) -> dict[str, _Trace]:
+    """Use fresh pages, identical weights and the same solo prefix in every arm."""
     mx, torch = fixture.mx, fixture.torch
-    mx.random.seed(_SEED)
+    mx.random.seed(seed)
     reference = build()
     fixture._randomize(reference)
+    if fp16:
+        reference.set_dtype(mx.float16)
     model = build()
     model.update(reference.parameters())
     args = model.args
     plan = fixture.build_hybrid_runtime_plan(
-        asdict(args), args.num_hidden_layers, (torch.float32, torch.float32)
+        asdict(args),
+        args.num_hidden_layers,
+        (torch.float16 if fp16 else torch.float32, torch.float32),
     )
-    runtime = fixture.HybridPagedAttentionRuntime(hybrid_plan=plan, dtype=mx.float32)
+    runtime = fixture.HybridPagedAttentionRuntime(
+        hybrid_plan=plan, dtype=mx.float16 if fp16 else mx.float32
+    )
     # Each request gets a contiguous, disjoint range in every cache group.
     pages = (_PROMPT + _TOKENS + _PAGE - 1) // _PAGE
     # Reserve for at most one group per attention layer or state tensor.
@@ -94,6 +159,7 @@ def _generate(
     groups = len(runtime.kv_scheduler_group_indices())
     states = len(runtime.state_scheduler_group_indices())
     first_state = pages * groups * len(_PROMPTS)
+    calls_by_layer = _capture_experts(model)
     if isolated:
         _isolate_projections(model, mx)
     runtime.patch_model(model)
@@ -120,6 +186,7 @@ def _generate(
     active: list[str] = []
     segments: list[list[int]] = []
     logits: dict[str, list[np.ndarray]] = {}
+    experts: dict[str, list[np.ndarray]] = {}
     for step in range(_TOKENS):
         decode = len(active)
         for name, (arrival, tokens) in _PROMPTS.items():
@@ -127,18 +194,27 @@ def _generate(
                 active.append(name)
                 segments.append(list(tokens))
                 logits[name] = []
+                experts[name] = []
         if not active:
             continue
         outputs = steps.run(tuple(active), segments, decode)
+        selections = _expert_sets(
+            calls_by_layer, [len(s) for s in segments], args.num_experts_per_tok
+        )
         segments = []
-        for name, (_, actual) in zip(active, outputs, strict=True):
-            row = actual[0, -1]
+        for name, (_, actual), ids in zip(active, outputs, selections, strict=True):
+            # FP16 widens exactly, including signed zeros.
+            row = actual[0, -1].astype(np.float32, copy=False)
+            baseline = None if replay is None else replay[name]
+            segments.append([_next_input(row, baseline, len(logits[name]))])
             logits[name].append(row)
-            segments.append([int(row.argmax())])
+            experts[name].append(ids)
     expected_steps = _TOKENS if solo is None else _TOKENS - _PROMPTS[solo][0]
     if planned and calls != len(plan.layers.attention_indices) * expected_steps:
         raise RuntimeError(f"Unexpected QSA dispatch count {calls}")
-    return {name: np.stack(rows) for name, rows in logits.items()}
+    return {
+        name: _Trace(np.stack(rows), np.concatenate(experts[name])) for name, rows in logits.items()
+    }
 
 
 def _agreement(solo: np.ndarray, batch: np.ndarray) -> tuple[int, int]:
@@ -164,39 +240,71 @@ def main() -> None:
         raise SystemExit("Apply patches/vllm-metal-e9015f6c-qsa.patch in the test checkout first.")
     settings = fixture.TINY_INDEXER | {"indexer_budget": _BUDGET}
     template = fixture._tiny_qwen4_language_model(**settings)
-    for args in (template.args, replace(template.args, num_experts_per_tok=_SPARSE_TOP_K)):
-        print(f"Experts per token: {args.num_experts_per_tok}/{args.num_experts}")
-        _check(fixture, partial(type(template), args))
+    sparse = replace(template.args, num_experts_per_tok=_SPARSE_TOP_K)
+    for args in (template.args, sparse):
+        _check(fixture, type(template), args, _SEED, fp16=False)
+    for seed in _FP16_SEEDS:
+        _check(fixture, type(template), sparse, seed, fp16=True)
 
 
-def _check(fixture: Any, build: Callable[[], Any]) -> None:
+def _route_diff(solo: np.ndarray, batch: np.ndarray) -> tuple[int, str]:
+    """Count changed sets and locate the first difference, in input order."""
+    if solo.shape != batch.shape:
+        raise ValueError("expected matching expert trace shapes")
+    changed = np.argwhere(np.any(solo != batch, axis=-1))
+    if not len(changed):
+        return 0, ""
+    pos, layer = changed[0]
+    return len(changed), (
+        f"input {pos}, layer {layer}: {solo[pos, layer].tolist()} -> {batch[pos, layer].tolist()}"
+    )
+
+
+def _check(fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool) -> None:
     """Compare both packed requests to their own stock solo runs."""
-    generate = partial(_generate, fixture, build)
+    print(
+        f"{'FP16' if fp16 else 'FP32'} seed {seed}, "
+        f"experts {args.num_experts_per_tok}/{args.num_experts}"
+    )
+    generate = partial(_generate, fixture, partial(model_type, args), seed, fp16)
     references = {}
     for name in _PROMPTS:
         stock = generate(solo=name, planned=False, isolated=False)[name]
-        checked = generate(solo=name, planned=True, isolated=True)[name]
-        if _agreement(stock, checked)[1] != stock.size:
-            raise SystemExit(f"The combined configuration changed the solo output for {name}")
         references[name] = stock
+        checked = generate(solo=name, planned=True, isolated=True, replay=references)[name]
+        if _agreement(stock.logits, checked.logits)[1] != stock.logits.size or not np.array_equal(
+            stock.experts, checked.experts
+        ):
+            raise SystemExit(f"The combined configuration changed the solo output for {name}")
 
-    print("QSA      Projections   Request    Exact tokens   Exact logits")
+    print("QSA      Projections   Request    Exact tokens   Exact logits   Changed expert sets")
     failed = []
     for isolated in (False, True):
         for planned in (False, True):
-            batch = generate(solo=None, planned=planned, isolated=isolated)
+            batch = generate(solo=None, planned=planned, isolated=isolated, replay=references)
             for name, solo in references.items():
-                tokens, words = _agreement(solo, batch[name])
+                other = batch[name]
+                tokens, words = _agreement(solo.logits, other.logits)
+                changed, first = _route_diff(solo.experts, other.experts)
                 attention = "planned" if planned else "native"
                 projections = "per request" if isolated else "packed"
                 print(
                     f"{attention:8} {projections:13} {name:10} "
-                    f"{tokens}/{len(solo):<12} {words}/{solo.size}"
+                    f"{tokens}/{len(solo.logits):<12} {words}/{solo.logits.size:<10} "
+                    f"{changed}/{solo.experts.shape[0] * solo.experts.shape[1]}"
                 )
-                if planned and isolated and words != solo.size:
+                if first:
+                    print(f"  First changed set at {first}")
+                if tokens != len(solo.logits):
+                    left, right = solo.logits.argmax(-1), other.logits.argmax(-1)
+                    i = np.flatnonzero(left != right)[0]
+                    print(f"  First changed prediction at step {i}: {left[i]} -> {right[i]}")
+                if planned and isolated and (words != solo.logits.size or changed):
                     failed.append(name)
     if failed:
-        raise SystemExit(f"Combined configuration changed logits for {', '.join(failed)}")
+        raise SystemExit(
+            f"Combined configuration changed logits or experts for {', '.join(failed)}"
+        )
 
 
 if __name__ == "__main__":

@@ -2,7 +2,14 @@
 
 import numpy as np
 import pytest
-from examples.qsa_model import _agreement, _per_request
+from examples.qsa_model import (
+    _agreement,
+    _expert_sets,
+    _next_input,
+    _per_request,
+    _route_diff,
+    _Trace,
+)
 
 
 def test_projection_calls_keep_the_request_width() -> None:
@@ -34,3 +41,32 @@ def test_equal_greedy_tokens_can_hide_changed_next_token_logits() -> None:
     batch[0, 0] = np.nan
     with pytest.raises(ValueError, match="nonfinite"):
         _agreement(solo, batch)
+
+
+def test_experts_follow_input_positions_across_packed_and_separate_calls() -> None:
+    # One target decode followed by a two-token neighbor prefill at two layers.
+    packed = np.array([[[3, 2], [1, 0], [7, 0]]])
+    calls = [[packed], [packed[:, :1], packed[:, 1:]]]
+    target, neighbor = _expert_sets(calls, [1, 2], 2)
+    assert calls == [[], []]
+    np.testing.assert_array_equal(target, [[[2, 3], [2, 3]]])
+    np.testing.assert_array_equal(neighbor, [[[0, 1], [0, 1]], [[0, 7], [0, 7]]])
+    reordered = _expert_sets([[packed[..., ::-1]]], [1, 2], 2)[1]
+    assert _route_diff(neighbor[:, :1], reordered) == (0, "")
+    changed = neighbor.copy()
+    changed[1, 1] = [0, 1]
+    assert _route_diff(neighbor, changed) == (1, "input 1, layer 1: [0, 7] -> [0, 1]")
+    with pytest.raises(ValueError, match="layer 0"):
+        _expert_sets([[packed]], [1, 1], 2)
+    with pytest.raises(ValueError, match="layer 0"):
+        _expert_sets(calls, [1, 2], 2)
+    with pytest.raises(ValueError, match="trace shapes"):
+        _route_diff(neighbor, target)
+
+
+def test_replay_uses_solo_history_after_a_changed_prediction() -> None:
+    predictions = np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float32)
+    solo = _Trace(predictions, np.array([[[0, 1]], [[0, 1]]]))
+    changed = predictions[0]
+    assert _next_input(changed, None, 1) == 1
+    assert _next_input(changed, solo, 1) == 0

@@ -65,6 +65,11 @@ For an explicit split parameter, use a **disposable** vLLM-Metal checkout
 at `e9015f6c` with its test dependencies and native extension installed.
 Set `METAL` to the checkout path. Run these commands from this repository.
 
+The model example uses private test helpers. The tested stack was vLLM
+`0.36.0+cpu`, PyTorch `2.14.0`, MLX `0.32.5`, MLX-LM `0.32.3.dev12+g4cfc64784`
+and MLX-VLM `0.8.5`. Use that checkout's environment for the example.
+Older vLLM builds can fail on `KVCacheGroup` (0.34) or `state_alignment` (0.35).
+
 ```sh
 git -C "$METAL" apply "$PWD/patches/vllm-metal-e9015f6c-qsa.patch"
 PYTHONPATH="$METAL" python -m mbi qsa --timing-pairs 100
@@ -81,8 +86,10 @@ The example runs a seeded eight-layer Qwen4 model from the upstream test
 suite. A 95-token prompt joins a 272-token prompt at the first decode step.
 The command compares each request with its own native solo run. It checks
 the original configuration with all eight experts and a second configuration
-that selects two experts per token. It exits unsuccessfully if the combined
-configuration changes a single FP32 next-token logit in a solo or packed run.
+that selects two experts per token. Each run consumes the native solo token
+at the next step, even when its own prediction differs. This keeps later
+inputs identical. The example fails if the combined configuration changes
+any next-token logit or selected expert set in a solo or packed run.
 
 The two controls address different sources of drift. Planning QSA keeps
 each request's split count. Running dense projections and each mixture of
@@ -97,7 +104,7 @@ With the patch above and MLX 0.32.5, the mixed request case matched 32 of
 respectively. Over 100 warm pairs, the planned call took 15% longer in
 FP16 and 14% longer in BF16. Extra peak allocation rose from 0.25 to 2 MiB.
 
-In the model example, every configuration matched all eight target tokens
+In the original FP32 case (seed 8007), every configuration matched all eight target tokens
 and seven neighbor tokens. The table counts bitwise matches across the
 512 next-token logits at each step.
 
@@ -115,5 +122,21 @@ per token, the median time for all eight model steps went from 148 to
 pair. Each step includes the paged forward pass and synchronized evaluation
 of logits and cache updates. It excludes setup and reference runs.
 
-This check covers these inputs and seeded weights. It does not establish
-parity for trained checkpoints, compare expert IDs or measure serving throughput.
+## When the decisions change
+
+The same command also runs two FP16 cases selected to expose different
+failures. It records the expert IDs passed to the grouped MLP before any
+internal reordering. Each comparison checks membership at one input position
+and layer, including prefill. This gives 2,232 target and 808 neighbor
+comparisons. Positions, layers and prediction steps start at zero.
+
+| Seed | Native packed result against solo | Changed expert sets |
+| --- | --- | --- |
+| 8092 | Target step 5 picked token 407 instead of 274 | None |
+| 8115 | All 15 predictions matched | Neighbor input 100, layer 6 selected [0, 1] instead of [0, 7] |
+
+Planning QSA alone kept both differences. Running projections and expert
+blocks per request restored all logits and expert sets in both FP16 cases,
+with either attention plan. Matching sets leave the routing weights and
+reduction order unchecked. These are small synthetic regressions. They
+cannot estimate the frequency of either failure in trained checkpoints.
