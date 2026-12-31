@@ -1,0 +1,4 @@
+seed = 260
+steps = 200
+group_size = 8
+learning_rate = 0.01

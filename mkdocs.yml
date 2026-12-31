@@ -17,6 +17,7 @@ nav:
       - tutorials/index.md
       - First measurement: tutorials/getting-started.md
       - First model run on a Mac: tutorials/first-real-run.md
+      - Train a small policy on a Mac: tutorials/rl-on-a-mac.md
   - How-to guides:
       - how-to/index.md
       - Run a sweep: how-to/run-a-sweep.md

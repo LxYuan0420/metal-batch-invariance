@@ -34,6 +34,7 @@ results/**
 !results/rl-parity-m2-max.json
 !results/rl-forward-m2-max-4bit.json.gz
 !results/rl-forward-m2-max-8bit.json.gz
+!results/rl-training-m2-max.json.gz
 !results/rl-parity-m2-max.md
 !results/mlx-invariant-qmm-m2-max-7666ea5.json.gz
 !results/spec-decode-m2-max.md

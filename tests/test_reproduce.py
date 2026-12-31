@@ -11,7 +11,7 @@ from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
 from scripts.reproduce_engine import families, kv_reuse
 from scripts.reproduce_operators import qsa_schedules
-from scripts.reproduce_studies import teacher_forward
+from scripts.reproduce_studies import teacher_forward, training_chart
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +124,19 @@ def _replace_source(source: Path, payload: object) -> None:
     manifest.write_text(
         "".join((digest + suffix if row.endswith(suffix) else row) + "\n" for row in entries)
     )
+
+
+def test_training_chart_rejects_dropped_steps_and_drift(snapshot: Path) -> None:
+    source = snapshot / "rl-training-m2-max.json.gz"
+    run = result_sources.read_json(source)
+    run["steps"][0]["matched"][0] -= 0.01
+    _replace_source(source, run)
+    with pytest.raises(ValueError, match="matched policy"):
+        training_chart(snapshot)
+    run["steps"].pop()
+    _replace_source(source, run)
+    with pytest.raises(ValueError, match="incomplete training"):
+        training_chart(snapshot)
 
 
 def test_qsa_schedules_use_separate_paired_trials(snapshot: Path) -> None:

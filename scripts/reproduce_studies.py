@@ -7,6 +7,7 @@ import math
 import struct
 from pathlib import Path
 
+from examples.rl.report import report
 from mbi.microbench.cost import CostCell, ProjectionCost, ProjectionShape
 from mbi.microbench.cost_report import render_cost
 from mbi.microbench.paired import PairedLatency
@@ -113,6 +114,17 @@ def _check_scores(scores: list[float], count: int, prompt: str) -> None:
         type(x) not in (int, float) or not math.isfinite(x) or x > 0 for x in scores
     ):
         raise ValueError(f"{prompt}: expected one finite logprob per emitted token")
+
+
+def training_chart(root: Path) -> str:
+    """Rebuild both curves from the recorded actions and their chosen logprobs."""
+    run = read_json(root / "rl-training-m2-max.json.gz")
+    if run["config"]["steps"] != 200 or run["config"]["group_size"] != 8:
+        raise ValueError("expected 200 groups of eight actions")
+    result = report(run)
+    if not result.exact:
+        raise ValueError("the archived matched policy differs from the sampler")
+    return result.chart
 
 
 def teacher_forward(root: Path) -> list[str]:
