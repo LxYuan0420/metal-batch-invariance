@@ -134,6 +134,11 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("reference", type=Path)
     compare.add_argument("candidate", type=Path)
     compare.add_argument(
+        "--text",
+        action="store_true",
+        help="compare exact decoded answers across tokenizers and text-only servers",
+    )
+    compare.add_argument(
         "--against-solo",
         action="store_true",
         help="compare every candidate batch larger than one to the reference solo answers",
@@ -829,7 +834,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         missing = prompts.difference(row.prompt_id for row in reference)
         if missing:
             raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
-    pairs = compare_runs(reference, candidate)
+    pairs = compare_runs(reference, candidate, text_only=args.text)
     _emit(
         args.report,
         pairs,
@@ -898,6 +903,8 @@ def _emit(
         else:
             print("No comparison pairs. Check that the runs share prompts and compatible slots.")
         return
+    if pairs[0].comparison_basis == "text":
+        print("Equality compares decoded text.")
     print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
     if summary.max_abs_logprob is not None:
         print(f"Max absolute logprob difference: {summary.max_abs_logprob:.6g}")

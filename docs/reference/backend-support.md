@@ -317,11 +317,53 @@ lms unload mbi-deepseek
 mbi run --backend mlx-lm --model "$MODEL_DIR" \
   --limit 32 --batch-sizes 1,4 --slots 0 --max-tokens 8 --repeat-control 1 \
   --out runs/direct.jsonl --report runs/direct.md
+mbi compare runs/direct.jsonl runs/served.jsonl --text --report runs/answers.md
 ```
 
 On direct MLX-LM, both text and token IDs changed on `p000`, `p010`,
 `p012` and `p016`. To [trace the first-token change on p012](../SPEC.md#deepseek-v2-operator-trace),
 use the direct model directory. The HTTP response alone cannot locate it.
+
+### Check Ollama with one and four server slots
+
+Use the same [Qwen2.5 Q4_0 GGUF](#check-parallel-llamacpp-slots) for both
+runs. With port 11434 free, start a local server in one terminal.
+
+```sh
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_CONTEXT_LENGTH=1024 \
+  OLLAMA_NUM_PARALLEL=4 ollama serve
+```
+
+In another terminal, set `GGUF` to the absolute file path. Register the
+local model under an unused name.
+
+```sh
+mkdir -p runs
+printf 'FROM %s\n' "$GGUF" > runs/Modelfile.mbi
+ollama create mbi-qwen-q4 -f runs/Modelfile.mbi
+mbi run --backend http --model mbi-qwen-q4 --base-url http://127.0.0.1:11434/v1 \
+  --http-mode text --batch-sizes 1,4 --slots 0 --limit 100 --max-tokens 16 \
+  --repeat-control 1 --out runs/four.jsonl --report runs/four.md
+```
+
+Stop that server and restart with `OLLAMA_NUM_PARALLEL=1`. Repeat just
+`mbi run` with `one.jsonl` and `one.md` in the same output directory. Run
+`mbi compare runs/one.jsonl runs/four.jsonl --text --report runs/slots.md`.
+
+On an Apple M2 Max, each server offloaded 25/25 layers to Metal. The
+server logs showed one active slot ID in the control and four distinct
+slot IDs with parallelism enabled. Each run followed a two-prompt warmup.
+
+| Ollama | Server slots | Four clients matching solo | Target matching repeat at four | Whole group matching repeat at four |
+| --- | ---: | ---: | ---: | ---: |
+| 0.40.26 | 1 | 100/100 | 100/100 | 100/100 |
+| 0.40.26 | 4 | 100/100 | 100/100 | 100/100 |
+
+All solo repeats matched. Changing the server slot count preserved the
+decoded text for all 100 prompts at each client count. This is a short
+greedy text check. It cannot establish token or score equality. Even
+with identical weights, none of the solo texts matched the separate
+llama.cpp study below. Server defaults and builds differed.
 
 ### Check parallel llama.cpp slots
 

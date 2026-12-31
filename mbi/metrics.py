@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
-from mbi.types import Generation, HttpCompletion, TokenLogprob
+from mbi.types import Generation, HttpCompletion, ObservedCompletion, TokenLogprob
 
 _Key = TypeVar("_Key", int, str)
 _LOG_FLOOR = -80.0
@@ -182,24 +182,9 @@ def _partial_kl_maps(left: dict[_Key, float], right: dict[_Key, float]) -> float
     return max(total, 0.0)
 
 
-def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
-    ref, cand = reference.completion, candidate.completion
-    basis = ref.comparison_basis
-    if basis != cand.comparison_basis:
-        raise ValueError(f"cannot compare {basis} with {cand.comparison_basis}")
-    diverge = first_divergence(ref.observed_tokens, cand.observed_tokens)
-    identical = ref.text == cand.text if basis == "text" else diverge is None
-    max_gap, mean_gap = logprob_gaps(
-        reference.completion.chosen_logprobs,
-        candidate.completion.chosen_logprobs,
-    )
-    steps = zip(
-        reference.completion.top_logprobs,
-        candidate.completion.top_logprobs,
-        strict=False,
-    )
+def _mean_partial_kl(ref: ObservedCompletion, cand: ObservedCompletion) -> float | None:
     kl_values: list[float] = []
-    for left, right in steps:
+    for left, right in zip(ref.top_logprobs, cand.top_logprobs, strict=False):
         value = partial_kl(left, right)
         if value is not None:
             kl_values.append(value)
@@ -210,6 +195,25 @@ def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
             value = _partial_kl_maps(dict(ref_step), dict(cand_step))
             if value is not None:
                 kl_values.append(value)
+    return _mean(kl_values)
+
+
+def compare_pair(
+    reference: Generation, candidate: Generation, *, text_only: bool = False
+) -> PairMetric:
+    """Compare like evidence unless the caller explicitly requests decoded text."""
+    ref, cand = reference.completion, candidate.completion
+    if not text_only and ref.comparison_basis != cand.comparison_basis:
+        raise ValueError(f"cannot compare {ref.comparison_basis} with {cand.comparison_basis}")
+    basis = "text" if text_only else ref.comparison_basis
+    if basis == "text":
+        identical = ref.text == cand.text
+        diverge = max_gap = mean_gap = kl = None
+    else:
+        diverge = first_divergence(ref.observed_tokens, cand.observed_tokens)
+        identical = diverge is None
+        max_gap, mean_gap = logprob_gaps(ref.chosen_logprobs, cand.chosen_logprobs)
+        kl = _mean_partial_kl(ref, cand)
     return PairMetric(
         prompt_id=reference.prompt_id,
         slot=candidate.slot,
@@ -220,7 +224,7 @@ def compare_pair(reference: Generation, candidate: Generation) -> PairMetric:
         first_divergence=diverge,
         max_abs_logprob=max_gap,
         mean_abs_logprob=mean_gap,
-        partial_kl=None if not kl_values else sum(kl_values) / len(kl_values),
+        partial_kl=kl,
         latency_s_ref=reference.latency_s,
         latency_s_cand=candidate.latency_s,
         output_tokens_ref=reference.output_tokens,
@@ -259,6 +263,8 @@ def compare_to_reference(
 def compare_runs(
     reference: Sequence[Generation],
     candidate: Sequence[Generation],
+    *,
+    text_only: bool = False,
 ) -> tuple[PairMetric, ...]:
     """Match physical cells, allowing a single reference width to serve other widths."""
     indexed = _index_cells(reference, "reference")
@@ -270,7 +276,7 @@ def compare_runs(
         ref_slot = 0 if single_width == 1 else slot
         baseline = indexed.get((prompt_id, ref_width, ref_slot))
         if baseline is not None:
-            pairs.append(compare_pair(baseline, row))
+            pairs.append(compare_pair(baseline, row, text_only=text_only))
     return tuple(pairs)
 
 

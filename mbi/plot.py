@@ -161,10 +161,14 @@ def write_plots(directory: Path, pairs: Sequence[PairMetric]) -> tuple[Path, Pat
 def _divergence(path: Path, pairs: Sequence[PairMetric]) -> None:
     indexes = [pair.first_divergence for pair in pairs if pair.first_divergence is not None]
     figure, axis = plt.subplots()
-    if indexes:
-        axis.hist(indexes, bins=range(0, max(indexes) + 2), align="left")
-    axis.set_xlabel("first divergent token")
-    axis.set_ylabel("pairs")
+    if pairs and pairs[0].comparison_basis == "text":
+        axis.set_axis_off()
+        axis.text(0.5, 0.5, "Token positions unavailable for decoded text", ha="center")
+    else:
+        if indexes:
+            axis.hist(indexes, bins=range(0, max(indexes) + 2), align="left")
+        axis.set_xlabel("first divergent token")
+        axis.set_ylabel("pairs")
     figure.tight_layout()
     figure.savefig(path)
     plt.close(figure)

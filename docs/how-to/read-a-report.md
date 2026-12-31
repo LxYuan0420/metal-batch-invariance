@@ -27,6 +27,21 @@ has no reference, or no pairs were compared. A successful check returns
 the recorded token IDs, token pieces or text. Score differences and
 repeat controls remain separate measurements.
 
+## Compare decoded answers
+
+Use `--text` when one server returns only text or when token IDs have
+different meanings across models. The default rejects mixed evidence.
+
+```sh
+mbi compare runs/direct.jsonl runs/served.jsonl --text --report runs/answers.md
+```
+
+This checks the exact saved strings, including spaces, line breaks and
+empty answers. It works with `--against-solo` and `--require-identical`.
+The report omits token positions, score gaps and KL. Repeat counts still
+describe the original calls. Each engine counts tokens in its own units.
+Check prompt formatting and stop settings before interpreting differences.
+
 ## Compare with a solo reference
 
 To check whether new batches preserve the original solo answers, use
