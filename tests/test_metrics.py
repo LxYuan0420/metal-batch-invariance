@@ -270,6 +270,9 @@ def test_repeat_control_aggregation_by_run_and_shape() -> None:
     assert rows[0].ci_high == 1.0
     assert rows[1].rate == 0.5
     assert [row.target_matches for row in rows] == [None, 4]
+    assert rows[0].first_batch_mismatch is None
+    assert rows[1].first_batch_mismatch == "p000"
+    assert rows[1].first_target_mismatch is None
     assert summarize_repeat_controls({"run": tagged[::-1]}) == rows
 
 
