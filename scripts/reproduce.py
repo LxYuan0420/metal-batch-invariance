@@ -31,6 +31,16 @@ _GENERATION = Table(
 )
 
 EMBEDDED = {
+    "solo-decode-m2-max.md": (
+        Table(
+            "Batch | Tokens per row | Previous | Current | Current 95% interval",
+            studies.solo_generation,
+        ),
+        Table(
+            "Input → output | Calls | Stock ms | Solo ms | Extra ms per step",
+            studies.solo_projections,
+        ),
+    ),
     "../docs/research/worker-study.md": (_TOKEN_FLIP, _WORKER_ARMS, _GENERATION),
     "../docs/rfc/default-on-mlx.md": (
         Table("Workload | 1 row | 32 rows | 256 rows", studies.dispatch_costs),

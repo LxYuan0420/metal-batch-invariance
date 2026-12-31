@@ -230,21 +230,12 @@ divisible by four on MLX 0.32.4, 0.32.5 and 0.33.0. Other shapes and
 releases keep the native one-row projections with broadcast weights.
 Prefill and batch one still use the original layer.
 
-The speedup depends on the decode length. The table shows the median time
-relative to stock for `solo_qmm,unpad` on 4-bit Qwen2.5-0.5B-Instruct
-(`a5339a4`), M2 Max, MLX 0.32.5 and MLX-LM 0.32.2. Each measurement
-used 15 alternating pairs after two warm-ups per mode. The intervals
-are exact 95% intervals for the median paired ratio.
-
-| Batch | Tokens per row | Broadcast weights | Shared weights | Shared interval |
-| ---: | ---: | ---: | ---: | ---: |
-| 8 | 16 | 1.402× | 1.149× | 1.145–1.151× |
-| 32 | 16 | 1.680× | 1.350× | 1.330–1.353× |
-| 8 | 64 | 1.903× | 1.456× | 1.451–1.460× |
-| 32 | 64 | 2.698× | 1.991× | 1.986–1.999× |
-
-Only the [long batch of 32](https://github.com/LxYuan0420/metal-batch-invariance/issues/430)
-still exceeds the 1.5× generation budget. Check the length you deploy.
+The cost depends on decode length. On the M2 Max, `solo_qmm,unpad`
+stayed within 1.5× stock time for 4-bit Qwen2.5-0.5B-Instruct at batch
+8 through 128 tokens. At batch 32 the median was 1.24× for 16 tokens,
+1.77× for 64 and 2.01× for 128. The [longer runs](https://github.com/LxYuan0420/metal-batch-invariance/issues/430)
+still exceed the budget. Check the length you deploy.
+See the [paired timings and projection costs](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/solo-decode-m2-max.md).
 
 On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a
 separate stock solo run for all 16 tested prompts per checkpoint at slot 0
