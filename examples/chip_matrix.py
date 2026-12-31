@@ -192,10 +192,26 @@ def probes(data: dict[str, Any]) -> dict[str, Probe]:
     return grouped
 
 
+def _label(capture: dict[str, Any]) -> str:
+    """Use the recorded hardware, even when comparing the files on another machine."""
+    runtime = capture.get("runtime")
+    if not isinstance(runtime, dict):
+        raise ValueError("expected a runtime object")
+    chip = capture.get("chip") or runtime.get("device_name") or "unknown chip"
+    system = capture.get("macos_version") or "unknown"
+    version = runtime.get("mlx_version") or "unknown"
+    if not all(isinstance(field, str) and field.isprintable() for field in (chip, system, version)):
+        raise ValueError("invalid chip, macOS or MLX label")
+    return f"{chip}  macOS {system}  MLX {version}"
+
+
 def compare(left: Path, right: Path) -> None:
     """Show cross-run equality separately from each run's own batch drift."""
-    first, second = (probes(json.loads(path.read_bytes())) for path in (left, right))
+    captures = [json.loads(path.read_bytes()) for path in (left, right)]
+    first, second = map(probes, captures)
     agreement = {op: a.matches(second[op]) for op, a in first.items()}
+    a_label, b_label = map(_label, captures)
+    print(f"A  {a_label}\nB  {b_label}")
     print("Across captures                             Changes vs own solo (words)")
     print("Operator              Solo    First / middle / last      A         B")
     for op, a in first.items():
