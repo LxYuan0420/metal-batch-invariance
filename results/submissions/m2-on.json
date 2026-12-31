@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "run": "acceptance/on.jsonl.gz",
+  "sha256": "dab531be4784fa59e2aba3c75764a9af24ce4b79aa6638947128729a420b4957",
+  "manifest": {
+    "backend": "vllm-metal",
+    "version": "0.34.0",
+    "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    "quantization": "4bit",
+    "chip": "Apple M2 Max",
+    "mlx": "0.32.4",
+    "recorded_at": "2026-12-30T14:26:35Z",
+    "operations": [
+      "vllm_metal.paged_decode",
+      "vllm_metal.qmm"
+    ]
+  },
+  "summary": {
+    "matches": 100,
+    "pairs": 100,
+    "batch_seconds": 211.904815
+  }
+}

@@ -7,6 +7,7 @@ import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass, replace
+from io import BytesIO
 from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,11 +62,18 @@ class _Run:
         return sum(t for (_, b), t in self.seconds.items() if b == batch)
 
 
-def _paired(path: Path) -> tuple[RunManifest, dict[tuple[str, int], Generation]]:
-    """Pair by prompt ID even if the archive stores rows out of order."""
+_MAX_RUN_BYTES = 16 * 1024 * 1024  # The 100-prompt top-five archives expand to about 3.5 MB.
+
+
+def read_paired_run(archive: bytes) -> tuple[RunManifest, dict[tuple[str, int], Generation]]:
+    """Read a bounded gzip recording and match each target to its solo row."""
+    with gzip.GzipFile(fileobj=BytesIO(archive), mode="rb") as stream:
+        payload = stream.read(_MAX_RUN_BYTES + 1)
+    if len(payload) > _MAX_RUN_BYTES:
+        raise ValueError("worker run exceeds 16 MiB uncompressed")
     with TemporaryDirectory() as temp:
-        source = Path(temp) / path.stem
-        source.write_bytes(gzip.decompress(verify_source(path)))
+        source = Path(temp) / "run.jsonl"
+        source.write_bytes(payload)
         manifest, rows = read_run(source)
     indexed = {(r.prompt_id, r.batch_size): r for r in rows}
     prompts = {r.prompt_id for r in rows}
@@ -76,13 +84,13 @@ def _paired(path: Path) -> tuple[RunManifest, dict[tuple[str, int], Generation]]
         or len(indexed) != len(rows)
         or any(r.slot != 0 for r in rows)
     ):
-        raise ValueError(f"expected one solo and one slot-zero batch record per prompt in {path}")
+        raise ValueError("expected one solo and one slot-zero batch record per prompt")
     return manifest, indexed
 
 
 def _run(path: Path) -> _Run:
     """Count exact matches and first token changes for a worker."""
-    manifest, indexed = _paired(path)
+    manifest, indexed = read_paired_run(verify_source(path))
     prompts = {prompt for prompt, _ in indexed}
     positions: Counter[int] = Counter()
     tokens = chosen = top = 0
@@ -157,7 +165,9 @@ def token_flip(root: Path) -> list[str]:
     probe = "p003"
     pairs = {}
     for label, arm in _ARMS.items():
-        _, records = _paired(root / "worker-ablation/short" / f"{arm}.jsonl.gz")
+        _, records = read_paired_run(
+            verify_source(root / "worker-ablation/short" / f"{arm}.jsonl.gz")
+        )
         pairs[label] = (records[probe, 1].completion, records[probe, _BATCH].completion)
     solo, mixed = pairs["Stock"]
     index = first_divergence(solo.token_ids, mixed.token_ids)

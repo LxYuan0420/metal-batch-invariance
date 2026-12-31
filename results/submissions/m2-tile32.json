@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "run": "projection-schedules/tile32.jsonl.gz",
+  "sha256": "1ce01e5ea9af10a90bd4efaf4a0e68fa660333e0f48ea3cdab9a75197d18fe3e",
+  "manifest": {
+    "backend": "vllm-metal",
+    "version": "0.34.0",
+    "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+    "quantization": "4bit",
+    "chip": "Apple M2 Max",
+    "mlx": "0.32.4",
+    "recorded_at": "2026-12-30T15:01:28Z",
+    "operations": [
+      "vllm_metal.paged_decode",
+      "vllm_metal.qmm_tile32"
+    ]
+  },
+  "summary": {
+    "matches": 100,
+    "pairs": 100,
+    "batch_seconds": 160.603888
+  }
+}
