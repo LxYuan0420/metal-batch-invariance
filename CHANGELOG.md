@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The `metal` extra now requires MLX 0.32.4 or newer for FP32 split-K partials in quantized projections. Run `uv sync --frozen --extra metal` to use the tested stack. The base installation is unchanged.
+
 - `--repeat-control` now shows whether the selected prompt changed when a repeated batch differed. New runs use schema 1.5. Older recordings remain readable.
 
 - Try `--ops matmul_tile32` with MLX-LM to keep dense projections at 32 rows. The [two-prompt check](docs/reference/invariant-mode.md#check-dense-projections) compares stock and tiled generation. Existing `matmul` runs keep sequential accumulation.

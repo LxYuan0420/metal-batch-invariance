@@ -11,6 +11,17 @@ quadrant: reference
 | `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. The block bisect can observe native paged prefill in an isolated worker. [Measurement spec](../SPEC.md#layer-bisect) |
 | `http` | OpenAI-compatible completions endpoint, base installation | Server-provided IDs, token pieces or decoded text, depending on response mode | Compare one request with concurrent requests sent to the same endpoint. |
 
+## MLX versions
+
+The `metal` extra requires MLX 0.32.4 or newer. Run
+`uv sync --frozen --extra metal` to install the pinned stack. The
+base package still reads recordings from older versions without MLX.
+
+The fixed projection and decode kernels require the safe-math compiler
+option. MLX 0.31.0 rejects it. MLX 0.32.0 and 0.32.3 accept the option
+but round some [quantized partial sums](../explanation/rca-quantized-matmul.md#why-the-mlx-version-matters)
+early. The exact affine tests passed on 0.32.4 and 0.32.5 on an M2 Max.
+
 ## Model families on vLLM-Metal
 
 Check the [five-family study](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/families-m2-max.md)
