@@ -147,6 +147,34 @@ maximum tested length, fixed/native median paired time ratios ranged from
 for full attention across two runs. Each used 30 alternating pairs with
 prebuilt plans. These timings exclude model execution and scheduling.
 
+## Compare mixed LoRA adapters
+
+Run `python -m examples.lora` in a vLLM-Metal environment with
+[`PunicaWrapperMLX.token_slots`](https://github.com/vllm-project/vllm-metal/blob/31d4205a09b9822a03a106f81095bc002d5d2159/vllm_metal/v1/lora/punica_wrapper.py#L40-L48).
+It needs no checkpoint. Inspect `runs/lora.json` for adapter IDs, counts
+of changed output words and timings. The example holds the base output
+fixed and changes which tokens share a rank-16 or rank-8 adapter.
+
+The native wrapper groups tokens by adapter. On an M2 Max with MLX 0.32.5,
+the first FP16 token matched solo when all 63 neighbors used the other
+adapter. When they shared its adapter, 20 of its 896 output words changed.
+`fixed_mapping` uses two one-row MLX gathers per token with the plugin's
+zero-padded weights. Across five layouts, it matched its own solo result
+for every row. Its FP16 solo result differed from native in 20 words per
+layout. Neither path showed BF16 drift in these cases.
+
+The one-row path took 1.20–1.30 times the native time when all rows
+shared an adapter and 0.65–0.77 times the native time when they alternated.
+These are median paired ratios over 30 pairs per layout, two runs and
+both precisions. Timings exclude routing setup and the base projection.
+
+To check full logits, run `python -m pytest -m metal tests/test_lora_invariant.py`
+with the same plugin. The test uses fixed base projections on a two-layer
+Qwen2 with dense or 4-bit weights. Wrap the linear layer with LoRA before
+creating `ProjectionPlan` so it can find the underlying base layer.
+The example excludes embeddings, vision and expert adapters and leaves
+the serving worker unchanged.
+
 ## HTTP completions
 
 ```sh
