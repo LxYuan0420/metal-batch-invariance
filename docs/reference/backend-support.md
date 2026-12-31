@@ -34,6 +34,13 @@ Only a scheduled test failure on MLX `main` opens a tracking issue.
 Build failures appear in the workflow. Check the release jobs before
 attributing a failure to MLX.
 
+## Check the vLLM platform
+
+Before loading the model, `mbi` checks that vLLM selected `MetalPlatform`.
+If it reports `CpuPlatform`, check that vllm-metal is installed in the
+same Python environment. If you set `VLLM_PLUGINS`, include `metal` and
+restart the process. Both platforms can report `cpu` as the device type.
+
 ## Model families on vLLM-Metal
 
 Check the [five-family study](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/families-m2-max.md)

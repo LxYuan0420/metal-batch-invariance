@@ -127,6 +127,7 @@ class VllmMetalBackend:
         self._operations: tuple[str, ...] = ()
         self.limits = VllmLimits.from_env(os.environ) if limits is None else limits
         self._llm: Any = None  # The optional engine is imported only on this backend.
+        self._params_cls: Callable[..., object]
 
     def prepare(self, batch_size: int, sampling: Sampling) -> None:
         """Start the engine and check that it can admit this sweep."""
@@ -146,7 +147,12 @@ class VllmMetalBackend:
     @_vllm_env()
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         self.prepare(batch_size(prompts), sampling)
-        params = _sampling_params(sampling)
+        params = self._params_cls(
+            temperature=sampling.temperature,
+            max_tokens=sampling.max_tokens,
+            logprobs=sampling.top_logprobs,
+            seed=sampling.seed,
+        )
         outputs = _invoke_generate(self._llm, prompts, params)
         return tuple(completion_from_output(output) for output in outputs)
 
@@ -201,7 +207,7 @@ class VllmMetalBackend:
             self.close()
         if self._llm is None:
             limits = self.limits.engine_options()
-            llm_cls, _ = _vllm_symbols()
+            llm_cls, self._params_cls = _vllm_symbols()
             self._llm, self._operations = _open_engine(
                 llm_cls,
                 self.model,
@@ -357,22 +363,27 @@ def _as_float(value: object) -> float:
 
 
 def _vllm_symbols() -> tuple[Callable[..., Any], Callable[..., object]]:
+    """Resolve the engine only if vLLM selected the Metal plugin."""
     module = importlib.import_module("vllm")
+    # MetalPlatform also advertises device_type="cpu". Check the plugin itself.
+    platform = importlib.import_module("vllm.platforms").current_platform
+    message = (
+        f"vLLM selected {type(platform).__name__}, expected MetalPlatform. "
+        "Check the vllm-metal installation and ensure VLLM_PLUGINS allows metal."
+    )
+    try:
+        plugin = importlib.import_module("vllm_metal.platform")
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"vllm_metal", "vllm_metal.platform"}:
+            raise
+        raise RuntimeError(message) from exc
+    if not isinstance(platform, plugin.MetalPlatform):
+        raise RuntimeError(message)
     llm_cls = getattr(module, "LLM", None)
     params_cls = getattr(module, "SamplingParams", None)
     if not callable(llm_cls) or not callable(params_cls):
         raise RuntimeError("vllm is installed but LLM or SamplingParams is missing")
     return llm_cls, params_cls
-
-
-def _sampling_params(sampling: Sampling) -> object:
-    _llm_cls, params_cls = _vllm_symbols()
-    return params_cls(
-        temperature=sampling.temperature,
-        max_tokens=sampling.max_tokens,
-        logprobs=sampling.top_logprobs,
-        seed=sampling.seed,
-    )
 
 
 def _invoke_generate(engine: object, prompts: list[str], params: object) -> list[object]:
