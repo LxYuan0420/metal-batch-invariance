@@ -107,6 +107,22 @@ def test_stock_measurement_rejects_ambient_invariant_mode(tmp_path: Path) -> Non
         assert invariant.is_enabled()
 
 
+def test_explicit_ops_reject_incompatible_timing_modes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "perf.json"
+    args = ["perf", "--ops", "solo_qmm,unpad", "--out", str(out)]
+    assert main([*args, "--compare"]) == 2
+    assert "--backend mlx-lm" in capsys.readouterr().err
+    args.extend(["--backend", "mlx-lm", "--model", "local"])
+    assert main([*args, "--mode", "off"]) == 2
+    assert "--mode off" in capsys.readouterr().err
+    monkeypatch.setenv("VLLM_BATCH_INVARIANT", "1")
+    assert main(args) == 2
+    assert "unset VLLM_BATCH_INVARIANT" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_vllm_comparison_rejects_another_backends_binding_before_loading_weights(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

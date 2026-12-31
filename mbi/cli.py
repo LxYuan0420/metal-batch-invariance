@@ -9,14 +9,16 @@ import math
 import re
 import sys
 from collections.abc import Generator, Sequence
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
 from mbi import invariant
 from mbi.ablate import ablate
+from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
@@ -128,6 +130,11 @@ def _parser() -> argparse.ArgumentParser:
     compare = sub.add_parser("compare", help="compare two run files")
     compare.add_argument("reference", type=Path)
     compare.add_argument("candidate", type=Path)
+    compare.add_argument(
+        "--against-solo",
+        action="store_true",
+        help="compare every candidate batch larger than one to the reference solo answers",
+    )
     compare.add_argument("--report", type=Path, required=True)
     compare.add_argument("--json", type=Path, default=None)
     compare.add_argument("--plots", type=Path, default=None)
@@ -140,8 +147,12 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--warmups", type=int, default=2)
     perf.add_argument("--repeats", type=int, default=7)
     modes = perf.add_mutually_exclusive_group()
-    modes.add_argument("--mode", choices=("off", "on"), default="off")
+    modes.add_argument("--mode", choices=("off", "on"))
     modes.add_argument("--compare", action="store_true", help="measure matched on/off repeats")
+    perf.add_argument(
+        "--ops",
+        help="time selected MLX-LM operations (e.g. solo_qmm,unpad) alone or with --compare",
+    )
     perf.add_argument(
         "--out", type=Path, required=True, help="JSON summaries and raw paired trials"
     )
@@ -256,6 +267,22 @@ def _dispatch(args: argparse.Namespace) -> int:
     raise ValueError(f"unknown command {command}")
 
 
+def _requested_ops(args: argparse.Namespace) -> tuple[str, ...] | None:
+    if args.ops is None:
+        return None
+    if args.backend != "mlx-lm":
+        raise ValueError(f"{args.command} --ops requires --backend mlx-lm")
+    if invariant.is_enabled() or invariant.env_requested():
+        raise ValueError("--ops requires stock sampling, unset VLLM_BATCH_INVARIANT")
+    return parse_ops(args.ops)
+
+
+def _mlx_ops_context(backend: Backend, requested: tuple[str, ...]) -> AbstractContextManager[None]:
+    """Resolve 'all' on the loaded model. Binding validates explicit operations."""
+    mlx = cast(MlxLmBackend, backend)
+    return mlx.use_ops(requested or mlx.select_ops(()))
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     prompts = repo_prompts_path() if args.prompts is None else Path(args.prompts)
     out = Path(args.out)
@@ -275,13 +302,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             capacity = max(DEFAULT_MAX_NUM_SEQS, largest)
         elif largest > capacity:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
-    requested = None
-    if args.ops is not None:
-        if args.backend != "mlx-lm":
-            raise ValueError("run --ops requires --backend mlx-lm")
-        if invariant.is_enabled():
-            raise ValueError("run --ops requires stock sampling, unset VLLM_BATCH_INVARIANT")
-        requested = parse_ops(args.ops)
+    requested = _requested_ops(args)
     backend = open_backend(
         args.backend,
         model=model,
@@ -293,8 +314,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     with ExitStack() as stack:
         stack.callback(backend.close)
         if requested is not None:
-            mlx = cast(MlxLmBackend, backend)
-            stack.enter_context(mlx.use_ops(mlx.select_ops(requested)))
+            stack.enter_context(_mlx_ops_context(backend, requested))
         manifest, records = run_to_path(
             backend,
             prompts_path=prompts,
@@ -314,7 +334,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_perf(args: argparse.Namespace) -> int:
-    mode = "compare" if args.compare else args.mode
+    requested = _requested_ops(args)
+    if requested is not None and args.mode == "off":
+        raise ValueError("--ops cannot be used with --mode off")
+    mode = args.mode or ("on" if requested is not None else "off")
     prompts_path = args.prompts or repo_prompts_path()
     outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
     _check_destinations([prompts_path], outputs)
@@ -331,13 +354,17 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     with closing(
         open_backend(args.backend, model=args.model, diverge_at=None, max_num_seqs=capacity)
     ) as backend:
+        activate = invariant.use_invariant
+        if requested is not None:
+            activate = partial(_mlx_ops_context, backend, requested)
         run = run_perf(
             backend,
             prompts,
             model=args.model,
             batch_sizes=sizes,
             sampling=sampling,
-            mode=mode,
+            mode="compare" if args.compare else mode,
+            activate=activate,
             warmups=args.warmups,
             repeats=args.repeats,
             peak=mlx_peak_memory() if args.backend == "mlx-lm" else None,
@@ -735,6 +762,19 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def _cmd_compare(args: argparse.Namespace) -> int:
     ref_manifest, reference = read_run(Path(args.reference))
     cand_manifest, candidate = read_run(Path(args.candidate))
+    if args.against_solo:
+        if ref_manifest.prompts_sha256 != cand_manifest.prompts_sha256:
+            raise ValueError("--against-solo requires the same prompt corpus in both runs")
+        candidate = tuple(row for row in candidate if row.batch_size > 1)
+        if not candidate:
+            raise ValueError("--against-solo requires a candidate batch larger than one")
+        prompts = {row.prompt_id for row in candidate}
+        reference = tuple(
+            row for row in reference if row.batch_size == 1 and row.prompt_id in prompts
+        )
+        missing = prompts.difference(row.prompt_id for row in reference)
+        if missing:
+            raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
     pairs = compare_runs(reference, candidate)
     _emit(
         args.report,

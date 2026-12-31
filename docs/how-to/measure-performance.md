@@ -19,8 +19,25 @@ uv run --frozen --extra metal mbi perf --backend mlx-lm --model mlx-community/Qw
   --out runs/perf.json --report runs/perf.md --plot runs/slowdown.png
 ```
 
+By default the MLX-LM comparison changes greedy sampling. To time the same
+operations as [a selected run](../reference/invariant-mode.md#run-one-configuration),
+pass the same `--ops` list. Both sides then use stock sampling.
+
+```sh
+uv run --frozen --extra metal mbi perf --backend mlx-lm --model mlx-community/Qwen3.5-0.8B-4bit \
+  --ops solo_qmm,unpad --compare --batch-sizes 1,8,32 --max-tokens 16 \
+  --warmups 2 --repeats 9 --out runs/paired.json --report runs/paired.md
+```
+
+Without `--compare`, `--ops` times only the selected configuration. Check
+the selected operations in each row. The stock row should show `none`.
+At batch size one, `solo_qmm` calls the original projection. With equal
+prompt lengths, including a single prompt, `unpad` leaves attention unchanged.
+Timing covers generation, including per-batch setup. It excludes loading
+weights and installing the selected projections.
+
 Each pair uses the same batch of prompts. Mode order alternates after each pair.
-The JSON includes each timed trial, the number of emitted tokens, and the installed
+The JSON includes each timed trial, the number of emitted tokens, and the selected
 operations. The table reports latency percentiles, IQR, and aggregate output tokens/s.
 The slowdown is the median paired on/off latency ratio. Its 95% interval uses
 observed ratios as endpoints, with ranks chosen from the exact binomial distribution.
