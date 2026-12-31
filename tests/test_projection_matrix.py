@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.machinery
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,7 +128,9 @@ def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
             token_ids=ids.tolist(), logprobs=[[0.0]] * len(x), texts=[""] * len(x)
         )
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda _: object())
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: importlib.machinery.ModuleSpec(name, None)
+    )
     monkeypatch.setattr(mlx_lm.MlxLmBackend, "_loaded", lambda _: (model, tokenizer))
     monkeypatch.setattr(mlx_lm, "_batch_generate", generate)
 

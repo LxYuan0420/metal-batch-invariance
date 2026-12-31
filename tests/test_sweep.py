@@ -9,7 +9,7 @@ from mbi import invariant
 from mbi import sweep as matrix
 from mbi.backends.fake import FakeBackend
 from mbi.cli import main
-from mbi.manifest import InvariantManifest
+from mbi.manifest import InvariantManifest, PackageRevision
 from mbi.sweep import SweepModel, load_spec
 from mbi.types import Completion, Sampling
 
@@ -155,6 +155,24 @@ def test_report_rejects_incomplete_or_invalid_index(tmp_path: Path) -> None:
     for data in ([], {"cells": [None]}):
         index.write_text(json.dumps(data))
         assert main(["sweep-report", str(tmp_path)]) == 2
+
+
+def test_resume_requires_an_identifiable_metal_plugin(tmp_path: Path) -> None:
+    spec = load_spec(CONFIG / "quick.toml")
+    matrix.execute(spec, tmp_path)
+    cell = next(spec.cells())
+    digest = json.loads((tmp_path / "index.json").read_text())["cells"][0]["manifest_hash"]
+    manifest, rows = matrix.read_run(tmp_path / f"{digest}.jsonl")
+    path = tmp_path / "worker.jsonl"
+    for commit in (None, "123abc"):
+        source = replace(
+            manifest,
+            backend="vllm-metal",
+            fake=None,
+            packages=(("vllm-metal", PackageRevision(None, commit)),),
+        )
+        matrix.write_run(path, source, rows)
+        assert matrix._can_resume(path, cell, matrix.manifest_hash(cell, source)) == bool(commit)
 
 
 def test_resume_uses_runtime_snapshot_before_first_generation(

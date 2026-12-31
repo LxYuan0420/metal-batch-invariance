@@ -220,6 +220,11 @@ def _can_resume(path: Path, cell: Cell, digest: str) -> bool:
     except (ValueError, KeyError, TypeError):
         # A truncated run can be repaired from its inputs.
         return False
+    if manifest.backend == "vllm-metal":
+        plugin = manifest.package("vllm-metal")
+        if plugin is None or plugin.label() is None:
+            # Different source exports can have the same unknown revision.
+            return False
     return manifest_hash(cell, manifest) == digest and complete_cell(manifest, rows, cell)
 
 

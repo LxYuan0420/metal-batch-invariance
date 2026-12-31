@@ -1,3 +1,4 @@
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -145,7 +146,9 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
     monkeypatch.setitem(
         sys.modules, "vllm_metal.platform", SimpleNamespace(MetalPlatform=MetalPlatform)
     )
-    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: importlib.machinery.ModuleSpec(name, None)
+    )
     return seen
 
 
