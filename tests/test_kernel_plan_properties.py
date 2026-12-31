@@ -15,6 +15,34 @@ lengths = st.integers(min_value=1, max_value=2048)
 widths = st.integers(min_value=1, max_value=513)
 
 
+@pytest.mark.parametrize("tile_rows", [16, 32])
+def test_padded_matmul_uses_one_native_shape(
+    tile_rows: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocks: list[np.ndarray] = []
+
+    def matmul(block: np.ndarray, right: np.ndarray) -> np.ndarray:
+        assert block.flags.c_contiguous and right.T.flags.c_contiguous
+        blocks.append(block)
+        return block @ right
+
+    api = SimpleNamespace(
+        float16=np.float16,
+        bfloat16=object(),
+        contiguous=np.ascontiguousarray,
+        matmul=matmul,
+        pad=np.pad,
+        concatenate=np.concatenate,
+    )
+    monkeypatch.setattr(metal_ops, "import_module", lambda _: api)
+    inputs = np.arange(33 * 6, dtype=np.float16).reshape(33, 6)[:, ::2]
+    weight = np.eye(3, dtype=np.float16)
+    result = metal_ops.padded_matmul(inputs, weight, tile_rows=tile_rows)
+    np.testing.assert_array_equal(result, inputs)
+    assert [block.shape for block in blocks] == [(tile_rows, 3)] * (32 // tile_rows + 1)
+    assert not blocks[-1][1:].any()
+
+
 @given(rows=lengths, groups=st.integers(1, 128), n=widths)
 def test_split_k_batch_size_only_changes_grid_height(rows: int, groups: int, n: int) -> None:
     """Inspect both real dispatch paths at the Metal boundary, without allocating a GPU buffer."""
