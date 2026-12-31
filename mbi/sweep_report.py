@@ -29,7 +29,7 @@ from mbi.types import Generation
 class CellResult:
     cell: Cell
     pairs: int
-    pct_identical: float
+    pct_identical: float | None
     max_abs_logprob: float | None
     n_identical: int = 0
     ci_low: float | None = None
@@ -102,12 +102,24 @@ def _read_results(directory: Path) -> list[CellResult]:
     results = []
     for run in read_sweep_cells(directory):
         cell, manifest, rows = run.cell, run.manifest, run.rows
+        controls = summarize_repeat_controls({"cell": rows})
+        if cell.batch_size == 1:
+            # The cell contains only the reference. A repeat, if present, is a separate control.
+            results.append(
+                CellResult(
+                    cell=cell,
+                    pairs=0,
+                    pct_identical=None,
+                    max_abs_logprob=None,
+                    repeat_control=controls,
+                )
+            )
+            continue
         reference = [r for r in rows if r.batch_size == 1]
         candidate = [r for r in rows if r.batch_size == cell.batch_size]
         metrics = summarize(compare_runs(reference, candidate))
         if metrics.n_pairs != manifest.prompt_count:
             raise ValueError(f"missing matched prompt in {run.digest}.jsonl")
-        controls = summarize_repeat_controls({"cell": rows})
         results.append(
             CellResult(
                 cell=cell,
@@ -137,9 +149,10 @@ def render_sweep_report(results: list[CellResult]) -> str:
     small_count = sum(1 for result in results if result.small_sample)
     lines = ["# Batch invariance by sweep cell", ""]
     if small_count:
+        compared = sum(result.pairs > 0 for result in results)
         lines.append(
             f"- Warning: small sample (n < {SMALL_SAMPLE_THRESHOLD}) in "
-            f"{small_count}/{len(results)} cells; confidence intervals are wide."
+            f"{small_count}/{compared} cells; confidence intervals are wide."
         )
         lines.append("")
     lines.extend(
@@ -151,14 +164,19 @@ def render_sweep_report(results: list[CellResult]) -> str:
     )
     for result in results:
         c = result.cell
+        columns = (
+            f"| {markdown_label(c.model)} | {markdown_label(c.quantization)} | {c.length} | "
+            f"{c.batch_size} | {c.slot} |"
+        )
+        if result.pct_identical is None:
+            lines.append(f"{columns} — | — | — | solo reference |")
+            continue
         level = "🟩" if result.pct_identical == 100 else "🟥" if result.pct_identical == 0 else "🟨"
         gap = "n/a" if result.max_abs_logprob is None else f"{result.max_abs_logprob:.6g}"
         interval = format_rate_ci(result.n_identical, result.pairs)
         note = f"small sample (n < {SMALL_SAMPLE_THRESHOLD})" if result.small_sample else ""
         lines.append(
-            f"| {markdown_label(c.model)} | {markdown_label(c.quantization)} | {c.length} | "
-            f"{c.batch_size} | "
-            f"{c.slot} | {level} {result.pct_identical:.1f}% | {interval} | {gap} | {note} |"
+            f"{columns} {level} {result.pct_identical:.1f}% | {interval} | {gap} | {note} |"
         )
     repeat_entries = [(result.cell, row) for result in results for row in result.repeat_control]
     if repeat_entries:

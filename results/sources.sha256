@@ -2,7 +2,7 @@
 b10287567587cd5189295d2967bdc200c64a98d6eae106b49790bec3db2a5cc9  results/acceptance/off.jsonl.gz
 dab531be4784fa59e2aba3c75764a9af24ce4b79aa6638947128729a420b4957  results/acceptance/on.jsonl.gz
 54725042acfa0631a9684103b951cf870da5f4c2c125e57e2f906b0f478f2986  results/baseline-2027-01/summary.json
-ee72db4773cf5c61a762067a1ea70d9a3af5308f4f33bfcc2ce0ea5dea3d166e  results/baseline-2027-01/sweep-report.json.gz
+6fa748a5df6829fd491917f7d2ad11a22f243fef1e31d8a638b413b7a7d46ded  results/baseline-2027-01/sweep-report.json.gz
 acd955b58715522fc8116cdbfde51118d8c240bc764f5f1abe776f450705a97d  results/bisect-ops-m2-max-mlx-0.32.5.json.gz
 292dbc11bad4beeabb74cf19aba1d99f5d45d6f7ed2ea0888061d76ee951b94d  results/bisect-p003-m2-max.json
 35c79aceef61cab0e43925b1c2aa7f0d3b5ffd10f3c3dc6f15fccf90223b1dee  results/chip-matrix/m1-virtual.json

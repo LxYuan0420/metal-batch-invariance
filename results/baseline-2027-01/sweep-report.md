@@ -1,10 +1,10 @@
 # Batch invariance by sweep cell
 
-- Warning: small sample (n < 100) in 972/972 cells; confidence intervals are wide.
+- Warning: small sample (n < 100) in 918/918 cells; confidence intervals are wide.
 
 | Model | Quantization | Prompt tokens | Batch | Slot | Identical | 95% CI | Worst logprob gap | Note |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
-| Qwen2.5-0.5B-Instruct | 4bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.095706 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.162967 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.127682 | small sample (n < 100) |
@@ -22,7 +22,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.123079 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.168896 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.168896 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 4bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00810516 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00810516 | small sample (n < 100) |
@@ -40,7 +40,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0058507 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0208167 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0160903 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 4bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00768495 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00342306 | small sample (n < 100) |
@@ -58,7 +58,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00318979 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0190058 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00945678 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 4bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0059609 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0059609 | small sample (n < 100) |
@@ -76,7 +76,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00549684 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00574561 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0180014 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 4bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00557369 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00557369 | small sample (n < 100) |
@@ -94,7 +94,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00368604 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00308624 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0137881 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 4bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 4bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00877675 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00429383 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00877675 | small sample (n < 100) |
@@ -112,7 +112,7 @@
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00297795 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00327128 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 4bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00341596 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0727246 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0675012 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0356321 | small sample (n < 100) |
@@ -130,7 +130,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0405574 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.162967 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.162967 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0112743 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0112743 | small sample (n < 100) |
@@ -148,7 +148,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00214875 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00394496 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00882167 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00713551 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00713551 | small sample (n < 100) |
@@ -166,7 +166,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0115637 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00480848 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00651735 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0138144 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0138144 | small sample (n < 100) |
@@ -184,7 +184,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00550056 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00746687 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00688297 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0107107 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0151066 | small sample (n < 100) |
@@ -202,7 +202,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00308093 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00757331 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00732449 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | 8bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | 8bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00083708 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000710702 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00083708 | small sample (n < 100) |
@@ -220,7 +220,7 @@
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000936896 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000471968 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | 8bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00359707 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0929866 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.111809 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0929866 | small sample (n < 100) |
@@ -238,7 +238,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0568826 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.101697 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.101697 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0159097 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0186975 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0161698 | small sample (n < 100) |
@@ -256,7 +256,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0208421 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.030035 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0162522 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00864936 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0164183 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0164582 | small sample (n < 100) |
@@ -274,7 +274,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0282502 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0330297 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0330297 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0313343 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0313343 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.023736 | small sample (n < 100) |
@@ -292,7 +292,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00932104 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0254829 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0277234 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0146379 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0162947 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0146379 | small sample (n < 100) |
@@ -310,7 +310,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00590611 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00764717 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00963153 | small sample (n < 100) |
-| Qwen2.5-0.5B-Instruct | bf16 | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-0.5B-Instruct | bf16 | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000591276 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00225753 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000591276 | small sample (n < 100) |
@@ -328,7 +328,7 @@
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00974311 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000924788 | small sample (n < 100) |
 | Qwen2.5-0.5B-Instruct | bf16 | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00180081 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 128 | 2 | 0 | 🟨 70.0% | 7/10 (95% CI 39.7-89.2) | 2.89322 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 128 | 2 | 1 | 🟨 70.0% | 7/10 (95% CI 39.7-89.2) | 2.97028 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 128 | 4 | 0 | 🟨 80.0% | 8/10 (95% CI 49.0-94.3) | 2.89389 | small sample (n < 100) |
@@ -346,7 +346,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 128 | 64 | 0 | 🟨 80.0% | 8/10 (95% CI 49.0-94.3) | 2.89282 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 128 | 64 | 32 | 🟨 60.0% | 6/10 (95% CI 31.3-83.2) | 2.12972 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 128 | 64 | 63 | 🟨 60.0% | 6/10 (95% CI 31.3-83.2) | 2.12972 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0164497 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0240541 | small sample (n < 100) |
@@ -364,7 +364,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0145273 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0266148 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0284111 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0182196 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0363444 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0259687 | small sample (n < 100) |
@@ -382,7 +382,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0335672 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0217856 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0231196 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0267462 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.023214 | small sample (n < 100) |
@@ -400,7 +400,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0197753 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0560746 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0474427 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0142614 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0246166 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0142614 | small sample (n < 100) |
@@ -418,7 +418,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0283654 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0516338 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0518371 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 4bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 4bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00187337 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00187337 | small sample (n < 100) |
@@ -436,7 +436,7 @@
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00786656 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0103453 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 4bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00149035 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0503709 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 128 | 2 | 1 | 🟨 80.0% | 8/10 (95% CI 49.0-94.3) | 2.39517 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 128 | 4 | 0 | 🟨 80.0% | 8/10 (95% CI 49.0-94.3) | 1.30922 | small sample (n < 100) |
@@ -454,7 +454,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 128 | 64 | 0 | 🟨 70.0% | 7/10 (95% CI 39.7-89.2) | 2.40322 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 128 | 64 | 32 | 🟨 60.0% | 6/10 (95% CI 31.3-83.2) | 2.3946 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 128 | 64 | 63 | 🟨 60.0% | 6/10 (95% CI 31.3-83.2) | 2.3946 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00139308 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00222589 | small sample (n < 100) |
@@ -472,7 +472,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00156282 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0208113 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0120739 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00185101 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00334435 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00461882 | small sample (n < 100) |
@@ -490,7 +490,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0073489 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0213442 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0206836 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00446248 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00461477 | small sample (n < 100) |
@@ -508,7 +508,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00340838 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0184391 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00559658 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000921547 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00391078 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000921547 | small sample (n < 100) |
@@ -526,7 +526,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00743872 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00675869 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00441086 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | 8bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | 8bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00417492 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00417492 | small sample (n < 100) |
@@ -544,7 +544,7 @@
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00135089 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00246993 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | 8bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00776093 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 128 | 2 | 0 | 🟨 90.0% | 9/10 (95% CI 59.6-98.2) | 0.94656 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 128 | 2 | 1 | 🟨 90.0% | 9/10 (95% CI 59.6-98.2) | 0.946561 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.158525 | small sample (n < 100) |
@@ -562,7 +562,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 128 | 64 | 0 | 🟨 80.0% | 8/10 (95% CI 49.0-94.3) | 0.946334 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.250236 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.250236 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0088285 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00755559 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0088285 | small sample (n < 100) |
@@ -580,7 +580,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00894137 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00867946 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00885573 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0123193 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0123609 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0123193 | small sample (n < 100) |
@@ -598,7 +598,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0276554 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0559248 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0268294 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0275767 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00752642 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0275767 | small sample (n < 100) |
@@ -616,7 +616,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00786278 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00806269 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0704034 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00389879 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.058991 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00389879 | small sample (n < 100) |
@@ -634,7 +634,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00225866 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0535547 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0243748 | small sample (n < 100) |
-| Qwen2.5-3B-Instruct | bf16 | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen2.5-3B-Instruct | bf16 | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0203002 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0197557 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0203002 | small sample (n < 100) |
@@ -652,7 +652,7 @@
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0213359 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0207738 | small sample (n < 100) |
 | Qwen2.5-3B-Instruct | bf16 | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00792831 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.055916 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.055916 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0509732 | small sample (n < 100) |
@@ -670,7 +670,7 @@
 | Qwen3.5-0.8B | 4bit | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0536477 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0657543 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0657543 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00970013 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00219966 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00970013 | small sample (n < 100) |
@@ -688,7 +688,7 @@
 | Qwen3.5-0.8B | 4bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00924992 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0101652 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00741749 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00968713 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0104379 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00968713 | small sample (n < 100) |
@@ -706,7 +706,7 @@
 | Qwen3.5-0.8B | 4bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0106557 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00970922 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00950123 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0125799 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0019332 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0125799 | small sample (n < 100) |
@@ -724,7 +724,7 @@
 | Qwen3.5-0.8B | 4bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0179007 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.016455 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0171962 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00436312 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00427622 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00436312 | small sample (n < 100) |
@@ -742,7 +742,7 @@
 | Qwen3.5-0.8B | 4bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00557315 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00433738 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00454724 | small sample (n < 100) |
-| Qwen3.5-0.8B | 4bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 4bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 4bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00199734 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00290115 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00199734 | small sample (n < 100) |
@@ -760,7 +760,7 @@
 | Qwen3.5-0.8B | 4bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0130509 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0122975 | small sample (n < 100) |
 | Qwen3.5-0.8B | 4bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00186031 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0307801 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0307801 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0304663 | small sample (n < 100) |
@@ -778,7 +778,7 @@
 | Qwen3.5-0.8B | 8bit | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0390517 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0485571 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0485571 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00321792 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000166923 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00321792 | small sample (n < 100) |
@@ -796,7 +796,7 @@
 | Qwen3.5-0.8B | 8bit | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0186769 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0182825 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.016848 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00352109 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0185337 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00352109 | small sample (n < 100) |
@@ -814,7 +814,7 @@
 | Qwen3.5-0.8B | 8bit | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00302529 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0180116 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0170568 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00130853 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00369824 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00130853 | small sample (n < 100) |
@@ -832,7 +832,7 @@
 | Qwen3.5-0.8B | 8bit | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00238025 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00362891 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00373852 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00964102 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00965046 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00964102 | small sample (n < 100) |
@@ -850,7 +850,7 @@
 | Qwen3.5-0.8B | 8bit | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00801378 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00985525 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00163806 | small sample (n < 100) |
-| Qwen3.5-0.8B | 8bit | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | 8bit | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | 8bit | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000483766 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00319021 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000483766 | small sample (n < 100) |
@@ -868,7 +868,7 @@
 | Qwen3.5-0.8B | 8bit | 2048 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00345404 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 2048 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00372149 | small sample (n < 100) |
 | Qwen3.5-0.8B | 8bit | 2048 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00255159 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 128 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 128 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 128 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0483627 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 128 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0483627 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 128 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0496178 | small sample (n < 100) |
@@ -886,7 +886,7 @@
 | Qwen3.5-0.8B | bf16 | 128 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0483197 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 128 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0500571 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 128 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0500571 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 511 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 511 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 511 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00466409 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 511 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00466409 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 511 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00328985 | small sample (n < 100) |
@@ -904,7 +904,7 @@
 | Qwen3.5-0.8B | bf16 | 511 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00342516 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 511 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00358854 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 511 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00430637 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 512 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 512 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 512 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0045231 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 512 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0045231 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 512 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00364416 | small sample (n < 100) |
@@ -922,7 +922,7 @@
 | Qwen3.5-0.8B | bf16 | 512 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0103402 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 512 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00430284 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 512 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00378807 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 513 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 513 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 513 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0100219 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 513 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0100219 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 513 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00294457 | small sample (n < 100) |
@@ -940,7 +940,7 @@
 | Qwen3.5-0.8B | bf16 | 513 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00112731 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 513 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0107647 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 513 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00983163 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 1024 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 1024 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 1024 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00282966 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 1024 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0016747 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 1024 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00282966 | small sample (n < 100) |
@@ -958,7 +958,7 @@
 | Qwen3.5-0.8B | bf16 | 1024 | 64 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00419532 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 1024 | 64 | 32 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.0104125 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 1024 | 64 | 63 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00130645 | small sample (n < 100) |
-| Qwen3.5-0.8B | bf16 | 2048 | 1 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0 | small sample (n < 100) |
+| Qwen3.5-0.8B | bf16 | 2048 | 1 | 0 | — | — | — | solo reference |
 | Qwen3.5-0.8B | bf16 | 2048 | 2 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00283559 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 2048 | 2 | 1 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.000544578 | small sample (n < 100) |
 | Qwen3.5-0.8B | bf16 | 2048 | 4 | 0 | 🟩 100.0% | 10/10 (95% CI 72.2-100.0) | 0.00283559 | small sample (n < 100) |
