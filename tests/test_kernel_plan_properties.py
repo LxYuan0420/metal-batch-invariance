@@ -1,14 +1,48 @@
-"""Check coverage and row-independent boundaries for the two CPU reference schedules."""
+"""Check coverage and row-independent boundaries of the kernel schedules."""
 
 from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
+import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from mbi.kernels import metal_ops, quantized
 from mbi.kernels.plan import kv_chunks, tile_spans
 
 lengths = st.integers(min_value=1, max_value=2048)
 widths = st.integers(min_value=1, max_value=513)
+
+
+@given(rows=lengths, groups=st.integers(1, 128), n=widths)
+def test_split_k_batch_size_only_changes_grid_height(rows: int, groups: int, n: int) -> None:
+    """Inspect both real dispatch paths at the Metal boundary, without allocating a GPU buffer."""
+    k = groups * 32
+    api = SimpleNamespace(float16=np.float16, bfloat16=object(), uint32=np.uint32)
+
+    def launch(**kwargs: Any) -> list[dict[str, Any]]:
+        kwargs.pop("inputs")
+        return [kwargs]
+
+    with pytest.MonkeyPatch.context() as patch:
+        for module in (metal_ops, quantized):
+            patch.setattr(module, "import_module", lambda _: api)
+        patch.setattr(metal_ops, "_kernel", lambda lanes, affine: launch)
+        weight = np.broadcast_to(np.float16(0), (k, n))
+        packed = np.broadcast_to(np.uint32(0), (n, k // 8))
+        scales = np.broadcast_to(np.float16(1), (n, groups))
+        for count in (1, rows):
+            x = np.broadcast_to(np.float16(0), (count, k))
+            dense = metal_ops.split_k_matmul(x, weight)
+            affine = quantized.invariant_qmm(
+                x, packed, scales, scales, bits=4, group_size=32, strategy="split_k"
+            )
+            for plan in (dense, affine):
+                assert plan["grid"] == (n * 32, count, 1)
+                assert plan["threadgroup"] == (32, 1, 1)
+                template = dict(plan["template"])
+                assert (template["K"], template["N"], template["LANES"]) == (k, n, 32)
 
 
 @given(rows=lengths, width=widths)

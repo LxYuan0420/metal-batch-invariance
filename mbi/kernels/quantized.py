@@ -8,8 +8,8 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any, Literal, TypeAlias
 
-from .metal_ops import locked_matmul
-from .plan import tile_spans
+from .metal_ops import locked_matmul, project
+from .plan import SPLIT_K_LANES, tile_spans
 
 __all__ = ["invariant_qmm"]
 
@@ -40,7 +40,7 @@ def invariant_qmm(
     group_size: int,
     bits: int,
     mode: str = "affine",
-    strategy: Literal["padded", "dequant_locked"] = "padded",
+    strategy: Literal["padded", "dequant_locked", "split_k"] = "padded",
     tile_rows: int = DEFAULT_TILE_ROWS,
 ) -> Any:
     """Project x[M,K] with packed w[N,K*bits/32], returning x.dtype[M,N].
@@ -49,11 +49,14 @@ def invariant_qmm(
     use just an encoded byte scale per group.
     Fix tile_rows for the lifetime of the model, including solo calls. The dense
     alternative materializes dequantized weights and uses a sequential fp32
-    reduction. Each strategy defines its own singleton reference.
+    reduction. The split_k variant unpacks 4- or 8-bit affine weights in
+    registers. Each strategy defines its own singleton reference.
     """
     mx = import_module("mlx.core")
-    if strategy not in ("padded", "dequant_locked"):
+    if strategy not in ("padded", "dequant_locked", "split_k"):
         raise ValueError(f"unknown invariant QMM strategy: {strategy!r}")
+    if strategy == "split_k" and (mode != "affine" or bits not in (4, 8)):
+        raise ValueError("split_k requires 4- or 8-bit affine weights")
     if tile_rows not in (16, 32):
         raise ValueError("tile_rows must be 16 or 32")
     validate_qmm_format(mode, bits, group_size)
@@ -76,6 +79,9 @@ def invariant_qmm(
         raise ValueError(f"{mode} requires uint8 scales and no biases")
     if 0 in (m, n, k):
         return mx.zeros((m, n), dtype=x.dtype)
+
+    if strategy == "split_k":
+        return project([x, w, scales, biases], n, SPLIT_K_LANES, bits=bits, group=group_size)
 
     if strategy == "dequant_locked":
         weight = mx.dequantize(

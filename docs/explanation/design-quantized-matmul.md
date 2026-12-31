@@ -2,7 +2,7 @@
 quadrant: explanation
 ---
 
-# Two batch-independent affine projections
+# Batch-independent affine projections
 
 On M2 Max with MLX 0.32.4, a 2,048 by 2,048 fp16 projection changed
 781 output words when its first row moved from a singleton to a 14-row batch.
@@ -18,6 +18,7 @@ bits and groups of 32, 64 or 128 input features.
 | --- | --- | --- |
 | `padded` | Use a fixed block of 16 or 32 rows against packed weights. Fill the last block with zeros and return only real rows. | A singleton pays for a full block. Large batches need multiple launches and a join. |
 | `dequant_locked` | Dequantize the weights and accumulate each output in ascending K order with the fixed-order dense kernel. | Each call materializes two bytes per weight and pays for one sequential fp32 reduction per output. |
+| [`split_k`](design-splitk.md) | Decode 4- or 8-bit affine weights in registers and combine 32 partials in a fixed order. | Each row reads the weight matrix. Measure against padding for larger batches. |
 
 Rounding the entire batch up once would still let MLX see different row
 counts and choose different K partitions. Calling the packed operator on

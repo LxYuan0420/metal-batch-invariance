@@ -14,10 +14,10 @@ from mbi.microbench.mlx_eval import output_bits
 
 from kernel_harness import assert_row_invariant, stock_must_fail
 
-Strategy = Literal["padded", "dequant_locked"]
+Strategy = Literal["padded", "dequant_locked", "split_k"]
 
 
-_SCHEDULES = [("padded", 16), ("padded", 32), ("dequant_locked", 16)]
+_SCHEDULES = [("padded", 16), ("padded", 32), ("dequant_locked", 16), ("split_k", 16)]
 
 
 @pytest.fixture(scope="module")
@@ -29,19 +29,23 @@ def mx() -> Any:
 
 
 @pytest.mark.metal
-@pytest.mark.parametrize(("strategy", "tile_rows"), _SCHEDULES)
+@pytest.mark.parametrize(
+    ("strategy", "tile_rows", "dtype"),
+    [(*schedule, "float16") for schedule in _SCHEDULES] + [("split_k", 16, "bfloat16")],
+)
 @pytest.mark.parametrize("bits", [4, 8])
 @pytest.mark.parametrize("group", [32, 64, 128])
 def test_all_row_counts(
-    mx: Any, strategy: Strategy, tile_rows: Literal[16, 32], bits: int, group: int
+    mx: Any, strategy: Strategy, tile_rows: Literal[16, 32], bits: int, group: int, dtype: str
 ) -> None:
     # A different cyclic permutation at each M moves rows across tile boundaries.
     # Compare every output word with the corresponding row's own singleton.
     rng = np.random.default_rng(193)
     rows, k, n = 256, 128, 32
     with mx.stream(mx.gpu):
-        inputs = mx.array(rng.normal(size=(rows, k)), dtype=mx.float16)
-        weight = mx.array(rng.normal(size=(n, k)), dtype=mx.float16)
+        scalar = getattr(mx, dtype)
+        inputs = mx.array(rng.normal(size=(rows, k)), dtype=scalar)
+        weight = mx.array(rng.normal(size=(n, k)), dtype=scalar)
         packed = mx.quantize(weight, group_size=group, bits=bits)
 
         def words(x: Any) -> np.ndarray:
@@ -60,29 +64,36 @@ def test_all_row_counts(
 
 @pytest.mark.metal
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("bits", [4, 8])
+@pytest.mark.parametrize("group", [32, 64, 128])
 @pytest.mark.parametrize(("strategy", "tile_rows"), _SCHEDULES)
 def test_strided_affine_values_and_nan_neighbors(
-    mx: Any, dtype: str, strategy: Strategy, tile_rows: Literal[16, 32]
+    mx: Any, dtype: str, bits: int, group: int, strategy: Strategy, tile_rows: Literal[16, 32]
 ) -> None:
-    # Construct known packed nibbles independently of MLX quantize/dequantize.
+    # Construct known packed words independently of MLX quantize/dequantize.
     # Dyadic scale/bias and small integer inputs keep these dot products exact.
     rng = np.random.default_rng(193)
-    n, k, group = 7, 128, 32
-    codes = rng.integers(0, 16, (n, k), dtype=np.uint32)
-    shifts = np.arange(8, dtype=np.uint32) * 4
-    words = np.sum(codes.reshape(n, -1, 8) << shifts, axis=-1, dtype=np.uint32)
+    n, k = 7, 256
+    codes = rng.integers(0, 1 << bits, (n, k), dtype=np.uint32)
+    per_word = 32 // bits
+    shifts = np.arange(per_word, dtype=np.uint32) * bits
+    words = np.sum(codes.reshape(n, -1, per_word) << shifts, axis=-1, dtype=np.uint32)
     scales = rng.choice([0.125, 0.25], (n, k // group))
-    biases = rng.choice([-1.0, 0.5], (n, k // group))
+    biases = scales * rng.choice([-4.0, 1.0], (n, k // group))
     x = rng.integers(-2, 3, (17, 2 * k))
     dense = codes * scales.repeat(group, axis=1) + biases.repeat(group, axis=1)
     with mx.stream(mx.gpu):
         scalar = getattr(mx, dtype)
-        packed = mx.array(words), mx.array(scales, dtype=scalar), mx.array(biases, dtype=scalar)
+        packed = (
+            mx.array(words.T.copy()).T,
+            mx.array(scales.T.copy(), dtype=scalar).T,
+            mx.array(biases.T.copy(), dtype=scalar).T,
+        )
         inputs = mx.array(x, dtype=scalar)[:, ::2]
 
         def project(rows: Any) -> Any:
             return invariant_qmm(
-                rows, *packed, group_size=group, bits=4, strategy=strategy, tile_rows=tile_rows
+                rows, *packed, group_size=group, bits=bits, strategy=strategy, tile_rows=tile_rows
             )
 
         result = project(inputs)
@@ -99,6 +110,7 @@ def test_strided_affine_values_and_nan_neighbors(
     [
         "padded",
         "dequant_locked",
+        "split_k",
         pytest.param(
             "stock", marks=stock_must_fail(reason="M2 Max MLX 0.32.4 changes QMM at M=14")
         ),
@@ -205,6 +217,8 @@ def test_qmm_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch) ->
     fp: dict[str, Any] = dict(mode="mxfp4", group_size=32, scales=fp_scale, biases=None)
     cases: list[tuple[dict[str, Any], str]] = [
         ({"strategy": "unknown"}, "strategy"),
+        (fp | {"strategy": "split_k"}, "4- or 8-bit affine"),
+        ({"strategy": "split_k", "bits": 2, "w": w[:, :4]}, "4- or 8-bit affine"),
         ({"tile_rows": 17}, "tile_rows"),
         ({"bits": 7}, "unsupported QMM format"),
         ({"group_size": 16}, "group size"),
