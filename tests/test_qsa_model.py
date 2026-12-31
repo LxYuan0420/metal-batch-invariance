@@ -1,7 +1,11 @@
 """Check request boundaries and FP32 comparisons without a model download."""
 
+from dataclasses import dataclass
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
+from examples import qsa_model
 from examples.qsa_model import (
     _agreement,
     _expert_sets,
@@ -13,6 +17,36 @@ from examples.qsa_model import (
     _single_split_control,
     _Trace,
 )
+
+
+def test_unpatched_launcher_requires_explicit_native_mode(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @dataclass
+    class Args:
+        num_experts: int = 8
+        num_experts_per_tok: int = 8
+
+    fixture = SimpleNamespace(
+        paged_qsa_attention=lambda: None,
+        TINY_INDEXER={},
+        _tiny_qwen4_language_model=lambda **kw: SimpleNamespace(args=Args()),
+    )
+    trace = _Trace(np.eye(2, dtype=np.float32), np.array([[[0, 1]], [[0, 1]]]))
+
+    def generate(*args: object, **kwargs: object) -> dict[str, _Trace]:
+        assert kwargs.get("attention") is None
+        return {"target": trace, "neighbor": trace}
+
+    monkeypatch.setattr(qsa_model, "import_module", lambda name: fixture)
+    monkeypatch.setattr(qsa_model, "_generate", generate)
+    with pytest.raises(SystemExit, match="--native"):
+        qsa_model.main([])
+    qsa_model.main(["--native"])
+    report = capsys.readouterr().out
+    assert "Native QSA only" in report
+    assert "native   packed" in report and "native   per request" in report
+    assert "planned" not in report
 
 
 def test_chunked_prefill_preserves_tokens_and_only_forces_the_final_chunk() -> None:

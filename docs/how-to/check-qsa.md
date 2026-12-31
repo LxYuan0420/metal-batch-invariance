@@ -62,21 +62,59 @@ replays. Peak MiB measures extra MLX allocation above resident inputs per
 warm call. The JSON includes a separate direct-write control measured
 against its own direct-write baseline.
 
-## Try the per-request planner in a model
-
 The original launcher has no split override. On that version the command
 prints `diagnostic` and temporarily intercepts the selector in its own
 process. Keep the diagnostic out of serving processes. Its timings include
 the hook overhead.
 
-For an explicit split parameter, use a **disposable** vLLM-Metal checkout
-at `e9015f6c` with its test dependencies and native extension installed.
-Set `METAL` to the checkout path. Run these commands from this repository.
+## Reproduce the model cases without a patch
+
+Use a vLLM-Metal checkout at `e9015f6c` with its test dependencies,
+native extension and Metal libraries installed. Set `METAL` to the checkout
+path and run this command from the batch invariance repository.
+
+```sh
+PYTHONPATH="$METAL" python -m examples.qsa_model --native
+```
+
+Read the **packed** rows first. They show how the original model handles
+both requests together. The **per request** rows keep projection widths
+at their solo sizes while leaving attention packed. Both use the original
+QSA launcher. This mode reports differences and exits successfully when
+the experiment completes. It skips the planned split and one-split controls.
 
 The model example uses private test helpers. The tested stack was vLLM
 `0.36.0+cpu`, PyTorch `2.14.0`, MLX `0.32.5`, MLX-LM `0.32.3.dev12+g4cfc64784`
 and MLX-VLM `0.8.5`. Use that checkout's environment for the example.
 Older vLLM builds can fail on `KVCacheGroup` (0.34) or `state_alignment` (0.35).
+
+### Compare the two native launchers
+
+Run the same `--native` command with `METAL` pointing to the parent
+revision `c897ddaf`, then to `e9015f6c`. Compare **native packed** rows
+with each revision's own solo results. Keep the dependencies fixed.
+
+On the M2 Max, both revisions changed one of eight generated answers
+across the four FP16 seeds. The affected request changed. The table
+counts matching generated positions for token changes and compares
+expert sets under the same solo inputs.
+
+| Seed and observation | Parent | Split-KV |
+| --- | --- | --- |
+| 8092, target generation | 8/8 | 5/8, first difference at step 5 |
+| 8115, neighbor input 100, layer 6 | [0, 7] → [0, 1] | Same change |
+| 8145, target generation | 0/8 | 8/8 |
+| 8227, target input 273, layer 7 | [6, 7] unchanged | [6, 7] → [1, 6] |
+
+Seeded parameter bytes matched across revisions. All 62 solo token
+IDs and 12,176 solo expert sets matched, though each of the eight solo
+logit arrays changed. Holding projections at solo widths reversed the
+8145 result to 8/8 on the parent and 0/8 with Split-KV. The controls
+below separate the split decision from the other changes in that revision.
+
+## Check the planned splits
+
+For the full comparison, apply the patch in a **disposable** test checkout.
 
 ```sh
 git -C "$METAL" apply "$PWD/patches/vllm-metal-e9015f6c-qsa.patch"
