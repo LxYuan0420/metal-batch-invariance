@@ -1,0 +1,209 @@
+[
+  {
+    "weights": "4-bit",
+    "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+    "model": "runs/baseline-177/checkpoints/qwen05-4bit-a5339a4",
+    "device": "Apple M2 Max",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7",
+    "repeats": 6,
+    "same_token_ids": true,
+    "prompts_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+    "max_tokens": 8,
+    "versions": {
+      "mlx": "0.32.5",
+      "mlx-lm": "0.32.2",
+      "numpy": "2.5.5"
+    },
+    "measurements": {
+      "off": {
+        "operations": [],
+        "score_dtype": "float16",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 24,
+          "max_abs_gap": 0.015625,
+          "mean_kl": 2.1098997883414433e-05
+        },
+        "median_sample_seconds": 0.055915728997206315,
+        "median_forward_seconds": 0.016518520496902056
+      },
+      "on": {
+        "operations": [
+          "mlx_lm.greedy_sampling"
+        ],
+        "score_dtype": "float32",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 1,
+          "max_abs_gap": 0.014167606830596924,
+          "mean_kl": 2.1043957675190985e-05
+        },
+        "median_sample_seconds": 0.0566552500022226,
+        "median_forward_seconds": 0.016787207998277154
+      }
+    }
+  },
+  {
+    "weights": "8-bit",
+    "revision": "6474d4c1a05bd7bd634a9c993560e4e7272eda3d",
+    "model": "runs/baseline-177/checkpoints/qwen05-8bit-6474d4c",
+    "device": "Apple M2 Max",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7",
+    "repeats": 6,
+    "same_token_ids": true,
+    "prompts_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+    "max_tokens": 8,
+    "versions": {
+      "mlx": "0.32.5",
+      "mlx-lm": "0.32.2",
+      "numpy": "2.5.5"
+    },
+    "measurements": {
+      "off": {
+        "operations": [],
+        "score_dtype": "float16",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 25,
+          "max_abs_gap": 0.03125,
+          "mean_kl": 4.4201421078152665e-05
+        },
+        "median_sample_seconds": 0.05952425049326848,
+        "median_forward_seconds": 0.016307208003127016
+      },
+      "on": {
+        "operations": [
+          "mlx_lm.greedy_sampling"
+        ],
+        "score_dtype": "float32",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 0,
+          "max_abs_gap": 0.03612470626831055,
+          "mean_kl": 4.416962514067505e-05
+        },
+        "median_sample_seconds": 0.06031016699853353,
+        "median_forward_seconds": 0.016628208497422747
+      }
+    }
+  },
+  {
+    "weights": "BF16",
+    "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "model": "runs/baseline-177/checkpoints/qwen05-bf16-7ae5576",
+    "device": "Apple M2 Max",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7",
+    "repeats": 6,
+    "same_token_ids": true,
+    "prompts_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+    "max_tokens": 8,
+    "versions": {
+      "mlx": "0.32.5",
+      "mlx-lm": "0.32.2",
+      "numpy": "2.5.5"
+    },
+    "measurements": {
+      "off": {
+        "operations": [],
+        "score_dtype": "bfloat16",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 21,
+          "max_abs_gap": 0.125,
+          "mean_kl": 0.001685434966584246
+        },
+        "median_sample_seconds": 0.12139120850042673,
+        "median_forward_seconds": 0.021872500001336448
+      },
+      "on": {
+        "operations": [
+          "mlx_lm.greedy_sampling"
+        ],
+        "score_dtype": "float32",
+        "prompt_lengths": [
+          16,
+          10,
+          17,
+          16
+        ],
+        "emitted_lengths": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "metrics": {
+          "tokens": 32,
+          "exact": 0,
+          "max_abs_gap": 0.13082849979400635,
+          "mean_kl": 0.0016832515732422264
+        },
+        "median_sample_seconds": 0.12162704150978243,
+        "median_forward_seconds": 0.022245874999498483
+      }
+    }
+  }
+]

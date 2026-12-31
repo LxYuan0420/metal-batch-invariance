@@ -60,6 +60,8 @@ Call `mbi.invariant.sampling.greedy_sample(logits)` for the same computation on 
 
 The Metal tests compare chosen-logprob bits at every batch size from 1 through 64 for identical input rows, across fp16, bf16, and fp32. Model layers can still produce different input logits for different batch shapes. The vLLM-Metal engine has a separate sampling path.
 
+The [sampler and trainer comparison](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/rl-parity-m2-max.md) measures how often a full forward pass reproduces the score from incremental decoding. The two paths can emit identical IDs and still assign different probabilities.
+
 ## Processors and per-request seeds in vLLM-Metal 0.34.0
 
 A processor can change the winning token even when every input logit is identical

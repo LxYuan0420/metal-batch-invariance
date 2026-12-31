@@ -34,6 +34,8 @@ also checks both detailed reports independently of the other studies.
 
 ## Greedy generation
 
+- [Sampler and full-sequence scores](rl-parity-m2-max.md) use the
+  [MLX-LM parity measurements](rl-parity-m2-max.json).
 - [First changed token and block-zero differences](../docs/blog/finding-nondeterminism.md)
   use the short worker runs below and the [p003 traces](bisect-p003-m2-max.json).
 - [Worker subsets](worker-ablation/README.md) uses the four recorded runs for

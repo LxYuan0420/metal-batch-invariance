@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare MLX-LM sampler and full-sequence scores with `python -m examples.rl_parity`. The report includes exact score counts, full-vocabulary KL and synchronized timings.
+
 - Rebuild published tables from verified measurements with `make reproduce`. The native `mbi bisect` worker now honors the vLLM memory and scheduler limits used by the other commands.
 
 - Publish the Apple M2 Max baseline and per-cell divergence counts. Replay restores sweep bucket lengths and the recorded vLLM memory and scheduler limits.

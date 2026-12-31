@@ -1,9 +1,9 @@
 """Adapter for mlx-lm batch_generate.
 
-mlx-lm's public batch API returns the sampled token's logprob, not a top-k
-distribution, so partial KL is empty for this backend. The rows are tokenized
-here and passed with completion_batch_size equal to the batch so they can
-share a step. Not executed against a downloaded model in CI.
+MLX-LM's batch_generate returns only the chosen logprob, so regular runs
+leave partial KL empty. The lower-level BatchGenerator exposes full vectors
+for the parity probe. Both paths use the same tokenizer, batch size and
+sampler options. CI uses a tiny local checkpoint.
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import closing
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from mbi import invariant
 from mbi.backends import mlx_sampling
@@ -46,7 +46,7 @@ class MlxLmBackend:
         self._sampling_binding = mlx_sampling.bind(self)
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
-        model, tokenizer, encoded = self._prepare_inputs(prompts)
+        model, tokenizer, encoded = self.generation_inputs(prompts)
         response = _batch_generate(model, tokenizer, encoded, sampling)
         if self._projections is not None:
             self._projections.check_generation()
@@ -60,38 +60,23 @@ class MlxLmBackend:
         self, prompts: list[str], *, sampling: Sampling, on_first_token: Callable[[], None]
     ) -> tuple[Completion, ...]:
         """Notify once when the batch emits its first output token; an all-stop batch emits none."""
-        model, tokenizer, encoded = self._prepare_inputs(prompts)
-        # batch_generate returns after all rows finish. Its public BatchGenerator
-        # exposes the same decode stream one step at a time, after token IDs reach the host.
-        generator_type = importlib.import_module("mlx_lm.generate").BatchGenerator
-        with closing(
-            generator_type(
-                model,
-                stop_tokens=[[token] for token in tokenizer.eos_token_ids],
-                **_batch_options(len(encoded)),
-            )
-        ) as generator:
-            uids = generator.insert(encoded, [sampling.max_tokens] * len(encoded))
-            tokens: dict[int, list[int]] = {uid: [] for uid in uids}
-            logprobs: dict[int, list[float]] = {uid: [] for uid in uids}
-            first_token_pending = True
-            while responses := generator.next_generated():
-                for response in responses:
-                    if response.finish_reason == "stop":
-                        continue
-                    if first_token_pending:
-                        on_first_token()
-                        first_token_pending = False
-                    tokens[response.uid].append(response.token)
-                    logprobs[response.uid].append(response.logprobs[response.token].item())
-        ids = [tokens[uid] for uid in uids]
-        return completions_from_batch(
-            ids, [logprobs[uid] for uid in uids], [tokenizer.decode(row) for row in ids]
-        )
+        model, tokenizer, encoded = self.generation_inputs(prompts)
+        ids: list[list[int]] = [[] for _ in encoded]
+        scores: list[list[float]] = [[] for _ in encoded]
+        first_token_pending = True
+        with closing(generation_steps(model, tokenizer, encoded, sampling)) as steps:
+            for row, token, logprobs in steps:
+                if first_token_pending:
+                    on_first_token()
+                    first_token_pending = False
+                ids[row].append(token)
+                scores[row].append(logprobs[token].item())
+        return completions_from_batch(ids, scores, [tokenizer.decode(row) for row in ids])
 
-    def _prepare_inputs(
+    def generation_inputs(
         self, prompts: list[str]
     ) -> tuple[object, _BatchTokenizer, list[list[int]]]:
+        """Require rows that can start decoding together on this checkpoint."""
         batch_size(prompts)
         model, tokenizer, encoded = self.prefill_inputs(prompts)
         # BatchGenerator begins decoding a row as soon as its prefill completes.
@@ -211,6 +196,30 @@ def _encode(tokenizer: object, prompt: str) -> list[int]:
     if not raw:
         raise ValueError("mlx-lm cannot generate from an empty tokenized prompt")
     return [int(token) for token in raw]
+
+
+def generation_steps(
+    model: object, tokenizer: _BatchTokenizer, encoded: list[list[int]], sampling: Sampling
+) -> Generator[tuple[int, int, Any], None, None]:
+    """Yield original row, emitted token and its full MLX-LM logprob vector.
+
+    The public BatchGenerator exposes each distribution before batch_generate
+    reduces it to the chosen score. Its active rows can change after a stop.
+    """
+    generator_type = importlib.import_module("mlx_lm.generate").BatchGenerator
+    with closing(
+        generator_type(
+            model,
+            stop_tokens=[[token] for token in tokenizer.eos_token_ids],
+            **_batch_options(len(encoded)),
+        )
+    ) as generator:
+        uids = generator.insert(encoded, [sampling.max_tokens] * len(encoded))
+        positions = {uid: row for row, uid in enumerate(uids)}
+        while responses := generator.next_generated():
+            for response in responses:
+                if response.finish_reason != "stop":
+                    yield positions[response.uid], response.token, response.logprobs
 
 
 def _batch_options(size: int) -> dict[str, object]:

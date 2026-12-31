@@ -94,6 +94,22 @@ def _run(path: Path) -> _Run:
     return _Run(times, ids, corpus, positions, tokens, chosen, top)
 
 
+def parity(root: Path) -> list[str]:
+    """Report full-forward gaps and the synchronized cost of each MLX-LM arm."""
+    captures = read_json(root / "rl-parity-m2-max.json")
+    lines = []
+    for capture in captures:
+        for mode, run in capture["measurements"].items():
+            metrics = run["metrics"]
+            lines.append(
+                f"| {capture['weights']} | {mode} | {run['score_dtype']} | "
+                f"{metrics['exact']}/{metrics['tokens']} | {metrics['max_abs_gap']:.6g} | "
+                f"{metrics['mean_kl']:.6g} | {run['median_sample_seconds'] * 1000:.2f} | "
+                f"{run['median_forward_seconds'] * 1000:.2f} |"
+            )
+    return lines
+
+
 def token_flip(root: Path) -> list[str]:
     """Compare the two leading stock candidates at the first different ID."""
     probe = "p003"

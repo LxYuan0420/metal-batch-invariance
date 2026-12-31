@@ -17,6 +17,13 @@ from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
 
 EMBEDDED = {
+    "rl-parity-m2-max.md": (
+        Table(
+            "Weights | Invariant sampling | Score dtype | Exact scores | Max gap | "
+            "Mean KL (nats) | Decode (ms) | Forward (ms)",
+            engine.parity,
+        ),
+    ),
     "worker-ablation/README.md": (
         Table(
             "Corpus | Worker | Matching sequences | Matching chosen scores | "
