@@ -24,6 +24,9 @@ runs/
 results/**
 !results/README.md
 !results/INDEX.md
+!results/chip-matrix/
+!results/chip-matrix/README.md
+!results/chip-matrix/*.json
 !results/history/
 !results/history/*.json
 !results/submissions/

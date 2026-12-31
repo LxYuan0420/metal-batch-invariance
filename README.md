@@ -67,6 +67,8 @@ or [HTTP completions](docs/reference/backend-support.md#http-completions).
 
 Invariant mode is opt-in. Check the [supported models and operations](docs/reference/backend-support.md)
 and compare against a stock solo run. A replacement can agree across batch
-sizes and still change the original answer.
+sizes and still change the original answer. Results apply to the measured
+hardware and software versions. [Compare two Macs](results/chip-matrix/README.md)
+without downloading model weights.
 
 [Documentation](docs/index.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](https://github.com/LxYuan0420/metal-batch-invariance/issues/296) · [Support](.github/SUPPORT.md) · [Security](.github/SECURITY.md) · [MIT license](LICENSE)

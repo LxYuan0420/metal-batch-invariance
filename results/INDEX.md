@@ -85,6 +85,10 @@ reward and importance-ratio curves on CPU.
 
 ## Operators
 
+The [chip matrix](chip-matrix/README.md) separates batch drift on one Mac
+from disagreement across Macs. It uses [output digests](chip-matrix/m2-max.json)
+from fixed dense and paged decode inputs.
+
 - [Qwen sparse attention](qsa-m2-max.md) uses the [QSA launches](qsa-m2-max.json)
   for both the split-count comparison and the BF16 example against FP64.
 - [Affine dispatch](README.md#operators) uses the [QMM sweep](qmm-m2-max-mlx-0.32.4.json.gz).

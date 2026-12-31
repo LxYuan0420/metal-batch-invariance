@@ -131,7 +131,9 @@ Keep the mode off by default. Enabling it can change the solo reference,
 so tag golden outputs with their execution mode. Compare scores within
 the same mode and retain the stock reference for migration checks.
 The current result covers one checkpoint, one slot and a fixed stack.
-It gives no cross-device or cross-version guarantee.
+The guarantee is specific to the hardware and software versions tested.
+Use the [cross-device checks](explanation/reduction-order.md#compare-two-macs)
+when moving between Macs or upgrading MLX.
 
 ## Testing
 

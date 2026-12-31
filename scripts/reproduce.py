@@ -19,6 +19,13 @@ from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
 
 EMBEDDED = {
+    "chip-matrix/README.md": (
+        Table(
+            "Chip | macOS | MLX | Operator | Words per row | Changed at first / middle / last "
+            "| Solo vs M2 Max | Batched vs M2 Max",
+            ops.chip_matrix,
+        ),
+    ),
     "quant-formats-m2-max.md": (
         Table(
             "Mode | Bits | Group | Stock FP16 | Stock BF16 | Fixed FP16 | Fixed BF16 | "

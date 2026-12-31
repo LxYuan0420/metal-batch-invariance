@@ -64,6 +64,26 @@ exactly in FP32. Keep explicit FMA and safe math for a defined rounding
 rule. The default contraction result can depend on the toolchain.
 This experiment uses finite inputs on one chip.
 
+## Compare two Macs
+
+A batch-invariant operation can give a different solo result on a second
+Mac. A different reduction tree can round differently even when each
+machine uses its own tree consistently. Compare A solo with B solo, then
+compare the same physical batch slot on both machines. Also compare each
+slot with its local solo result.
+
+On the M2 Max, stock dense multiplication changed three FP16 outputs per
+placement for a 32 × 896 activation and 896 × 896 weights. The
+[dispatch model](rca-dense-matmul.md) predicts GEMV for one row and
+split-K for 32 on this stack. This is a source prediction. The output
+bits alone cannot prove which kernel ran. Both fixed dense schedules
+and fixed paged decode preserved each probe's own solo words.
+
+Run the [chip comparison](https://github.com/LxYuan0420/metal-batch-invariance/tree/main/results/chip-matrix)
+with the same software on both machines. A change in macOS or MLX also
+changes the experiment. Matching input digests guard against comparing
+different activations, weights or KV pages.
+
 ## Check a reduction tree
 
 The CPU checker in `mbi.reduction` follows one logical output element.
