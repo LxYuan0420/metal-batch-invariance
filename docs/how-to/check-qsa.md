@@ -94,6 +94,23 @@ Run the same `--native` command with `METAL` pointing to the parent
 revision `c897ddaf`, then to `e9015f6c`. Compare **native packed** rows
 with each revision's own solo results. Keep the dependencies fixed.
 
+To check whether the solo reference itself changed, set `PARENT` and
+`SPLIT_KV` to those two checkouts. Run from this repository with the
+same Python environment for both.
+
+```sh
+mkdir -p runs
+PYTHONPATH="$PARENT" python -m examples.qsa_model --solo > runs/parent.txt
+PYTHONPATH="$SPLIT_KV" python -m examples.qsa_model --solo > runs/split-kv.txt
+diff -u runs/parent.txt runs/split-kv.txt
+```
+
+Each FP16 request prints the greedy IDs and separate SHA-256 hashes
+for the seeded weights, sorted expert sets and full FP32 logits. Hashes
+include array names, shapes, dtypes and bytes. A difference in the logits
+alone can leave every greedy decision unchanged. On the tested M2 Max,
+only the eight `logits` lines changed.
+
 On the M2 Max, both revisions changed one of eight generated answers
 across the four FP16 seeds. The affected request changed. The table
 counts matching generated positions for token changes and compares

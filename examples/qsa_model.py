@@ -1,11 +1,12 @@
 """Exercise QSA in vllm-metal's seeded Qwen4 model, without downloading weights.
 
-Use --native with an unmodified test checkout on PYTHONPATH. See the QSA guide.
+Use --native or --solo with an unmodified test checkout on PYTHONPATH. See the QSA guide.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -83,6 +84,26 @@ class _Trace:
     experts: np.ndarray
 
 
+def _digest(tensors: Sequence[tuple[str, Any]]) -> str:
+    """Hash named arrays in a fixed order, including shape, dtype and exact bits."""
+    digest = hashlib.sha256()
+    for name, tensor in sorted(tensors, key=lambda item: item[0]):
+        array = np.asarray(tensor)
+        digest.update(repr((name, array.shape, array.dtype.str)).encode())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
+def _print_solo(seed: int, name: str, parameters: Sequence[tuple[str, Any]], trace: _Trace) -> None:
+    """Print one field per line so a diff identifies which control changed."""
+    label = f"FP16 {seed} {name}"
+    sets = trace.experts.shape[0] * trace.experts.shape[1]
+    print(f"{label} weights {_digest(parameters)}")
+    print(f"{label} IDs {trace.logits.argmax(-1).tolist()}")
+    print(f"{label} expert sets {sets} {_digest([('experts', trace.experts)])}")
+    print(f"{label} logits {_digest([('logits', trace.logits)])}")
+
+
 def _capture_experts(model: Any) -> list[list[Any]]:
     """Observe the router's actual choices before the grouped MLP reorders them."""
     nn = import_module("mlx.nn")
@@ -135,6 +156,7 @@ def _generate(
     isolated: bool,
     attention: Callable[..., Any] | None = None,
     replay: dict[str, _Trace] | None = None,
+    show_solo: bool = False,
 ) -> dict[str, _Trace]:
     """Start from fresh pages and identical weights. Replay only when given a trace."""
     mx, torch = fixture.mx, fixture.torch
@@ -230,9 +252,13 @@ def _generate(
     expected_steps = _TOKENS + cache_prefix - (prompts[solo][0] if solo else 0)
     if attention is not None and calls != len(plan.layers.attention_indices) * expected_steps:
         raise RuntimeError(f"Unexpected QSA dispatch count {calls}")
-    return {
+    traces = {
         name: _Trace(np.stack(rows), np.concatenate(experts[name])) for name, rows in logits.items()
     }
+    if show_solo and solo is not None:
+        flatten = import_module("mlx.utils").tree_flatten
+        _print_solo(seed, solo, flatten(reference.parameters()), traces[solo])
+    return traces
 
 
 def _agreement(solo: np.ndarray, batch: np.ndarray) -> tuple[int, int]:
@@ -249,29 +275,50 @@ def _agreement(solo: np.ndarray, batch: np.ndarray) -> tuple[int, int]:
 def main(argv: Sequence[str] | None = None) -> None:
     """Check the solo baseline first, then report end-to-end batch drift."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--native",
         action="store_true",
         help="run only native QSA with packed and per-request projections (no patch required)",
     )
-    native = parser.parse_args(argv).native
+    mode.add_argument(
+        "--solo",
+        action="store_true",
+        help="print native FP16 solo IDs and SHA-256 fingerprints for comparing checkouts",
+    )
+    options = parser.parse_args(argv)
     try:
         fixture = import_module("tests.attention.test_qwen4_qsa")
     except ModuleNotFoundError as exc:
         raise SystemExit(
             f"Missing {exc.name}. Use a vllm-metal test checkout on PYTHONPATH."
         ) from exc
-    if native:
+    settings = fixture.TINY_INDEXER | {"indexer_budget": _BUDGET}
+    template = fixture._tiny_qwen4_language_model(**settings)
+    sparse = replace(template.args, num_experts_per_tok=_SPARSE_TOP_K)
+    if options.solo:
+        build = partial(type(template), sparse)
+        for seed in (*_FP16_SEEDS, *_CHUNKED_SEEDS):
+            for name in _PROMPTS:
+                _generate(
+                    fixture,
+                    build,
+                    seed,
+                    True,
+                    solo=name,
+                    chunked=seed in _CHUNKED_SEEDS,
+                    isolated=False,
+                    show_solo=True,
+                )
+        return
+    if options.native:
         print("Native QSA only. Split overrides and combined checks are disabled.")
     elif "num_splits" not in inspect.signature(fixture.paged_qsa_attention).parameters:
         raise SystemExit(
             "Use --native for an unmodified checkout or apply "
             "patches/vllm-metal-e9015f6c-qsa.patch for the full comparison."
         )
-    settings = fixture.TINY_INDEXER | {"indexer_budget": _BUDGET}
-    template = fixture._tiny_qwen4_language_model(**settings)
-    sparse = replace(template.args, num_experts_per_tok=_SPARSE_TOP_K)
-    check = partial(_check, fixture, type(template), native=native)
+    check = partial(_check, fixture, type(template), native=options.native)
     for args in (template.args, sparse):
         check(args, _SEED, fp16=False)
     for seed in _FP16_SEEDS:

@@ -12,6 +12,7 @@ from examples.qsa_model import (
     _next_input,
     _per_request,
     _prefill,
+    _print_solo,
     _report_request,
     _route_diff,
     _single_split_control,
@@ -47,6 +48,32 @@ def test_unpatched_launcher_requires_explicit_native_mode(
     assert "Native QSA only" in report
     assert "native   packed" in report and "native   per request" in report
     assert "planned" not in report
+
+
+def test_solo_fingerprints_distinguish_weights_logits_and_experts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    weights = [("a", np.ones(2, np.float16)), ("b", np.zeros(2, np.float16))]
+    trace = _Trace(np.eye(2, dtype=np.float32), np.array([[[0, 1]], [[0, 1]]]))
+
+    def fields() -> list[str]:
+        _print_solo(8092, "target", weights, trace)
+        return capsys.readouterr().out.splitlines()
+
+    original = fields()
+    assert original[1] == "FP16 8092 target IDs [0, 1]"
+    assert "expert sets 2 " in original[2]
+    weights.reverse()
+    assert fields() == original
+    trace.logits[0, 1] = -0.0
+    signed = fields()
+    assert signed[:3] == original[:3] and signed[3] != original[3]
+    trace.experts[1, 0, 1] = 2
+    changed = fields()
+    assert changed[:2] == signed[:2] and changed[2] != signed[2] and changed[3] == signed[3]
+    weights[0][1][0] = 1
+    updated = fields()
+    assert updated[0] != changed[0] and updated[1:] == changed[1:]
 
 
 def test_chunked_prefill_preserves_tokens_and_only_forces_the_final_chunk() -> None:
