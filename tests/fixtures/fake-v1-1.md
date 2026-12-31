@@ -19,13 +19,13 @@
 
 ## Cells
 
-| Reference batch | Candidate batch | Slot | Identical | Prompts | Note |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 2 | 0 | 0/2 (95% CI 0.0-65.8) | 2 | small sample (n < 100) |
-| 1 | 2 | 1 | 0/2 (95% CI 0.0-65.8) | 2 | small sample (n < 100) |
-| 1 | 4 | 0 | 0/2 (95% CI 0.0-65.8) | 2 | small sample (n < 100) |
-| 1 | 4 | 2 | 0/2 (95% CI 0.0-65.8) | 2 | small sample (n < 100) |
-| 1 | 4 | 3 | 0/2 (95% CI 0.0-65.8) | 2 | small sample (n < 100) |
+| Reference batch | Candidate batch | Slot | Identical | Prompts | Equal scores | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2 | 0 | 0/2 (95% CI 0.0-65.8) | 2 | n/a | small sample (n < 100) |
+| 1 | 2 | 1 | 0/2 (95% CI 0.0-65.8) | 2 | n/a | small sample (n < 100) |
+| 1 | 4 | 0 | 0/2 (95% CI 0.0-65.8) | 2 | n/a | small sample (n < 100) |
+| 1 | 4 | 2 | 0/2 (95% CI 0.0-65.8) | 2 | n/a | small sample (n < 100) |
+| 1 | 4 | 3 | 0/2 (95% CI 0.0-65.8) | 2 | n/a | small sample (n < 100) |
 
 ## Divergence histogram
 

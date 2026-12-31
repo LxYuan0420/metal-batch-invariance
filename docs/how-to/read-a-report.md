@@ -27,6 +27,50 @@ has no reference, or no pairs were compared. A successful check returns
 the recorded token IDs, token pieces or text. Score differences and
 repeat controls remain separate measurements.
 
+Use `--require-identical-scores` to check both the answer and every chosen
+token's logprob. It returns 3 after saving the reports if any answer differs,
+any score differs or either run lacks a complete, nonempty score sequence.
+It also checks coverage. This needs token IDs or token pieces, so omit `--text`.
+
+**Equal scores** counts matches among identical answers with every score
+present. For example, `45/93` means 48 of the 93 fully scored matching
+answers changed at least one logprob. Missing scores do not count as a
+match or a difference. The JSON summary and cells give `n_identical_scores`
+and `n_scored`. Each pair's `scores_identical` is `null` when scores cannot
+be compared. Equality is numerical, so positive and negative zero match.
+
+## Check an MLX upgrade
+
+Set `MODEL` to the same local checkpoint directory for both runs. From the
+checkout on Apple Silicon, try four prompts first.
+
+```sh
+for mlx in 0.32.4 0.32.5; do
+  uv run --isolated --no-project --python 3.12 \
+    --with "mlx==$mlx" --with "mlx-metal==$mlx" \
+    --with mlx-lm==0.32.2 --with transformers==5.26.0 \
+    python -m mbi run --backend mlx-lm --model "$MODEL" --quantization 4bit \
+    --batch-sizes 1,32 --slots 0 --max-tokens 64 --limit 4 \
+    --out "runs/$mlx.jsonl" --report "runs/$mlx.md" || exit 1
+done
+uv run --frozen mbi compare runs/0.32.4.jsonl runs/0.32.5.jsonl \
+  --require-identical-scores --report runs/upgrade.md --json runs/upgrade.json
+```
+
+The two individual reports compare batches against their own solo answers.
+In `upgrade.md`, read the 1 vs 1 row first. Those changes occurred with
+no neighbors. The 32 vs 32 row compares the same batch across releases.
+
+On an M2 Max with Qwen2.5-0.5B-Instruct-4bit (`a5339a4`), removing
+`--limit 4` gave 93/100 matching solo answers across these releases.
+Only 45 of those 93 also matched on every score. At batch 32, all 100
+answers and scores matched across releases. Repeating both runs with
+`--ops qmm,unpad` gave 100/100 matches on answers and scores within each
+release. Across releases, 89/100 solo answers matched and none of those
+89 had identical scores. Keep a recording from before the upgrade even
+when the [fixed tiles](../explanation/rca-quantized-matmul.md#why-the-mlx-version-matters)
+pass the batch check.
+
 ## Compare decoded answers
 
 Use `--text` when one server returns only text or when token IDs have

@@ -29,6 +29,7 @@ from mbi.invariant.ops import parse_ops
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
+    Summary,
     compare_runs,
     compare_to_reference,
     format_rate_ci,
@@ -39,7 +40,12 @@ from mbi.microbench.run import run_bench
 from mbi.perf import mlx_peak_memory, run_perf
 from mbi.prompts import PromptCorpus, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
-from mbi.report import comparison_warnings, render_perf_markdown, write_report_files
+from mbi.report import (
+    comparison_warnings,
+    render_perf_markdown,
+    score_agreement,
+    write_report_files,
+)
 from mbi.runner import run_to_path
 from mbi.store import read_run, same_path
 from mbi.sweep import run_config
@@ -151,6 +157,11 @@ def _parser() -> argparse.ArgumentParser:
             "--require-identical",
             action="store_true",
             help=f"exit {_SEQUENCE_CHECK_FAILED} on different answers, unmatched rows or no pairs",
+        )
+        command.add_argument(
+            "--require-identical-scores",
+            action="store_true",
+            help="require identical answers and complete, equal chosen logprobs on every token",
         )
     ratios = sub.add_parser("rl-check", help="compare scores on the sampler's emitted tokens")
     ratios.add_argument("sampler", type=Path, help="sampled token IDs and logprobs (JSONL)")
@@ -798,7 +809,7 @@ def _bisect_ops(
 def _cmd_report(args: argparse.Namespace) -> int:
     manifest, records = read_run(Path(args.run))
     pairs = compare_to_reference(records)
-    _emit(
+    summary = _emit(
         args.report,
         pairs,
         manifest,
@@ -807,12 +818,15 @@ def _cmd_report(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
-    if args.require_identical:
-        return _agreement_status(pairs, sum(row.batch_size != 1 for row in records))
+    if args.require_identical or args.require_identical_scores:
+        selected = sum(row.batch_size != 1 for row in records)
+        return _agreement_status(summary, selected, require_scores=args.require_identical_scores)
     return 0
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
+    if args.text and args.require_identical_scores:
+        raise ValueError("--require-identical-scores cannot be used with --text")
     ref_manifest, reference = read_run(Path(args.reference))
     cand_manifest, candidate = read_run(Path(args.candidate))
     if args.against_solo:
@@ -835,7 +849,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         if missing:
             raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
     pairs = compare_runs(reference, candidate, text_only=args.text)
-    _emit(
+    summary = _emit(
         args.report,
         pairs,
         ref_manifest,
@@ -846,15 +860,24 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
-    return _agreement_status(pairs, len(candidate)) if args.require_identical else 0
+    if args.require_identical or args.require_identical_scores:
+        return _agreement_status(
+            summary, len(candidate), require_scores=args.require_identical_scores
+        )
+    return 0
 
 
-def _agreement_status(pairs: Sequence[PairMetric], selected: int) -> int:
-    """Check sequence agreement after saving the report, independently of score drift."""
-    if not pairs or len(pairs) != selected:
-        reason = f"Matched {len(pairs)}/{selected} selected rows."
-    elif differences := sum(not pair.identical for pair in pairs):
+def _agreement_status(summary: Summary, selected: int, *, require_scores: bool) -> int:
+    """Check selected answers and optionally their scores after saving the report."""
+    if not summary.n_pairs or summary.n_pairs != selected:
+        reason = f"Matched {summary.n_pairs}/{selected} selected rows."
+    elif differences := selected - summary.n_identical:
         reason = f"Different answers in {differences}/{selected} pairs."
+    elif require_scores and summary.n_scored != selected:
+        reason = f"Complete chosen logprobs in only {summary.n_scored}/{selected} pairs."
+    elif require_scores and summary.n_identical_scores != selected:
+        changed = selected - summary.n_identical_scores
+        reason = f"Different chosen logprobs in {changed}/{selected} pairs."
     else:
         return 0
     print(f"Sequence check failed. {reason}", file=sys.stderr)
@@ -872,7 +895,7 @@ def _emit(
     inputs: Sequence[Path] = (),
     document: Path | None = None,
     plots: Path | None = None,
-) -> None:
+) -> Summary:
     outputs = [report] if document is None else [report, document]
     if plots is not None:
         with _plot_import("--plots"):
@@ -902,11 +925,14 @@ def _emit(
             print("No comparison pairs. Include solo and batched runs with --batch-sizes 1,8.")
         else:
             print("No comparison pairs. Check that the runs share prompts and compatible slots.")
-        return
+        return summary
     if pairs[0].comparison_basis == "text":
         print("Equality compares decoded text.")
     print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
+    if score_line := score_agreement(summary, pairs[0].comparison_basis):
+        print(score_line)
     if summary.max_abs_logprob is not None:
         print(f"Max absolute logprob difference: {summary.max_abs_logprob:.6g}")
     if summary.pooled_repeats_prompts:
         print(f"Unique prompts: {summary.n_unique_prompts}. See {report} for per-cell intervals.")
+    return summary

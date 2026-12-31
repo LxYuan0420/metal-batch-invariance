@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import (
     SMALL_SAMPLE_THRESHOLD,
+    compare_pair,
     compare_runs,
     compare_to_reference,
     first_divergence,
@@ -21,7 +22,7 @@ from mbi.metrics import (
 )
 from mbi.prompts import build_prompts
 from mbi.runner import sweep
-from mbi.types import RepeatControl, Sampling, TokenLogprob
+from mbi.types import Generation, HttpCompletion, RepeatControl, Sampling, TokenLogprob
 
 _TOKENS = st.lists(st.integers(min_value=0, max_value=20), max_size=8)
 # Keep the established Wilson sample size on PRs and use the larger nightly profile.
@@ -180,6 +181,26 @@ def test_property_wilson_interval_is_strictly_monotone_in_successes(
     assert hi_a < hi_b
 
 
+def test_score_agreement_requires_complete_scores_for_the_same_nonempty_answer() -> None:
+    def row(completion: HttpCompletion) -> Generation:
+        return Generation("p", 0, 0, 1, completion, 0.0, completion.output_count)
+
+    pieces = HttpCompletion((), (-0.0, -0.25), (), "hi", token_pieces=("h", "i"))
+    ref = row(pieces)
+    equal = row(replace(pieces, chosen_logprobs=(0.0, -0.25)))
+    changed = row(replace(pieces, chosen_logprobs=(0.0, -0.5)))
+    assert compare_pair(ref, equal).scores_identical is True
+    assert compare_pair(ref, changed).scores_identical is False
+    assert compare_pair(ref, equal, text_only=True).scores_identical is None
+    for scores in ((), (0.0, None)):
+        missing = row(replace(pieces, chosen_logprobs=scores))
+        assert compare_pair(ref, missing).scores_identical is None
+        assert compare_pair(missing, ref).scores_identical is None
+        assert compare_pair(missing, missing).scores_identical is None
+    empty = row(HttpCompletion((), (), (), ""))
+    assert compare_pair(empty, empty).scores_identical is None
+
+
 def test_summary_counts_a_known_flip_and_cell_stats() -> None:
     prompts = build_prompts(4)
     sampling = Sampling(max_tokens=5)
@@ -197,6 +218,7 @@ def test_summary_counts_a_known_flip_and_cell_stats() -> None:
     assert summary.n_unique_prompts == 2
     assert summary.pooled_repeats_prompts is True
     assert summary.n_identical == 0
+    assert summary.n_scored == summary.n_identical_scores == 0
     assert summary.pct_identical == 0.0
     assert summary.ci_low == 0.0
     assert summary.ci_high is not None and summary.ci_high > 0.0
