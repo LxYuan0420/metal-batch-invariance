@@ -26,6 +26,44 @@ The threshold varied with the projection dimensions. A changed output bit can
 move a logprob while the same token still wins. A sufficiently close pair of
 logits can switch the winner. [Operator measurements](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/README.md#operators) · [Sampling semantics](sampling.md)
 
+## Does the compiler change the answer?
+
+The locked projection explicitly calls `fma(x, w, acc)` in safe math mode.
+This rounds the product and sum together. If a compiler rounds the product
+first, a small residual can disappear. For example, accumulate −1 and then
+add (1 + 2⁻²³) × (1 − 2⁻²³). An FP32 fused multiply-add returns −2⁻⁴⁶.
+Rounding the product to FP32 first gives 1, so the sum is +0.
+
+Run this on Apple Silicon without a model download.
+
+```sh
+uv run --frozen --extra metal python -m examples.compiler_study
+```
+
+Each test uses the locked kernel body, a transposed weight and 32 rows
+with 32 outputs each. The first dot product uses the cancellation example
+above. The other entries use seeded normal draws. The reference rounds
+each fused step with the integer [FP32 oracle](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/mbi/kernels/reference.py)
+and casts once to the output dtype. The FP32 case is a diagnostic.
+The public kernel accepts FP16 and BF16.
+
+On an M2 Max with MLX 0.32.5 the counts below held for each math mode
+(`safe`, `relaxed`, `fast`) with both default optimization and
+`#pragma clang optimize off`. MLX exposes math mode as a compile option.
+The other controls are source pragmas. Each count is out of 1,024 words.
+
+| Expression | FP16 or BF16 vs oracle, either K | FP32 vs oracle, K=257 | FP32 vs oracle, K=896 | Batch vs solo, any dtype |
+| --- | ---: | ---: | ---: | ---: |
+| Explicit `fma` | 0 | 0 | 0 | 0 |
+| `x * w + acc`, default contraction | 0 | 0 | 0 | 0 |
+| `x * w + acc`, `#pragma clang fp contract(off)` | 0 | 794 | 837 | 0 |
+
+Every row matched its own solo bits even when the arithmetic differed
+from the fused reference. Products of these FP16 and BF16 inputs fit
+exactly in FP32. Keep explicit FMA and safe math for a defined rounding
+rule. The default contraction result can depend on the toolchain.
+This experiment uses finite inputs on one chip.
+
 ## Check a reduction tree
 
 The CPU checker in `mbi.reduction` follows one logical output element.

@@ -33,6 +33,24 @@ def test_fma_rounds_once_per_step(x: list[float], weight: list[float], expected:
     )
 
 
+@pytest.mark.metal
+def test_compiler_probe_distinguishes_fused_and_separate_rounding() -> None:
+    from examples.compiler_study import project, projection
+
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    mx = import_module("mlx.core")
+    with mx.stream(mx.gpu):
+        x = mx.array([[-1, 1 + 2**-23], [2, 0]])
+        weight = mx.array([[1, 1 - 2**-23]]).T
+        for expression, first in (("fma", -(2**-46)), ("separate", 0.0)):
+            kernel = projection(mx, "safe", expression, optimize=True)
+            expected = np.array([[first], [2]], dtype=np.float32).view(np.uint32)
+            np.testing.assert_array_equal(project(mx, kernel, x, weight), expected)
+            np.testing.assert_array_equal(project(mx, kernel, x[:1], weight), expected[:1])
+
+
 @pytest.mark.parametrize("m,k,n", [(0, 3, 4), (2, 0, 4), (2, 3, 0)])
 def test_empty_products(m: int, k: int, n: int) -> None:
     actual = sequential_fma32(np.ones((m, k)), np.ones((k, n)))
