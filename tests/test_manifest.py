@@ -69,6 +69,8 @@ def test_manifest_records_a_fixed_timestamp_and_checksum(monkeypatch: pytest.Mon
 
 def test_commit_parser_and_chip(monkeypatch: pytest.MonkeyPatch) -> None:
     class Dist:
+        version = "1.2.3"
+
         def __init__(self, raw: str | None) -> None:
             self.raw = raw
 
@@ -83,18 +85,16 @@ def test_commit_parser_and_chip(monkeypatch: pytest.MonkeyPatch) -> None:
         return holder["dist"]
 
     monkeypatch.setattr(manifest.importlib.metadata, "distribution", distribution)
-    assert manifest._commit("mlx") == "abc123"
+    assert manifest._revision("mlx") == manifest.PackageRevision("1.2.3", "abc123")
     for raw in (None, "not-json", "[]", json.dumps({"vcs_info": []}), json.dumps({"vcs_info": {}})):
         holder["dist"] = Dist(raw)
-        assert manifest._commit("mlx") is None
+        assert manifest._revision("mlx").commit is None
 
     def missing(name: str) -> Dist:
         raise importlib.metadata.PackageNotFoundError(name)
 
     monkeypatch.setattr(manifest.importlib.metadata, "distribution", missing)
-    assert manifest._commit("mlx") is None
-    monkeypatch.setattr(manifest.importlib.metadata, "version", missing)
-    assert manifest._version("anything") is None
+    assert manifest._revision("mlx") == manifest.PackageRevision(None, None)
 
     monkeypatch.setattr(manifest.sys, "platform", "darwin")
 
@@ -117,9 +117,7 @@ def test_commit_parser_and_chip(monkeypatch: pytest.MonkeyPatch) -> None:
     assert manifest.apple_chip() is None
 
 
-def test_commit_of_editable_install_and_running_wheel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_metal_source_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "plugin with spaces"
     root.mkdir()
     git = ["git", "-C", str(root)]
@@ -142,19 +140,44 @@ def test_commit_of_editable_install_and_running_wheel(
         check=True,
     )
     expected = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    monkeypatch.delitem(manifest.sys.modules, "vllm_metal", raising=False)
+    site = tmp_path / "site"
+    archive = tmp_path / "export"
+    for tree in (site, root, archive):
+        package = tree / "vllm_metal"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("raise AssertionError('engine imported')")
+    metadata = site / "vllm_metal-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: vllm-metal\nVersion: 1.0\n")
+    (metadata / "WHEEL").write_text("Wheel-Version: 1.0\n")
+    monkeypatch.syspath_prepend(str(site))
+    assert manifest._revision("vllm-metal") == manifest.PackageRevision("1.0", None)
+    monkeypatch.syspath_prepend(str(root))
+    assert manifest._revision("vllm-metal") == manifest.PackageRevision(None, expected)
+
     payload = {"url": root.as_uri(), "dir_info": {"editable": True}}
+    (metadata / "direct_url.json").write_text(json.dumps(payload))
+    assert manifest._revision("vllm-metal") == manifest.PackageRevision("1.0", expected)
+    egg = root / "vllm_metal.egg-info"
+    egg.mkdir()
+    (egg / "PKG-INFO").write_text("Name: vllm-metal\nVersion: 0.9\n")
+    assert manifest._revision("vllm-metal") == manifest.PackageRevision(None, expected)
+    monkeypatch.syspath_prepend(str(archive))
+    with pytest.warns(UserWarning, match="active vllm-metal source"):
+        assert manifest.installed_packages()["vllm-metal"] == manifest.PackageRevision(None, None)
+    egg.rename(archive / egg.name)
+    assert importlib.metadata.version("vllm-metal") == "0.9"
+    with pytest.warns(UserWarning, match="active vllm-metal source"):
+        assert manifest._revision("vllm-metal") == manifest.PackageRevision(None, None)
+    subprocess.run(["git", "-C", str(archive), "init", "--quiet"], check=True)
+    with pytest.warns(UserWarning, match="active vllm-metal source"):
+        assert manifest._revision("vllm-metal") == manifest.PackageRevision(None, None)
+    assert "vllm_metal" not in manifest.sys.modules
 
-    class Dist:
-        def read_text(self, name: str) -> str:
-            assert name == "direct_url.json"
-            return json.dumps(payload)
 
-    monkeypatch.setattr(manifest.importlib.metadata, "distribution", lambda _name: Dist())
-    assert manifest._commit("vllm-metal") == expected
-    payload["url"] = tmp_path.as_uri()
-    assert manifest._commit("vllm-metal") is None
-    payload.clear()
+def test_loaded_vllm_wheel_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     version = ModuleType("vllm._version")
     monkeypatch.setattr(version, "__commit_id__", "g62d4bc3c7", raising=False)
     monkeypatch.setitem(manifest.sys.modules, "vllm._version", version)
-    assert manifest._commit("vllm") == "62d4bc3c7"
+    assert manifest._wheel_commit("vllm") == "62d4bc3c7"

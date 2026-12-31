@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
 import json
 import os
 import platform
 import subprocess
 import sys
+import warnings
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -222,52 +224,85 @@ def apple_chip() -> str | None:
 
 
 def installed_packages() -> dict[str, PackageRevision]:
-    """Return installed versions and commits for tracked packages."""
-    found: dict[str, PackageRevision] = {}
-    for name in _PACKAGES:
-        commit = _commit(name) if name in _COMMIT_PACKAGES else None
-        found[name] = PackageRevision(version=_version(name), commit=commit)
-    return found
+    """Return the tracked revisions without importing the engines."""
+    return {name: _revision(name) for name in _PACKAGES}
 
 
-def _version(name: str) -> str | None:
-    try:
-        return importlib.metadata.version(name)
-    except importlib.metadata.PackageNotFoundError:
-        return None
-
-
-def _commit(name: str) -> str | None:
+def _revision(name: str) -> PackageRevision:
     try:
         dist = importlib.metadata.distribution(name)
     except importlib.metadata.PackageNotFoundError:
+        dist = None
+    version = dist.version if dist else None
+    if name not in _COMMIT_PACKAGES:
+        return PackageRevision(version, None)
+    source = _direct_url(dist) if dist else {}
+    editable = _editable_root(source)
+    if name == "vllm-metal":
+        override = _metal_override(dist, editable)
+        if override is not None:
+            return override
+    vcs = source.get("vcs_info")
+    if isinstance(vcs, dict) and isinstance(commit := vcs.get("commit_id"), str) and commit:
+        return PackageRevision(version, commit)
+    commit = _checkout_commit(editable) if editable else _wheel_commit(name)
+    return PackageRevision(version, commit)
+
+
+def _metal_override(
+    dist: importlib.metadata.Distribution | None, editable: Path | None
+) -> PackageRevision | None:
+    """Check for a source override without loading the engine or its native extension."""
+    spec = importlib.util.find_spec("vllm_metal")
+    if spec is None or not spec.origin:
         return None
+    active = Path(spec.origin).resolve().parent.parent
+    if editable is not None and active == editable.resolve():
+        return None
+    # A checkout on PYTHONPATH can contain stale egg-info from an earlier build.
+    if commit := _checkout_commit(active):
+        return PackageRevision(None, commit)
+    if (
+        dist is not None
+        and active == Path(str(dist.locate_file(""))).resolve()
+        and dist.read_text("WHEEL")
+    ):
+        return None
+    warnings.warn(
+        "Cannot identify the active vllm-metal source. Use a Git checkout "
+        "or a matching installation to record its revision.",
+        stacklevel=3,
+    )
+    return PackageRevision(None, None)
+
+
+def _direct_url(dist: importlib.metadata.Distribution) -> dict[str, object]:
     raw = dist.read_text("direct_url.json")
     if not raw:
-        return _wheel_commit(name)
+        return {}
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    vcs = payload.get("vcs_info")
-    if isinstance(vcs, dict) and isinstance(commit := vcs.get("commit_id"), str) and commit:
-        return commit
-    directory = payload.get("dir_info")
-    if isinstance(directory, dict) and directory.get("editable") is True:
-        return _editable_commit(payload.get("url"))
-    return _wheel_commit(name)
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
-def _editable_commit(url: object) -> str | None:
+def _editable_root(source: dict[str, object]) -> Path | None:
+    directory = source.get("dir_info")
+    url = source.get("url")
+    if not isinstance(directory, dict) or directory.get("editable") is not True:
+        return None
     if not isinstance(url, str):
         return None
     location = urlsplit(url)
-    root = Path(unquote(location.path))
     if location.scheme != "file" or location.netloc not in ("", "localhost"):
         return None
-    if not root.is_absolute() or not (root / ".git").exists():
+    root = Path(unquote(location.path))
+    return root if root.is_absolute() else None
+
+
+def _checkout_commit(root: Path) -> str | None:
+    if not (root / ".git").exists():
         return None
     try:
         return subprocess.check_output(

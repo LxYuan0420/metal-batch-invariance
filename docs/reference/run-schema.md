@@ -65,6 +65,18 @@ Reader rules in `mbi/store.py`:
 
 HTTP runs include a required `http` object with the API `base_url`, response `mode`, distinct `servers` (HTTP Server headers), and distinct `fingerprints` (returned system fingerprints). Empty lists mean the server supplied no such metadata.
 
+### Metal source checkouts
+
+If `PYTHONPATH` selects a different `vllm_metal` checkout from the installed
+distribution, `packages` records the active checkout's Git HEAD and leaves
+its version null. Use a clean checkout. The commit does not describe local
+edits or prove which native binary was built.
+
+A source export without a Git revision or matching install produces a
+warning and two null fields. A Metal sweep measures these cells again
+because two unversioned exports can have the same manifest. Use a fresh
+output directory to retain both runs.
+
 ### `engine` object (`vllm-metal` runs)
 
 | Field | Type | Description |
