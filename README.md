@@ -4,9 +4,21 @@ Does a prompt give the same answer when other requests join the batch?
 `mbi` compares greedy generations, reports the first token that differs
 and measures how much token scores change even when the text stays the same.
 
-On an M2 Max, adding seven neighbors changed the output tokens in
-[13 of 80 comparisons across five models](results/families-m2-max.md).
-All 80 first-token scores changed.
+On an M2 Max, Qwen3.5 answered `12 + 8 * 2` with `12 + 16 = 28` alone
+and `16` alongside seven other requests. Preserving the solo projection
+shapes and removing attention padding restored the original tokens and scores.
+
+## Try it on a Mac
+
+From the repository root on Apple Silicon with [uv](https://docs.astral.sh/uv/),
+run the three cases side by side. The first run downloads Qwen3.5-0.8B-4bit.
+
+```sh
+uv run --frozen --extra metal python -m examples.chat_batch
+```
+
+Append a quoted question to try your own. [How the comparison works](docs/reference/invariant-mode.md#try-a-chat-question)
+· [Measurements across five models](results/families-m2-max.md)
 
 ## Try a recorded run
 
@@ -21,11 +33,9 @@ Open `runs/sample.md`. The same prompt produced the same four tokens at all
 five larger batch sizes (`identical 5/5`). The largest change in a chosen
 token's log probability was `0.015625`. [How to read a report](docs/how-to/read-a-report.md)
 
-## Test a model on Apple Silicon
+## Save a report for your model
 
-With [uv](https://docs.astral.sh/uv/) installed, run this command.
-The first run downloads a small Qwen checkpoint. You can also pass a local
-MLX-LM checkpoint directory to `--model`.
+On Apple Silicon, pass a model ID or local MLX-LM checkpoint to `--model`.
 
 ```sh
 uv run --frozen --extra metal mbi run --backend mlx-lm \

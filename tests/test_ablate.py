@@ -6,12 +6,14 @@ import shutil
 from pathlib import Path
 
 import pytest
+from examples import chat_batch
 from mbi import invariant
 from mbi.backends import mlx_sampling
 from mbi.cli import main
 from mbi.invariant.ops import parse_ops
 from mbi.manifest import InvariantManifest
 from mbi.store import read_run
+from mbi.types import Completion
 
 
 @pytest.mark.parametrize(
@@ -79,6 +81,33 @@ def quantized_llama(tmp_path: Path, tiny_llama: Path) -> Path:
     config_file.write_text(json.dumps(config))
     utils.save_model(checkpoint, model)
     return checkpoint
+
+
+def test_chat_difference_checks_ids_before_score_bits() -> None:
+    solo = Completion((16, 17), (-0.25, 0.0), (), "12")
+    changed = Completion((16, 21), (-0.25, -1.25), (), "16")
+    score_only = Completion((16, 17), (-0.25, -0.0), (), "12")
+    assert chat_batch.difference(solo, changed) == "first difference at token 2"
+    assert chat_batch.difference(solo, score_only) == "same tokens, different scores"
+
+
+@pytest.mark.metal
+def test_chat_example_compares_both_batches_to_solo(
+    quantized_llama: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The tiny checkpoint echoes the last word. Only the rendered target ends in blue.
+    (quantized_llama / "chat_template.jinja").write_text(
+        "{{ 'red blue' if messages[0]['content'] == 'test' and add_generation_prompt "
+        "and not enable_thinking else 'blue red red' }}"
+    )
+    chat_batch.main(["--model", str(quantized_llama), "test"])
+    lines = capsys.readouterr().out.splitlines()
+    answer = " ".join(["blue"] * 16)
+    assert lines[-3:] == [
+        f"Stock solo: '{answer}'",
+        f"Stock batch: '{answer}' (same tokens and scores)",
+        f"solo_qmm,unpad batch: '{answer}' (same tokens and scores)",
+    ]
 
 
 @pytest.mark.metal
