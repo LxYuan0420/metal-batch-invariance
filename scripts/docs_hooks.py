@@ -3,10 +3,31 @@
 import argparse
 
 from mbi.cli import _parser
+from mkdocs.config.defaults import MkDocsConfig
 from mkdocs.exceptions import PluginError
+from mkdocs.structure.files import File, Files
 from mkdocs.structure.pages import Page
 
 _QUADRANTS = ("tutorial", "how-to", "reference", "explanation")
+
+
+def on_files(files: Files, *, config: MkDocsConfig, **_: object) -> None:
+    """Publish numeric comparison rows only. Keep original measurements out of the site."""
+    from scripts.leaderboard import leaderboard
+    from scripts.leaderboard_view import render
+
+    page = files.get_file_from_path("leaderboard/index.md")
+    if page is None:
+        raise PluginError("missing leaderboard/index.md")
+    try:
+        rows = leaderboard()
+    except ValueError as exc:
+        raise PluginError(str(exc)) from exc
+    page.content_string = render(page.content_string, rows)
+    for row in rows:
+        files.append(
+            File.generated(config, f"leaderboard/{row.sha256}.json", content=row.comparison_json())
+        )
 
 
 def on_page_markdown(markdown: str, *, page: Page, **_: object) -> str:

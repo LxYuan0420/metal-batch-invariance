@@ -64,6 +64,7 @@ For vLLM runs, the manifest's `engine` object records the resolved model, dtype,
 For each pair the report records:
 
 - whether the token-id sequences are identical
+- whether every chosen logprob is numerically equal (`scores_identical` is null unless both runs scored the same nonempty token sequence in full)
 - the first divergent token index, or the shorter length if one sequence is a prefix of the other
 - the max and mean absolute difference of chosen-token logprobs over aligned positions up to the shorter sequence
 - partial KL, when both sides have a top-k distribution for that token: the two distributions are unioned, missing ids are filled with a floor of `-80`, both are renormalized, and KL is computed reference to candidate

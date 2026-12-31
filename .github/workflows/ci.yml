@@ -105,3 +105,6 @@ jobs:
             results/chip.json
             results/metal-tests.xml
           if-no-files-found: error
+      - name: Check worker projection latency
+        shell: bash
+        run: uv run --frozen --extra metal python -m scripts.benchmark_qmm | tee -a "$GITHUB_STEP_SUMMARY"

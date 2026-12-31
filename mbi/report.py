@@ -113,6 +113,8 @@ def render_markdown(
     lines.append(f"- Pairs: {summary.n_pairs}")
     lines.append(f"- Unique prompts: {summary.n_unique_prompts}")
     lines.append(_identical_line(summary))
+    if score_line := score_agreement(summary, basis):
+        lines.append(f"- {score_line}")
     lines.append(f"- Median first divergence: {_fmt(summary.median_first_divergence)}")
     lines.append(f"- Max abs logprob: {_fmt(summary.max_abs_logprob)}")
     unavailable = basis != "text" and any(
@@ -132,14 +134,18 @@ def render_markdown(
     if summary.cells:
         lines.append("## Cells")
         lines.append("")
-        lines.append("| Reference batch | Candidate batch | Slot | Identical | Prompts | Note |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
+        lines.append(
+            "| Reference batch | Candidate batch | Slot | Identical | Prompts | "
+            "Equal scores | Note |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
         for cell in summary.cells:
             rate = format_rate_ci(cell.n_identical, cell.n_pairs)
+            scores = f"{cell.n_identical_scores}/{cell.n_scored}" if cell.n_scored else "n/a"
             note = f"small sample (n < {SMALL_SAMPLE_THRESHOLD})" if cell.small_sample else ""
             lines.append(
                 f"| {cell.batch_size_ref} | {cell.batch_size_cand} | {cell.slot} | {rate} | "
-                f"{cell.n_unique_prompts} | {note} |"
+                f"{cell.n_unique_prompts} | {scores} | {note} |"
             )
         lines.append("")
     if repeat_rows:
@@ -202,6 +208,8 @@ def render_json(
             "n_candidates": summary.n_candidates,
             "comparison_basis": pairs[0].comparison_basis if pairs else None,
             "n_identical": summary.n_identical,
+            "n_scored": summary.n_scored,
+            "n_identical_scores": summary.n_identical_scores,
             "n_unique_prompts": summary.n_unique_prompts,
             "pooled_repeats_prompts": summary.pooled_repeats_prompts,
             "pct_identical": summary.pct_identical if summary.n_pairs else None,
@@ -227,6 +235,8 @@ def render_json(
                 "slot": cell.slot,
                 "n_pairs": cell.n_pairs,
                 "n_identical": cell.n_identical,
+                "n_scored": cell.n_scored,
+                "n_identical_scores": cell.n_identical_scores,
                 "n_unique_prompts": cell.n_unique_prompts,
                 "pct_identical": cell.pct_identical,
                 "ci_low": cell.ci_low,
@@ -259,6 +269,7 @@ def render_json(
                 "batch_size_ref": pair.batch_size_ref,
                 "batch_size_cand": pair.batch_size_cand,
                 "identical": pair.identical,
+                "scores_identical": pair.scores_identical,
                 "comparison_basis": pair.comparison_basis,
                 "first_divergence": pair.first_divergence,
                 "max_abs_logprob": pair.max_abs_logprob,
@@ -330,6 +341,21 @@ def _identical_line(summary: Summary) -> str:
     return f"- Identical: {rate}{pooled}"
 
 
+def score_agreement(summary: Summary, basis: str | None) -> str | None:
+    """Report complete score matches separately from incomplete observations."""
+    if not summary.n_identical or basis == "text":
+        return None
+    if not summary.n_scored:
+        return "No identical answers have complete chosen logprobs."
+    line = (
+        f"Equal chosen logprobs on {summary.n_identical_scores}/{summary.n_scored} "
+        "fully scored identical answers."
+    )
+    if missing := summary.n_identical - summary.n_scored:
+        line += f" Missing or incomplete scores on {missing} more."
+    return line
+
+
 def comparison_warnings(
     reference: RunManifest | None, candidate: RunManifest | None, summary: Summary
 ) -> list[str]:
@@ -342,11 +368,22 @@ def comparison_warnings(
         if summary.cells and all(cell.batch_size_cand == 1 for cell in summary.cells):
             coverage += " Only solo candidate rows matched."
         messages.append(f"{coverage} Check prompt IDs, batch sizes and slots.")
-    for name, left, right in (
+    settings = [
         ("Backend", reference.backend, candidate.backend),
         ("Model", reference.model, candidate.model),
         ("Quantization", reference.quantization, candidate.quantization),
-    ):
+    ]
+    # HTTP manifests describe the client machine. Only local engines share a known stack.
+    backends = {reference.backend, candidate.backend}
+    if backends <= {"mlx-lm", "vllm-metal"}:
+        settings.append(("Chip", reference.chip, candidate.chip))
+        packages = ["mlx", "mlx-lm"]
+        if backends == {"vllm-metal"}:
+            packages.extend(("vllm", "vllm-metal"))
+        for package in packages:
+            ref, cand = reference.package(package), candidate.package(package)
+            settings.append((package, ref and ref.label(), cand and cand.label()))
+    for name, left, right in settings:
         if left != right:
             messages.append(
                 f"{name} differs (reference {left or 'unspecified'}, "

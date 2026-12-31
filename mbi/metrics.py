@@ -36,6 +36,7 @@ class PairMetric:
     output_tokens_ref: int
     output_tokens_cand: int
     comparison_basis: str = "token_ids"
+    scores_identical: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class CellMetric:
     small_sample: bool
     max_abs_logprob: float | None
     mean_partial_kl: float | None
+    n_scored: int = 0
+    n_identical_scores: int = 0
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,8 @@ class Summary:
     cells: tuple[CellMetric, ...] = ()
     small_sample_cells: int = 0
     n_candidates: int | None = None
+    n_scored: int = 0
+    n_identical_scores: int = 0
 
 
 def wilson_interval(
@@ -206,6 +211,7 @@ def compare_pair(
     if not text_only and ref.comparison_basis != cand.comparison_basis:
         raise ValueError(f"cannot compare {ref.comparison_basis} with {cand.comparison_basis}")
     basis = "text" if text_only else ref.comparison_basis
+    scores_identical = None
     if basis == "text":
         identical = ref.text == cand.text
         diverge = max_gap = mean_gap = kl = None
@@ -213,6 +219,11 @@ def compare_pair(
         diverge = first_divergence(ref.observed_tokens, cand.observed_tokens)
         identical = diverge is None
         max_gap, mean_gap = logprob_gaps(ref.chosen_logprobs, cand.chosen_logprobs)
+        # A gap can cover only a shared prefix or a subset of scored HTTP tokens.
+        if identical and all(
+            scores and None not in scores for scores in (ref.chosen_logprobs, cand.chosen_logprobs)
+        ):
+            scores_identical = ref.chosen_logprobs == cand.chosen_logprobs
         kl = _mean_partial_kl(ref, cand)
     return PairMetric(
         prompt_id=reference.prompt_id,
@@ -221,6 +232,7 @@ def compare_pair(
         batch_size_cand=candidate.batch_size,
         identical=identical,
         comparison_basis=basis,
+        scores_identical=scores_identical,
         first_divergence=diverge,
         max_abs_logprob=max_gap,
         mean_abs_logprob=mean_gap,
@@ -301,6 +313,8 @@ def summarize_cells(pairs: Sequence[PairMetric]) -> tuple[CellMetric, ...]:
                 slot=slot,
                 n_pairs=n_pairs,
                 n_identical=n_identical,
+                n_scored=sum(pair.scores_identical is not None for pair in group),
+                n_identical_scores=sum(pair.scores_identical is True for pair in group),
                 n_unique_prompts=n_unique,
                 pct_identical=100.0 * n_identical / n_pairs,
                 ci_low=ci_low,
@@ -381,6 +395,8 @@ def summarize(pairs: Sequence[PairMetric], *, n_candidates: int | None = None) -
     return Summary(
         n_pairs=n_pairs,
         n_candidates=n_candidates,
+        n_scored=sum(cell.n_scored for cell in cells),
+        n_identical_scores=sum(cell.n_identical_scores for cell in cells),
         n_identical=n_identical,
         pct_identical=pct,
         divergence_hist=tuple(sorted(hist.items())),

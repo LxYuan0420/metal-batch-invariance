@@ -16,7 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
-from mbi import invariant
+from mbi import invariant, perf_budget
 from mbi.ablate import ablate
 from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
@@ -29,6 +29,7 @@ from mbi.invariant.ops import parse_ops
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
+    Summary,
     compare_runs,
     compare_to_reference,
     format_rate_ci,
@@ -39,7 +40,12 @@ from mbi.microbench.run import run_bench
 from mbi.perf import mlx_peak_memory, run_perf
 from mbi.prompts import PromptCorpus, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
-from mbi.report import comparison_warnings, render_perf_markdown, write_report_files
+from mbi.report import (
+    comparison_warnings,
+    render_perf_markdown,
+    score_agreement,
+    write_report_files,
+)
 from mbi.runner import run_to_path
 from mbi.store import read_run, same_path
 from mbi.sweep import run_config
@@ -152,6 +158,11 @@ def _parser() -> argparse.ArgumentParser:
             action="store_true",
             help=f"exit {_SEQUENCE_CHECK_FAILED} on different answers, unmatched rows or no pairs",
         )
+        command.add_argument(
+            "--require-identical-scores",
+            action="store_true",
+            help="require identical answers and complete, equal chosen logprobs on every token",
+        )
     ratios = sub.add_parser("rl-check", help="compare scores on the sampler's emitted tokens")
     ratios.add_argument("sampler", type=Path, help="sampled token IDs and logprobs (JSONL)")
     ratios.add_argument("trainer", type=Path, help="trainer scores on the same token IDs (JSONL)")
@@ -167,6 +178,9 @@ def _parser() -> argparse.ArgumentParser:
     modes = perf.add_mutually_exclusive_group()
     modes.add_argument("--mode", choices=("off", "on"))
     modes.add_argument("--compare", action="store_true", help="measure matched on/off repeats")
+    perf.add_argument(
+        "--budget", type=Path, help="check paired generation slowdown against a TOML budget"
+    )
     perf.add_argument(
         "--ops",
         help="time selected MLX-LM operations (e.g. solo_qmm,unpad) alone or with --compare",
@@ -377,7 +391,14 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     mode = args.mode or ("on" if requested is not None else "off")
     prompts_path = args.prompts or repo_prompts_path()
     outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
-    _check_destinations([prompts_path], outputs)
+    budget = None
+    inputs = [prompts_path]
+    if args.budget:
+        if not args.compare or args.backend == "fake":
+            raise ValueError("--budget requires --compare with mlx-lm or vllm-metal")
+        inputs.append(args.budget)
+        budget = perf_budget.Budget.read(args.budget)
+    _check_destinations(inputs, outputs)
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
@@ -412,6 +433,13 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
     }
     table = render_perf_markdown(run)
+    status = 0
+    if budget is not None:
+        checks = budget.generation_checks(run)
+        payload["budget"] = {"generation": budget.generation, "verdicts": checks}
+        table += f"\n## Generation budget ({budget.generation:g}\u00d7 stock)\n\n"
+        table += "".join(f"- Batch {size} — {verdict}\n" for size, verdict in checks.items())
+        status = perf_budget.exit_code(checks.values())
     with _staged_outputs(outputs) as staged:
         staged[args.out].write_text(
             json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
@@ -421,7 +449,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         if args.plot is not None:
             plot_slowdown(run, staged[args.plot])
     print(table)
-    return 0
+    return status
 
 
 def _check_destinations(inputs: Sequence[Path], outputs: Sequence[Path]) -> None:
@@ -798,7 +826,7 @@ def _bisect_ops(
 def _cmd_report(args: argparse.Namespace) -> int:
     manifest, records = read_run(Path(args.run))
     pairs = compare_to_reference(records)
-    _emit(
+    summary = _emit(
         args.report,
         pairs,
         manifest,
@@ -807,12 +835,15 @@ def _cmd_report(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
-    if args.require_identical:
-        return _agreement_status(pairs, sum(row.batch_size != 1 for row in records))
+    if args.require_identical or args.require_identical_scores:
+        selected = sum(row.batch_size != 1 for row in records)
+        return _agreement_status(summary, selected, require_scores=args.require_identical_scores)
     return 0
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
+    if args.text and args.require_identical_scores:
+        raise ValueError("--require-identical-scores cannot be used with --text")
     ref_manifest, reference = read_run(Path(args.reference))
     cand_manifest, candidate = read_run(Path(args.candidate))
     if args.against_solo:
@@ -835,7 +866,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         if missing:
             raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
     pairs = compare_runs(reference, candidate, text_only=args.text)
-    _emit(
+    summary = _emit(
         args.report,
         pairs,
         ref_manifest,
@@ -846,15 +877,24 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
-    return _agreement_status(pairs, len(candidate)) if args.require_identical else 0
+    if args.require_identical or args.require_identical_scores:
+        return _agreement_status(
+            summary, len(candidate), require_scores=args.require_identical_scores
+        )
+    return 0
 
 
-def _agreement_status(pairs: Sequence[PairMetric], selected: int) -> int:
-    """Check sequence agreement after saving the report, independently of score drift."""
-    if not pairs or len(pairs) != selected:
-        reason = f"Matched {len(pairs)}/{selected} selected rows."
-    elif differences := sum(not pair.identical for pair in pairs):
+def _agreement_status(summary: Summary, selected: int, *, require_scores: bool) -> int:
+    """Check selected answers and optionally their scores after saving the report."""
+    if not summary.n_pairs or summary.n_pairs != selected:
+        reason = f"Matched {summary.n_pairs}/{selected} selected rows."
+    elif differences := selected - summary.n_identical:
         reason = f"Different answers in {differences}/{selected} pairs."
+    elif require_scores and summary.n_scored != selected:
+        reason = f"Complete chosen logprobs in only {summary.n_scored}/{selected} pairs."
+    elif require_scores and summary.n_identical_scores != selected:
+        changed = selected - summary.n_identical_scores
+        reason = f"Different chosen logprobs in {changed}/{selected} pairs."
     else:
         return 0
     print(f"Sequence check failed. {reason}", file=sys.stderr)
@@ -872,7 +912,7 @@ def _emit(
     inputs: Sequence[Path] = (),
     document: Path | None = None,
     plots: Path | None = None,
-) -> None:
+) -> Summary:
     outputs = [report] if document is None else [report, document]
     if plots is not None:
         with _plot_import("--plots"):
@@ -902,11 +942,14 @@ def _emit(
             print("No comparison pairs. Include solo and batched runs with --batch-sizes 1,8.")
         else:
             print("No comparison pairs. Check that the runs share prompts and compatible slots.")
-        return
+        return summary
     if pairs[0].comparison_basis == "text":
         print("Equality compares decoded text.")
     print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
+    if score_line := score_agreement(summary, pairs[0].comparison_basis):
+        print(score_line)
     if summary.max_abs_logprob is not None:
         print(f"Max absolute logprob difference: {summary.max_abs_logprob:.6g}")
     if summary.pooled_repeats_prompts:
         print(f"Unique prompts: {summary.n_unique_prompts}. See {report} for per-cell intervals.")
+    return summary
