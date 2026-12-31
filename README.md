@@ -37,7 +37,7 @@ The [backend support matrix](docs/reference/backend-support.md) lists the measur
 
 1. **Quantized matmul.** The stock Metal dispatch can change with M. On the measured M2 Max, a 2048 × 2048 projection first changed output bits at 14 rows. The threshold depends on the shape and chip. [Operator results](results/README.md#operators)
 2. **Dense matmul.** Changing M can select a different reduction over K. The quick benchmark compares stock rows with their solo outputs. A sequential CPU reference provides an independent accuracy check.
-3. **Attention.** The quick benchmark gathers K/V from pages and measures MLX attention. In [Qwen sparse attention](results/qsa-m2-max.md), changing a neighbor’s length at batch size two changed the target output. Reusing the solo partition count restored every bit on the tested input.
+3. **Attention.** The quick benchmark gathers K/V from pages and measures MLX attention. In [Qwen sparse attention](results/qsa-m2-max.md), changing a neighbor’s length at batch size two changed the target output. Forcing the target’s partition count changed a short neighbor. Grouping rows by their own solo counts preserved every tested row.
 4. **RMSNorm and softmax.** Row reductions are additional candidates for operator-level measurement.
 
 ## Plan

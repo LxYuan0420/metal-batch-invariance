@@ -1,4 +1,4 @@
-"""Compare one Qwen sparse-attention row across native Metal batch layouts.
+"""Check every Qwen sparse-attention row against isolated Metal replay.
 
 Run from the checkout with the optional QSA-enabled engine installed:
     python -m examples.qsa_batch_probe --out runs/qsa.json
@@ -11,13 +11,17 @@ import hashlib
 import inspect
 import json
 import platform
-from dataclasses import asdict
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
+from dataclasses import asdict, dataclass
+from functools import cached_property, partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import numpy as np
+from mbi.microbench.paired import PairedLatency, measure_pair
 from mbi.microbench.qsa_reference import reference_row
 from mbi.microbench.runtime import collect_runtime
 
@@ -56,7 +60,157 @@ def _paged(logical: np.ndarray) -> np.ndarray:
     return cache
 
 
-def _measure(mx: Any, qsa: Any, dtype: Any) -> list[dict[str, Any]]:
+def _direct_split(*args: Any, **kwargs: Any) -> int:
+    """Use the same direct-write kernel that the full grid already selects."""
+    return 1
+
+
+def _planned_splits(
+    plans: dict[tuple[int, ...], int], query_ends: tuple[int, ...], *args: Any
+) -> int:
+    """Use the singleton partition count shared by all rows of this segment."""
+    return plans[query_ends]
+
+
+def _segments(splits: tuple[int, ...], limit: int) -> list[slice]:
+    """Keep row order and stop before the launcher would bypass split selection."""
+    if limit < 1:
+        raise ValueError("QSA grid cannot select a split count for one row")
+    spans = []
+    start = 0
+    for i, count in enumerate(splits):
+        if i - start == limit or count != splits[start]:
+            spans.append(slice(start, i))
+            start = i
+    if start < len(splits):
+        spans.append(slice(start, len(splits)))
+    return spans
+
+
+def _join(mx: Any, calls: list[Callable[[], Any]]) -> Any:
+    """Launch the prepared segments and reassemble their rows on device."""
+    if len(calls) == 1:
+        return calls[0]()
+    return mx.concatenate([call() for call in calls], axis=0)
+
+
+def _changed_words(output: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Count mismatched words per query row without broadcasting missing rows."""
+    if output.shape != reference.shape:
+        raise ValueError("QSA replay changed the output shape")
+    return np.count_nonzero(output.view(np.uint32) != reference.view(np.uint32), axis=(1, 2))
+
+
+def _latency(
+    mx: Any,
+    qsa: Any,
+    native: Callable[[], Any],
+    control: Callable[[], Any],
+    choose: Callable[..., int],
+    pairs: int,
+) -> PairedLatency:
+    """Time the two launch paths, excluding plan construction and hook installation."""
+
+    @contextmanager
+    def prepare(fixed: bool) -> Generator[Callable[[], None], None, None]:
+        submit = control if fixed else native
+        selector = patch.object(qsa, "_select_splits", choose) if fixed else nullcontext()
+        with selector:
+            yield lambda: mx.eval(submit())
+
+    return measure_pair(prepare, repeats=pairs, synchronize=mx.synchronize)
+
+
+def _output(mx: Any, submit: Callable[[], Any]) -> np.ndarray:
+    """Widen both 16-bit formats exactly, including the sign of zero."""
+    result = np.asarray(submit().astype(mx.float32))
+    if not np.isfinite(result).all():
+        raise ValueError("nonfinite QSA output")
+    return result
+
+
+def _launch(
+    mx: Any, qsa: Any, submit: Callable[[], Any], *, fixed: int | None = None
+) -> tuple[np.ndarray, int]:
+    # The direct-write path bypasses the planner and uses one partition.
+    splits = 1
+    planner = qsa._select_splits
+
+    def choose(*args: Any, **kwargs: Any) -> int:
+        nonlocal splits
+        splits = planner(*args, **kwargs) if fixed is None else fixed
+        return splits
+
+    # Diagnostic process only. Remove the scoped hooks when the launcher
+    # exposes a split override. Neither shader nor its inputs change.
+    with patch.object(qsa, "_select_splits", choose):
+        result = _output(mx, submit)
+    return result, splits
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """Reuse the same device inputs for the native and fixed calls."""
+
+    slot: int
+    ends: np.ndarray
+    prepare: Callable[[slice], Callable[[], Any]]
+
+    @cached_property
+    def submit(self) -> Callable[[], Any]:
+        return self.prepare(slice(None))
+
+    @cached_property
+    def singles(self) -> tuple[Callable[[], Any], ...]:
+        return tuple(self.prepare(slice(i, i + 1)) for i in range(len(self.ends)))
+
+
+def _controls(
+    mx: Any,
+    qsa: Any,
+    layout: _Layout,
+    native_solo: np.ndarray,
+    counts: tuple[int, ...],
+    oracle: np.ndarray,
+    timing_pairs: int,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Compare one common partition and contiguous runs of singleton schedules."""
+    submit, slot = layout.submit, layout.slot
+    # Large grids bypass the planner. With this geometry each KV head
+    # owns one eight-head group. Bound each segment below that cutoff.
+    limit = (qsa._TARGET_THREADGROUPS - 1) // KV_HEADS
+    spans = _segments(counts, limit)
+    calls = [layout.prepare(s) for s in spans]
+    segmented = partial(_join, mx, calls)
+    plans = {tuple(layout.ends[s].tolist()): counts[s.start] for s in spans}
+    choose = partial(_planned_splits, plans)
+    with patch.object(qsa, "_select_splits", choose):
+        parallel = _output(mx, segmented)
+    with patch.object(qsa, "_select_splits", _direct_split):
+        direct = _output(mx, submit)
+        direct_solo = np.concatenate([_output(mx, single) for single in layout.singles])
+
+    direct_result: dict[str, Any] = dict(
+        exact_rows=int(np.count_nonzero(_changed_words(direct, direct_solo) == 0)),
+        changed_vs_native_solo=int(_changed_words(direct, native_solo)[slot]),
+        max_abs_vs_fp64=float(np.max(np.abs(direct[slot] - oracle))),
+    )
+    segmented_result: dict[str, Any] = dict(
+        exact_rows=int(np.count_nonzero(_changed_words(parallel, native_solo) == 0)),
+        row_splits=counts,
+        segment_lengths=[s.stop - s.start for s in spans],
+    )
+    if timing_pairs:
+        direct_result["timing"] = asdict(
+            _latency(mx, qsa, submit, submit, _direct_split, timing_pairs)
+        )
+        segmented_result["timing"] = asdict(
+            _latency(mx, qsa, submit, segmented, choose, timing_pairs)
+        )
+    return direct_result, segmented_result
+
+
+def _measure(mx: Any, qsa: Any, dtype: Any, timing_pairs: int) -> list[dict[str, Any]]:
     """Measure the same rounded query, selected tokens and KV pages in every layout."""
     rng = np.random.default_rng(SEED)
     queries = mx.array(rng.standard_normal((32, HEADS, WIDTH), dtype=np.float32), dtype)
@@ -78,42 +232,22 @@ def _measure(mx: Any, qsa: Any, dtype: Any) -> list[dict[str, Any]]:
         scale=SCALE,
     )
 
-    def launch(
-        batch: Any,
-        requests: np.ndarray,
-        selected: Any,
-        visible: np.ndarray,
-        *,
-        fixed: int | None = None,
-    ) -> tuple[np.ndarray, int]:
-        # The direct-write path bypasses the planner and uses one partition.
-        splits = 1
-        planner = qsa._select_splits
-
-        def choose(*args: Any, **kwargs: Any) -> int:
-            nonlocal splits
-            splits = planner(*args, **kwargs) if fixed is None else fixed
-            return splits
-
-        # Diagnostic process only. Remove the scoped hook when the launcher
-        # exposes a split override. Neither shader nor its inputs change.
-        with patch.object(qsa, "_select_splits", choose):
-            out = qsa.paged_qsa_attention(
-                batch,
-                keys,
-                values,
-                tables,
-                mx.array(requests),
-                selected,
-                mx.array(visible),
-                scale=SCALE,
-                group_size=GROUP,
-                host_query_ends=visible,
-            )
-        result = np.asarray(out.astype(mx.float32))
-        if not np.isfinite(result).all():
-            raise ValueError("nonfinite QSA output")
-        return result, splits
+    def prepare(
+        batch: Any, requests: np.ndarray, selected: Any, visible: np.ndarray, row: slice
+    ) -> Callable[[], Any]:
+        return partial(
+            qsa.paged_qsa_attention,
+            batch[row],
+            keys,
+            values,
+            tables,
+            mx.array(requests[row]),
+            selected[row],
+            mx.array(visible[row]),
+            scale=SCALE,
+            group_size=GROUP,
+            host_query_ends=visible[row],
+        )
 
     solo = None
     measurements = []
@@ -125,25 +259,26 @@ def _measure(mx: Any, qsa: Any, dtype: Any) -> list[dict[str, Any]]:
         batch = queries[mx.array(order)]
         selected = mx.array(np.stack([_groups(int(end)) for end in ends]))
 
-        outputs, splits = launch(batch, requests, selected, ends)
+        layout = _Layout(slot, ends, partial(prepare, batch, requests, selected, ends))
+        outputs, splits = _launch(mx, qsa, layout.submit)
         target = outputs[slot]
-        row = slice(slot, slot + 1)
-        replay, solo_splits = launch(batch[row], requests[row], selected[row], ends[row])
-        isolated = replay[0]
-        # Both 16-bit storage formats widen exactly to float32, including signed zero.
+        replays, counts = zip(*(_launch(mx, qsa, single) for single in layout.singles), strict=True)
+        native_solo = np.concatenate(replays)
+        isolated, solo_splits = native_solo[slot], counts[slot]
         if solo is None:
             solo = target
         if not np.array_equal(isolated.view(np.uint32), solo.view(np.uint32)):
             raise ValueError(f"isolated target changed in {name}")
 
         pinned_changes = None
+        pinned_neighbor = None
         if len(ends) == 2:
-            pinned, used = launch(batch, requests, selected, ends, fixed=solo_splits)
+            pinned, used = _launch(mx, qsa, layout.submit, fixed=solo_splits)
             if used != solo_splits:
                 raise RuntimeError("launcher bypassed the split override")
-            pinned_changes = int(
-                np.count_nonzero(pinned[slot].view(np.uint32) != isolated.view(np.uint32))
-            )
+            differences = _changed_words(pinned, native_solo)
+            pinned_changes = int(differences[slot])
+            pinned_neighbor = int(differences[1 - slot])
         mismatch = target.view(np.uint32) != isolated.view(np.uint32)
         changed = int(mismatch.sum())
         first = None
@@ -156,14 +291,21 @@ def _measure(mx: Any, qsa: Any, dtype: Any) -> list[dict[str, Any]]:
                 batch=float(target[head, channel]),
                 fp64=float(oracle[head, channel]),
             )
+        direct_result, segmented_result = _controls(
+            mx, qsa, layout, native_solo, counts, oracle, timing_pairs
+        )
         measurements.append(
             dict(
                 case=name,
+                direct=direct_result,
+                segmented=segmented_result,
+                neighbor_changed_with_target_splits=pinned_neighbor,
                 rows=len(ends),
                 slot=slot,
                 splits=splits,
                 solo_splits=solo_splits,
                 changed_with_solo_splits=pinned_changes,
+                native_exact_rows=int(np.count_nonzero(_changed_words(outputs, native_solo) == 0)),
                 changed_words=changed,
                 total_words=target.size,
                 max_abs_vs_solo=float(np.max(np.abs(target - isolated))),
@@ -174,11 +316,15 @@ def _measure(mx: Any, qsa: Any, dtype: Any) -> list[dict[str, Any]]:
     return measurements
 
 
-def measure() -> dict[str, Any]:
+def measure(*, timing_pairs: int = 0) -> dict[str, Any]:
     """Run without a model, tokenizer, vLLM server or changes to worker dispatch."""
+    if timing_pairs < 0:
+        raise ValueError("timing pairs must be nonnegative")
     mx = import_module("mlx.core")
     qsa = import_module("vllm_metal.attention.impls.qsa")
-    if not callable(getattr(qsa, "_select_splits", None)):
+    if not callable(getattr(qsa, "_select_splits", None)) or not hasattr(
+        qsa, "_TARGET_THREADGROUPS"
+    ):
         raise RuntimeError("this probe needs the unified Split-KV QSA launcher")
     sources = {
         "qsa.py": Path(inspect.getfile(qsa)).read_bytes(),
@@ -191,7 +337,11 @@ def measure() -> dict[str, Any]:
         "source_sha256": {key: hashlib.sha256(data).hexdigest() for key, data in sources.items()},
         "seed": SEED,
         "context": END,
-        "results": {name: _measure(mx, qsa, getattr(mx, name)) for name in ("float16", "bfloat16")},
+        "timing_pairs": timing_pairs,
+        "results": {
+            name: _measure(mx, qsa, getattr(mx, name), timing_pairs)
+            for name in ("float16", "bfloat16")
+        },
     }
 
 
@@ -199,11 +349,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--require-invariant", action="store_true", help="fail on any changed bit")
+    parser.add_argument(
+        "--timing-pairs", type=int, default=0, help="time paired launches per layout"
+    )
     args = parser.parse_args()
-    report = measure()
+    report = measure(timing_pairs=args.timing_pairs)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")
-    print("dtype case splits changed_words max_abs_vs_fp64")
+    print("dtype case splits changed_words max_abs_vs_fp64 native_rows direct_rows segmented_rows")
     for dtype, rows in report["results"].items():
         for row in rows:
             print(
@@ -212,9 +365,14 @@ def main() -> None:
                 row["splits"],
                 row["changed_words"],
                 row["max_abs_vs_fp64"],
+                f"{row['native_exact_rows']}/{row['rows']}",
+                f"{row['direct']['exact_rows']}/{row['rows']}",
+                f"{row['segmented']['exact_rows']}/{row['rows']}",
             )
     if args.require_invariant and any(
-        row["changed_words"] for rows in report["results"].values() for row in rows
+        row["native_exact_rows"] != row["rows"]
+        for rows in report["results"].values()
+        for row in rows
     ):
         raise SystemExit("QSA differs from isolated replay")
 

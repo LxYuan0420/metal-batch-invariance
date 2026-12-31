@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check every query row in the Qwen sparse attention probe. Use `--timing-pairs` to compare direct writes and segmented launches with native scheduling. The strict check now catches changes confined to a neighbor.
+
 - Trace MLX-LM operations in Qwen3, dense Qwen3.5, Gemma 3 text and GLM-4 MoE Lite blocks with `mbi bisect --granularity op`. The M2 Max model-family study reports batch agreement and changes to solo output separately.
 
 - Run `mbi sweep configs/kv.toml --out runs/kv` to check greedy results after prefix reuse. The sweep verifies the number of cached tokens and reports unsupported FP8 KV configurations.

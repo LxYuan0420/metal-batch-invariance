@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
+from math import isfinite
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -18,6 +19,7 @@ _ABLATION_BATCH = 32
 _FIXED_PREFILL = "prefill-fixed-m2-max-mlx-0.32.5.json.gz"
 _NS_PER_MS = 1_000_000
 _NS_PER_SECOND = 1_000_000_000
+_US_PER_MS = 1_000
 
 
 def projection_ablation(root: Path) -> list[str]:
@@ -181,10 +183,8 @@ def bisect_ops(root: Path) -> list[str]:
     return lines
 
 
-def qsa(root: Path) -> list[str]:
-    """Compare native and solo-split words for both storage formats."""
-    report = read_json(root / "qsa-m2-max.json")
-    samples = report["results"]
+def _qsa_layouts(report: dict[str, Any]) -> dict[str, str]:
+    """Require one observation of each launch layout in both storage formats."""
     labels = {
         "solo": "None, repeated solo",
         "short_neighbor": "Decode at 32 tokens",
@@ -192,6 +192,18 @@ def qsa(root: Path) -> list[str]:
         "long_neighbor_first": "Same long neighbor, reversed rows",
         "mixed": "31 prefill rows plus the decode row",
     }
+    for dtype in ("float16", "bfloat16"):
+        samples = report["results"].get(dtype, [])
+        if sorted(s["case"] for s in samples) != sorted(labels):
+            raise ValueError(f"missing or duplicate QSA layouts for {dtype}")
+    return labels
+
+
+def qsa(root: Path) -> list[str]:
+    """Compare native and solo-split words for both storage formats."""
+    report = read_json(root / "qsa-m2-max.json")
+    samples = report["results"]
+    labels = _qsa_layouts(report)
     rows = []
     for fp, bf in zip(samples["float16"], samples["bfloat16"], strict=True):
         if any(fp[key] != bf[key] for key in ("case", "rows", "slot", "splits")):
@@ -210,6 +222,48 @@ def qsa_difference(root: Path) -> list[str]:
     cases = read_json(root / "qsa-m2-max.json")["results"]["bfloat16"]
     diff = next(row for row in cases if row["case"] == "long_neighbor")["first_difference"]
     return [f"| {diff['solo']} | {diff['batch']} | {diff['fp64']} |"]
+
+
+def _qsa_exact(exact: int, sample: dict[str, Any]) -> str:
+    if type(exact) is not int or not 0 <= exact <= sample["rows"]:
+        raise ValueError(f"invalid QSA exact rows for {sample['case']}")
+    return f"{exact}/{sample['rows']}"
+
+
+def _qsa_schedule(sample: dict[str, Any], name: str, pairs: int) -> tuple[str, PairedLatency]:
+    """Each schedule has its own singleton comparison and paired native trials."""
+    control = sample[name]
+    exact = _qsa_exact(control["exact_rows"], sample)
+    timing = control["timing"]
+    pair = PairedLatency(tuple(timing["stock_ms"]), tuple(timing["fixed_ms"]))
+    for arm in (pair.stock_ms, pair.fixed_ms):
+        if len(arm) != pairs or any(
+            type(t) not in (float, int) or not isfinite(t) or t <= 0 for t in arm
+        ):
+            raise ValueError(f"invalid QSA timing samples for {name} {sample['case']}")
+    return exact, pair
+
+
+def qsa_schedules(root: Path) -> list[str]:
+    """Report direct and segmented agreement with their respective singleton references."""
+    report = read_json(root / "qsa-m2-max.json")
+    pairs = report.get("timing_pairs")
+    if type(pairs) is not int or pairs < 1:
+        raise ValueError("the QSA report requires paired timing samples")
+    _qsa_layouts(report)
+    rows = []
+    for dtype, label in (("float16", "FP16"), ("bfloat16", "BF16")):
+        for sample in report["results"][dtype]:
+            native = _qsa_exact(sample["native_exact_rows"], sample)
+            direct_rows, direct = _qsa_schedule(sample, "direct", pairs)
+            segmented_rows, segmented = _qsa_schedule(sample, "segmented", pairs)
+            rows.append(
+                f"| {label} | `{sample['case']}` | {native} | {direct_rows} | "
+                f"{segmented_rows} | "
+                f"{median(direct.stock_ms) * _US_PER_MS:.1f} | "
+                f"{direct.median_ratio:.2f}\u00d7 | {segmented.median_ratio:.2f}\u00d7 |"
+            )
+    return rows
 
 
 def _ratio(row: dict[str, Any], reference: str = "stock_ms") -> float:

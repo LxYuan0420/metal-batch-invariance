@@ -109,6 +109,11 @@ EMBEDDED = {
             ops.qsa,
         ),
         Table("Solo | Long neighbor | FP64", ops.qsa_difference),
+        Table(
+            "Dtype | Layout | Native exact | Direct exact | Segmented exact | Native µs | "
+            "Direct ratio | Segmented ratio",
+            ops.qsa_schedules,
+        ),
     ),
     "../patches/mlx-7666ea5-invariant-qmm.md": (
         Table("K | N | Type | Bits | Group | M=1 | M=14 | M=32 | M=256", ops.mlx_qmm),

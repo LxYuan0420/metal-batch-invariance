@@ -9,6 +9,7 @@ import pytest
 from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
 from scripts.reproduce_engine import families, kv_reuse
+from scripts.reproduce_operators import qsa_schedules
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +119,48 @@ def _replace_source(source: Path, payload: object) -> None:
     manifest.write_text(
         "".join((digest + suffix if row.endswith(suffix) else row) + "\n" for row in entries)
     )
+
+
+def test_qsa_schedules_use_separate_paired_trials(snapshot: Path) -> None:
+    source = snapshot / "qsa-m2-max.json"
+    report = result_sources.read_json(source)
+    report["timing_pairs"] = 3
+    for samples in report["results"].values():
+        for sample in samples:
+            sample["direct"] = {
+                "exact_rows": sample["rows"],
+                "timing": {"stock_ms": [0.01, 0.02, 0.04], "fixed_ms": [0.02, 0.06, 0.01]},
+            }
+            sample["segmented"] = {
+                "exact_rows": sample["rows"] - 1,
+                "timing": {"stock_ms": [0.04, 0.08, 0.20], "fixed_ms": [0.06, 0.16, 0.02]},
+            }
+    _replace_source(source, report)
+    # Direct ratios are 2, 3 and 0.25. Segmented ratios are 1.5, 2 and 0.1.
+    rows = qsa_schedules(snapshot)
+    assert "| FP16 | `solo` | 1/1 | 1/1 | 0/1 | 20.0 | 2.00\u00d7 | 1.50\u00d7 |" in rows
+
+
+def test_qsa_schedules_reject_incomplete_evidence(snapshot: Path) -> None:
+    source = snapshot / "qsa-m2-max.json"
+    report = result_sources.read_json(source)
+    case = report["results"]["float16"][0]
+
+    def check(error: str) -> None:
+        _replace_source(source, report)
+        with pytest.raises(ValueError, match=error):
+            qsa_schedules(snapshot)
+
+    timing = case["segmented"]["timing"]
+    original = timing["stock_ms"]
+    for samples in (original[:-1], [0, *original[1:]], [float("nan"), *original[1:]]):
+        timing["stock_ms"] = samples
+        check("QSA timing")
+    timing["stock_ms"] = original
+    case["direct"]["exact_rows"] = case["rows"] + 1
+    check("QSA exact rows")
+    report["results"]["float16"].pop()
+    check("QSA layouts")
 
 
 def test_kv_reuse_rejects_inexact_hits_and_missing_probes(snapshot: Path) -> None:
