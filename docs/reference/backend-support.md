@@ -280,6 +280,63 @@ Use the model name advertised by your server. A host by itself selects `/v1/comp
 
 The run manifest records the destination and any server header or system fingerprint returned with completions. Its chip, packages and invariant settings describe the client process.
 
+### Check parallel llama.cpp slots
+
+With `llama-server` on PATH and a local GGUF file, run this from the
+repository root. Append `--limit 2` for a smoke test.
+
+```sh
+python3 -m examples.llama_slots /path/to/qwen2.5-0.5b-instruct-q4_0.gguf
+```
+
+The script starts a loopback server with eight slots, runs the bundled
+prompts and stops the server. It prints the directory under `runs/` with
+the Markdown report, JSONL and debug log. The log includes prompt text
+and local paths. Check the device and offload count before interpreting
+the results as Metal measurements.
+
+On an Apple M2 Max, build `b4713-a4f011e8` offloaded 25/25 layers.
+The model was `Qwen/Qwen2.5-0.5B-Instruct-GGUF` at revision
+`9217f5db79a29953eb74d5343926648285ec7e67`, file SHA-256
+`7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`.
+Each target occupied client position zero, with greedy decoding up to
+16 tokens and 1,024 context tokens per server slot.
+
+| Run | Clients | Target text matching solo | Whole batch matching repeat | Target matching repeat |
+| --- | ---: | ---: | ---: | ---: |
+| First | 1 | Reference | 100/100 | n/a |
+| First | 4 | 99/100 | 100/100 | n/a |
+| First | 8 | 98/100 | 96/100 | n/a |
+| Second | 1 | Reference | 100/100 | 100/100 |
+| Second | 4 | 98/100 | 97/100 | 100/100 |
+| Second | 8 | 98/100 | 99/100 | 99/100 |
+
+The first recording used schema 1.4, which saved only whole-batch
+repeat counts. In the second run, all three failed repeats at four
+clients came from neighbors. At eight clients the target itself changed
+on a repeat of `p055`. The same solo inputs produced identical text in
+both runs. The four-client answer for `p053` differed from solo in
+both runs, as did the eight-client answer for `p032`.
+
+These counts measure decoded text only. Scheduling can vary between
+runs. A batch difference on one attempt does not establish a stable
+failure for a given prompt.
+
+Source revision `a4f011e8d02179f032627130f961eb77ee30401c`
+
+- `examples/server/server.cpp` lines 2884–2895 and 3089–3162 add a token
+  per decoding slot and can mix prompt work into the same batch. The
+  script counts a decode step only when the number of distinct decoding
+  slots equals the logged token count. Both runs recorded 2,155 steps
+  with eight decoding slots. This log format is specific to b4713.
+- `ggml/src/ggml-metal/ggml-metal.m` lines 2162–2189, 2338–2363 and
+  2464–2468 select the Q4_0 kernels. The small-batch path requires K
+  divisible by 256 for two through eight rows. K=896 misses that path.
+  For untransposed operands with FP32 activations, one plane and K=896
+  on this GPU, one through four rows use matrix-vector dispatch. Larger
+  row counts use matrix-matrix dispatch. The HTTP trace cannot attribute
+  an answer change to a specific kernel.
+
 The matrix describes measurements the adapter can produce. A guarantee for a
 specific model, weight format, kernel or chip needs evidence for that
 configuration. A process with invariant mode enabled can have zero registered
