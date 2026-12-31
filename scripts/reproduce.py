@@ -30,6 +30,11 @@ EMBEDDED = {
             "Mean KL (nats) | Decode (ms) | Forward (ms)",
             engine.parity,
         ),
+        Table(
+            "Weights | Teacher forward | Exact chosen scores | Exact vectors | Max absolute gap | "
+            "First mismatch (prompt / step)",
+            studies.teacher_forward,
+        ),
     ),
     "worker-ablation/README.md": (
         Table(

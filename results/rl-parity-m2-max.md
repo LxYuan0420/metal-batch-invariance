@@ -48,7 +48,63 @@ A trainer seeking exact parity must match arithmetic, dtype and reduction
 order throughout the model. This probe does not identify which layer
 first differs. It runs no backward pass or weight update.
 
-## Run on Apple Silicon
+## Matching the solo sampler
+
+In a separate test, the stock sampler decoded each of the 100 bundled
+prompts alone. It emitted 64 tokens per prompt. Four uncached forward
+passes scored the same sequences for each Qwen2.5-0.5B-Instruct
+checkpoint ([4-bit and 8-bit revisions](baseline-2027-01/checkpoints.json)).
+Only the teacher computation changed within each comparison.
+
+| Weights | Teacher forward | Exact chosen scores | Exact vectors | Max absolute gap | First mismatch (prompt / step) |
+| --- | --- | ---: | ---: | ---: | --- |
+| 4-bit | Stock | 5435/6400 | 0/6400 | 0.0625 | p000 / 1 |
+| 4-bit | Projection | 5521/6400 | 0/6400 | 0.046875 | p000 / 22 |
+| 4-bit | Attention | 5466/6400 | 0/6400 | 0.0546875 | p000 / 0 |
+| 4-bit | Combined | 6400/6400 | 6400/6400 | 0 | — |
+| 8-bit | Stock | 5538/6400 | 0/6400 | 0.0390625 | p000 / 4 |
+| 8-bit | Projection | 5619/6400 | 0/6400 | 0.0390625 | p000 / 1 |
+| 8-bit | Attention | 5549/6400 | 0/6400 | 0.046875 | p000 / 41 |
+| 8-bit | Combined | 6400/6400 | 6400/6400 | 0 | — |
+
+At step 1 of `p000` on the 4-bit model (counting from zero), the sampler gave the chosen
+token a logprob of -0.53125. The stock teacher gave it -0.546875.
+An exact vector requires all 151,936 logprobs at that step to match
+bit for bit. The three controls each had thousands of exact chosen
+scores but no exact vectors.
+
+MLX-LM reserves the last prompt token for the first decode step.
+**Projection** processes the preceding prompt tokens together, then
+uses a separate one-row matrix for each decode position, including the
+tied vocabulary readout. **Attention** keeps prefill together, then groups
+the remaining positions as independent single-token queries. They share
+keys and values, with a causal mask that hides future tokens.
+**Combined** applies both changes within a single model call. The teacher
+sees the entire sequence and builds no KV cache.
+
+Two runs on the M2 Max produced byte-identical [4-bit recordings](rl-forward-m2-max-4bit.json.gz).
+Both that archive and the [8-bit recording](rl-forward-m2-max-8bit.json.gz)
+store emitted IDs, chosen scores and measured counts of exact
+vectors. `make check-results` recounts chosen-score matches and checks
+the totals. Rechecking every vocabulary entry requires a model run.
+The prompts contained 8 to 126 tokens. The longest forward had 189
+positions. Longer contexts can select different attention kernels even
+when future tokens are masked. These measurements cover one request at
+a time on an M2 Max, with no backward pass or weight update.
+
+The extra work is substantial. On the first 4-bit prompt, median time
+for a synchronized full forward and normalization rose from 18.5 ms to
+76.9 ms over 12 warm pairs in alternating order. This timing is a
+single-prompt spot check and excludes sampling.
+
+```sh
+uv run --frozen --extra metal python -m examples.teacher_forward \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --out runs/forward-4bit.json.gz
+uv run --frozen --extra metal python -m examples.teacher_forward \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-8bit --out runs/forward-8bit.json.gz
+```
+
+## Run the four-prompt comparison on Apple Silicon
 
 Use a checkout with the Metal extra installed. Set `MODEL` to a local
 MLX-LM checkpoint with `args.vocab_size`. The measured models are the

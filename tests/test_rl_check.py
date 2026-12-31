@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mbi.cli import main
 from mbi.rl.ratios import check_ratios
+from scripts.result_sources import read_json
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _LEGACY = str(_FIXTURES / "fake-v1-0.jsonl")
@@ -71,6 +72,22 @@ def test_recorded_teacher_scores_match_the_worked_example() -> None:
     assert result.mean_kl_proxy == pytest.approx(2.75950144e-5)
 
 
+@pytest.mark.parametrize("bits", [4, 8])
+def test_archived_forward_pass_assigns_unit_ratios(tmp_path: Path, bits: int) -> None:
+    path = _FIXTURES.parents[1] / "results" / f"rl-forward-m2-max-{bits}bit.json.gz"
+    sampler, trainer = tmp_path / "sampler", tmp_path / "trainer"
+    with sampler.open("w") as left, trainer.open("w") as right:
+        for row in read_json(path)["rows"]:
+            ids = {"prompt_id": row["prompt_id"], "token_ids": row["token_ids"]}
+            print(json.dumps(ids | {"chosen_logprobs": row["sampler"]}), file=left)
+            chosen = row["arms"]["combined"]["chosen"]
+            print(json.dumps(ids | {"chosen_logprobs": chosen}), file=right)
+    result = check_ratios(sampler, trainer)
+    assert result.exact == len(result.deviations) == 6400
+    assert not any(result.deviations)
+    assert result.mean_kl_proxy == 0.0
+
+
 def test_small_score_difference_survives_exponentiation(tmp_path: Path) -> None:
     delta = 1e-20
     left, right = tmp_path / "sampler", tmp_path / "trainer"
@@ -86,6 +103,7 @@ def test_small_score_difference_survives_exponentiation(tmp_path: Path) -> None:
     [
         [],
         [_ROW, _ROW],
+        [_ROW | {"prompt_id": ""}],
         [_ROW | {"prompt_id": "other"}],
         [_ROW | {"token_ids": [2]}],
         [_ROW | {"token_ids": [True]}],
@@ -102,6 +120,21 @@ def test_invalid_or_unpaired_evidence(tmp_path: Path, rows: list[dict[str, objec
     sampler = _write(tmp_path / "sampler.jsonl", _ROW)
     trainer = _write(tmp_path / "trainer.jsonl", *rows)
     assert main(["rl-check", sampler, trainer]) == 2
+
+
+def test_prompt_that_stops_immediately_has_no_ratios(tmp_path: Path) -> None:
+    path = tmp_path / "stop.jsonl"
+    _write(path, _ROW | {"token_ids": [], "chosen_logprobs": []})
+    with pytest.raises(ValueError, match="no scored tokens"):
+        check_ratios(path, path)
+
+
+@pytest.mark.parametrize("invalid", ["[]", '{"record_type":"generation"}'])
+def test_invalid_exports_identify_the_source_line(tmp_path: Path, invalid: str) -> None:
+    path = tmp_path / "scores.jsonl"
+    path.write_text(f"\n{invalid}\n")
+    with pytest.raises(ValueError, match=r"scores\.jsonl:2:"):
+        check_ratios(path, path)
 
 
 def test_ratio_overflow_is_an_input_error(tmp_path: Path) -> None:

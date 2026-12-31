@@ -78,3 +78,6 @@ Greedy tokens select only the winners. Treat their proxy as a diagnostic.
 For example, the [full-vocabulary comparison](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/rl-parity-m2-max.md)
 measured 2.11e-5 nats per token on this case. Scores for the chosen tokens
 alone cannot recover that value.
+
+To see what fixed the score differences in a separate single-request
+experiment, see [Matching the solo sampler](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/rl-parity-m2-max.md#matching-the-solo-sampler).

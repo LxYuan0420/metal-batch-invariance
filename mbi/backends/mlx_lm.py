@@ -23,7 +23,7 @@ from mbi.invariant.ops import ProjectionPlan
 from mbi.manifest import InvariantManifest
 from mbi.types import Completion, Sampling
 
-_PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
+PREFILL_STEP_SIZE = 2048  # mlx-lm's default maximum tokens per row in a prefill step.
 
 
 class _BatchTokenizer(Protocol):
@@ -100,7 +100,7 @@ class MlxLmBackend:
         model, tokenizer, encoded = self.prefill_inputs(prompts)
         # BatchGenerator begins decoding a row as soon as its prefill completes.
         # Its last prompt token is processed separately on the first decode forward.
-        prefill_steps = {len(range(0, len(ids) - 1, _PREFILL_STEP_SIZE)) for ids in encoded}
+        prefill_steps = {len(range(0, len(ids) - 1, PREFILL_STEP_SIZE)) for ids in encoded}
         if len(prefill_steps) > 1:
             raise ValueError(
                 "mlx-lm prompts need different numbers of prefill steps; "
@@ -282,7 +282,7 @@ def _batch_options(size: int) -> dict[str, object]:
     return {
         "completion_batch_size": size,
         "prefill_batch_size": size,
-        "prefill_step_size": _PREFILL_STEP_SIZE,
+        "prefill_step_size": PREFILL_STEP_SIZE,
         **mlx_sampling.batch_options(),
     }
 

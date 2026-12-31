@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
+import struct
 from pathlib import Path
 
 from mbi.microbench.cost import CostCell, ProjectionCost, ProjectionShape
@@ -9,11 +12,14 @@ from mbi.microbench.cost_report import render_cost
 from mbi.microbench.paired import PairedLatency
 from mbi.microbench.row_report import render_row_report
 from mbi.microbench.sdpa_report import render_table
-from scripts.result_sources import read_json
+from mbi.prompts import PROMPT_COUNT, parse_prompts
+from scripts.result_sources import read_json, verify_source
 
 # The published dense timing protocol samples seven pairs at these three row counts.
 _TIMED_ROWS = {1, 32, 256}
 _REPEATS = 7
+_FORWARD_LIMIT = 64
+_FORWARD_ARMS = ("stock", "projection", "attention", "combined")
 
 
 def row_ops(root: Path) -> str:
@@ -100,3 +106,69 @@ def locked_matmul(root: Path) -> str:
         "| Dtype | K | N | M | Stock (ms) | Fixed order (ms) | Ratio |\n"
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n" + "\n".join(rows) + "\n"
     )
+
+
+def _check_scores(scores: list[float], count: int, prompt: str) -> None:
+    if len(scores) != count or any(
+        type(x) not in (int, float) or not math.isfinite(x) or x > 0 for x in scores
+    ):
+        raise ValueError(f"{prompt}: expected one finite logprob per emitted token")
+
+
+def teacher_forward(root: Path) -> list[str]:
+    """Recount chosen-score matches and sum the measured full-vector matches."""
+    return [row for bits in (4, 8) for row in _forward_rows(root, bits)]
+
+
+def _forward_rows(root: Path, bits: int) -> list[str]:
+    study = read_json(root / f"rl-forward-m2-max-{bits}bit.json.gz")
+    if study["model"] != f"mlx-community/Qwen2.5-0.5B-Instruct-{bits}bit":
+        raise ValueError("wrong checkpoint for teacher-forward study")
+    path = root.parent / "data/prompts.jsonl"
+    corpus = verify_source(path)
+    if study["prompts_sha256"] != hashlib.sha256(corpus).hexdigest():
+        raise ValueError("teacher forward used a different prompt corpus")
+    rows = study["rows"]
+    expected = [p.prompt_id for p in parse_prompts(corpus, path)]
+    if len(rows) != PROMPT_COUNT or [row["prompt_id"] for row in rows] != expected:
+        raise ValueError("expected the full prompt corpus in order")
+    if study["max_tokens"] != _FORWARD_LIMIT:
+        raise ValueError("unexpected teacher-forward generation limit")
+    total = 0
+    for row in rows:
+        ids = row["token_ids"]
+        if len(ids) > _FORWARD_LIMIT or any(type(i) is not int or i < 0 for i in ids):
+            raise ValueError(f"{row['prompt_id']}: invalid emitted token IDs")
+        _check_scores(row["sampler"], len(ids), row["prompt_id"])
+        if row["arms"].keys() != set(_FORWARD_ARMS):
+            raise ValueError(f"{row['prompt_id']}: unexpected teacher-forward arms")
+        total += len(ids)
+    if not total:
+        raise ValueError("no emitted tokens in teacher-forward study")
+
+    lines = []
+    for arm in _FORWARD_ARMS:
+        exact = vectors = 0
+        gap = 0.0
+        first = None
+        for row in rows:
+            result = row["arms"][arm]
+            sampled, chosen = row["sampler"], result["chosen"]
+            _check_scores(chosen, len(sampled), row["prompt_id"])
+            matches = 0
+            for step, (left, right) in enumerate(zip(sampled, chosen, strict=True)):
+                if struct.pack("d", left) == struct.pack("d", right):
+                    matches += 1
+                elif first is None:
+                    first = f"{row['prompt_id']} / {step}"
+                gap = max(gap, abs(left - right))
+            count = result["exact_vectors"]
+            if type(count) is not int or not 0 <= count <= matches:
+                raise ValueError(f"{row['prompt_id']}: invalid exact vector count for {arm}")
+            exact += matches
+            vectors += count
+        lines.append(
+            f"| {bits}-bit | {arm.title()} | {exact}/{total} | {vectors}/{total} | "
+            f"{gap:.6g} | {first or '—'} |"
+        )
+    return lines
