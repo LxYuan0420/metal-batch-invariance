@@ -115,7 +115,7 @@ def render_markdown(
     lines.append(_identical_line(summary))
     lines.append(f"- Median first divergence: {_fmt(summary.median_first_divergence)}")
     lines.append(f"- Max abs logprob: {_fmt(summary.max_abs_logprob)}")
-    unavailable = any(
+    unavailable = basis != "text" and any(
         item is not None and PARTIAL_KL_UNAVAILABLE in item.notes
         for item in (manifest, candidate_manifest)
     )
@@ -158,7 +158,7 @@ def render_markdown(
     lines.append("## Divergence histogram")
     lines.append("")
     if basis == "text":
-        lines.append("A text-only response cannot identify the first divergent token.")
+        lines.append("Text comparisons do not identify the first divergent token.")
     elif not summary.divergence_hist:
         lines.append("No divergent pairs.")
     else:

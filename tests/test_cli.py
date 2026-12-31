@@ -1,11 +1,14 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from mbi.backends.open import open_backend
 from mbi.cli import main
+from mbi.manifest import SCHEMA_VERSION, HttpManifest
 from mbi.prompts import build_prompts, dumps_prompts
-from mbi.store import read_run
+from mbi.store import read_run, write_run
+from mbi.types import HttpCompletion
 
 
 def test_run_requires_a_readable_nonempty_prompt_file(
@@ -308,6 +311,58 @@ def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> Non
         if candidate == divergent:
             assert result["summary"]["slowdown"] == 1.0
         assert all(cell["batch_size_ref"] == cell["batch_size_cand"] for cell in result["cells"])
+
+
+def test_compare_mixed_http_and_native_evidence_requires_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reference = Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl"
+    manifest, rows = read_run(reference)
+    candidate, report = tmp_path / "http.jsonl", tmp_path / "report.md"
+    http = replace(
+        manifest,
+        schema_version=SCHEMA_VERSION,
+        backend="http",
+        http=HttpManifest("http://localhost:8080/v1", "text"),
+        batch_sizes=(2,),
+    )
+    row = rows[1]
+    text = HttpCompletion((), (), (), row.completion.text, text_token_count=row.output_tokens)
+    write_run(candidate, http, [replace(row, completion=text)])
+    args = ["compare", str(reference), str(candidate), "--report", str(report)]
+    assert main(args) == 2
+    assert not report.exists()
+    assert main([*args, "--text", "--require-identical"]) == 0
+    assert "Equality compares decoded text" in capsys.readouterr().out
+    assert "Equality compares decoded text" in report.read_text()
+
+
+@pytest.mark.parametrize(
+    ("solo_text", "suffix", "status"), [("a", "", 0), ("a", "\n", 3), ("", "", 0)]
+)
+def test_compare_text_ignores_token_evidence_but_preserves_whitespace(
+    tmp_path: Path, solo_text: str, suffix: str, status: int
+) -> None:
+    manifest, rows = read_run(Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl")
+    solo, batched = rows[0], rows[2]
+    assert solo.completion.token_ids != batched.completion.token_ids
+    reference = tmp_path / "reference.jsonl"
+    write_run(
+        reference, manifest, [replace(solo, completion=replace(solo.completion, text=solo_text))]
+    )
+    changed = replace(batched.completion, text=solo_text + suffix)
+    candidate = tmp_path / "candidate.jsonl"
+    write_run(candidate, manifest, [replace(batched, completion=changed)])
+    report, output = tmp_path / "report.md", tmp_path / "report.json"
+    args = ["compare", "--text", str(reference), str(candidate), "--against-solo"]
+    assert (
+        main([*args, "--require-identical", "--report", str(report), "--json", str(output)])
+        == status
+    )
+    (pair,) = json.loads(output.read_bytes())["pairs"]
+    assert pair["comparison_basis"] == "text"
+    assert pair["identical"] is (status == 0)
+    assert pair["first_divergence"] is pair["max_abs_logprob"] is pair["partial_kl"] is None
 
 
 def test_compare_discloses_unmatched_batches(
