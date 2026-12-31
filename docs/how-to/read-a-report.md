@@ -78,6 +78,25 @@ or the evidence is incomplete. Older files may have whole-batch counts
 only. These checks compare repeats within a run. Use `mbi compare` to
 check a new run against the earlier one.
 
+### Reproduce a change in worker scheduling
+
+An offline call with eight requests can start by processing just one prompt.
+Run these commands from the checkout in a vLLM-Metal environment. Set
+`MODEL` to a local `mlx-community/Qwen2.5-0.5B-Instruct-4bit` snapshot.
+
+```sh
+python -m examples.worker_admission --model "$MODEL"
+python -m examples.worker_admission --model "$MODEL" --invariant
+```
+
+The example starts with `p000` and adds `p001` through `p007` one step
+later. It then starts with two, three and eight requests before repeating
+the first split. It checks the actual worker steps in process. **Token changes**
+lists prompts whose generated IDs changed. **Other changes** means the IDs
+matched but the text or scores differed. The invariant command exits 3 for
+either kind of change. This controlled test uses the bundled prompts and
+does not reconstruct the scheduler history of a saved run.
+
 ## Use the report in a regression test
 
 ```sh
