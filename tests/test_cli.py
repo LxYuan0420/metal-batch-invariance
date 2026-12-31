@@ -283,3 +283,49 @@ def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> Non
         if candidate == divergent:
             assert result["summary"]["slowdown"] == 1.0
         assert all(cell["batch_size_ref"] == cell["batch_size_cand"] for cell in result["cells"])
+
+
+def test_compare_against_solo_uses_only_the_selected_rows(tmp_path: Path) -> None:
+    stock = tmp_path / "stock.jsonl"
+    candidate = tmp_path / "candidate.jsonl"
+    options = ["run", "--batch-sizes", "1,4", "--slots", "0,last", "--repeat-control", "1"]
+    assert main([*options, "--limit", "3", "--diverge-at", "0", "--out", str(stock)]) == 0
+    assert main([*options, "--limit", "2", "--out", str(candidate)]) == 0
+    report = tmp_path / "comparison.md"
+    output = tmp_path / "comparison.json"
+    args = ["--against-solo", "--report", str(report), "--json", str(output)]
+    assert main(["compare", str(stock), str(candidate), *args]) == 0
+    result = json.loads(output.read_bytes())
+    assert result["summary"]["n_pairs"] == result["summary"]["n_identical"] == 4
+    assert [(c["batch_size_ref"], c["batch_size_cand"], c["slot"]) for c in result["cells"]] == [
+        (1, 4, 0),
+        (1, 4, 3),
+    ]
+    assert {(c["run"], c["batch_size"], c["trials"]) for c in result["repeat_control"]} == {
+        ("reference", 1, 2),
+        ("candidate", 4, 2),
+    }
+    assert main(["compare", str(stock), str(stock), *args]) == 0
+    assert "Identical: 0/6" in report.read_text()
+
+
+def test_compare_against_solo_rejects_incomplete_matches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stock = tmp_path / "stock.jsonl"
+    candidate = tmp_path / "candidate.jsonl"
+    report = tmp_path / "comparison.md"
+    assert main(["run", "--limit", "1", "--batch-sizes", "1", "--out", str(stock)]) == 0
+    options = ["run", "--limit", "2", "--batch-sizes", "4", "--out", str(candidate)]
+    args = ["compare", str(stock), str(candidate), "--against-solo", "--report", str(report)]
+    assert main(options) == 0
+    assert main(args) == 2
+    assert "batch size 1 reference for p001" in capsys.readouterr().err
+    other = tmp_path / "other.jsonl"
+    other.write_text(dumps_prompts(build_prompts(4)))
+    assert main([*options, "--prompts", str(other)]) == 0
+    assert main(args) == 2
+    assert "same prompt corpus" in capsys.readouterr().err
+    assert main(["compare", str(stock), str(stock), *args[3:]]) == 2
+    assert "candidate batch larger than one" in capsys.readouterr().err
+    assert not report.exists()

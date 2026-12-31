@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare saved batches with another run's solo answers using `mbi compare --against-solo`. Time selected MLX-LM operations against stock with `mbi perf --compare --ops solo_qmm,unpad`.
+
 - Run one MLX-LM configuration with `mbi run --ops solo_qmm,unpad`. The solo projection and attention experiments now also cover Qwen2, Qwen3 and full-attention Llama checkpoints.
 
 - Test whether dense Qwen3.5 preserves solo answers with `mbi ablate --ops solo_qmm,unpad`. The report prints in the terminal and replaces the rate column with a count of prompts matching both tokens and scores.
