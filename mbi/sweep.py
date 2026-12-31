@@ -18,7 +18,7 @@ from typing import TypeVar
 from mbi.backends.base import ReportsInvariant
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
-from mbi.batch import slots_for
+from mbi.batch import complete_placements, slots_for
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import build_bucket_prompts, dumps_prompts
 from mbi.runner import sweep, with_backend_settings
@@ -197,6 +197,8 @@ def manifest_hash(cell: Cell, manifest: RunManifest) -> str:
     )
     recorded = asdict(manifest)
     inputs = {key: recorded[key] for key in fields}
+    if manifest.target_id is not None:
+        inputs["target_id"] = manifest.target_id
     if manifest.invariant.enabled:
         inputs["invariant"] = recorded["invariant"]
     encoded = json.dumps([asdict(cell), inputs], sort_keys=True, separators=(",", ":"))
@@ -206,11 +208,7 @@ def manifest_hash(cell: Cell, manifest: RunManifest) -> str:
 def complete_cell(manifest: RunManifest, rows: tuple[Generation, ...], cell: Cell) -> bool:
     """Require one reference and one candidate per prompt (only a reference at B=1)."""
     shapes = {(1, 0), (cell.batch_size, cell.slot)}
-    expected = {(index, *shape) for index in range(manifest.prompt_count) for shape in shapes}
-    return (
-        len(rows) == len(expected)
-        and {(r.prompt_index, r.batch_size, r.slot) for r in rows} == expected
-    )
+    return manifest.target_id is None and complete_placements(rows, manifest.prompt_count, shapes)
 
 
 def _can_resume(path: Path, cell: Cell, digest: str) -> bool:

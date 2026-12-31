@@ -105,6 +105,7 @@ def replay_run(
         source_manifest.slots,
         source_manifest.limit,
         source_manifest.repeat_control,
+        source_manifest.target_id,
     )
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
@@ -140,6 +141,7 @@ def replay_run(
             slot_spec=source_manifest.slots,
             sampling=source_manifest.sampling,
             limit=source_manifest.limit,
+            target_id=source_manifest.target_id,
             created_at=created_at,
             repeat_control=source_manifest.repeat_control,
             bucket_length=next(iter(lengths)) if len(lengths) == 1 else None,
