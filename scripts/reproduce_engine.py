@@ -7,6 +7,7 @@ import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass, replace
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -92,6 +93,40 @@ def _run(path: Path) -> _Run:
     times = {key: row.latency_s for key, row in indexed.items()}
     ids = {p: indexed[p, 1].completion.token_ids for p in prompts}
     return _Run(times, ids, corpus, positions, tokens, chosen, top)
+
+
+def kv_reuse(root: Path) -> list[str]:
+    """Count agreement only when each probe reused exactly the intended prefix."""
+    runs = read_json(root / "kv-reuse-m2-max.json")["runs"]
+    modes = (False, True)
+    settings = Counter(product(("bfloat16", "fp8"), modes))
+    if Counter(run["invariant"] for run in runs) != Counter(modes):
+        raise ValueError("expected stock and invariant KV reuse runs")
+    rows = []
+    for run in runs:
+        worker = "Invariant" if run["invariant"] else "Stock"
+        cells = run["cells"]
+        if Counter((c["kv_cache_dtype"], c["prefix_caching"]) for c in cells) != settings:
+            raise ValueError(f"incomplete or duplicate KV reuse cells for {worker}")
+        for cell in cells:
+            enabled = cell["prefix_caching"]
+            label = f"| {worker} | {cell['kv_cache_dtype']} | {'On' if enabled else 'Off'} |"
+            if "unsupported" in cell:
+                rows.append(f"{label} Unsupported | — | — | — | — |")
+                continue
+            cases = cell["comparisons"]
+            if Counter(c["prefix"] for c in cases) != {16: 5, 32: 5, 64: 5, 128: 5}:
+                raise ValueError(f"expected five probes at each prefix length for {label}")
+            if any(c["hit"] != (c["prefix"] if enabled else 0) for c in cases):
+                raise ValueError(f"unexpected cache hit length for {label}")
+            hits = sum(c["hit"] > 0 for c in cases)
+            for reference, prefix in (("Cold", ""), ("Solo primer", "primer_")):
+                counts = [hits]
+                for key in ("first_token", "first_score", "first_top"):
+                    counts.append(sum(c[prefix + key] is None for c in cases))
+                rates = "".join(f" {count}/{len(cases)} |" for count in counts)
+                rows.append(f"{label} {reference} |{rates}")
+    return rows
 
 
 def parity(root: Path) -> list[str]:

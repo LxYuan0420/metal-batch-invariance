@@ -40,7 +40,7 @@ from mbi.replay import replay_run
 from mbi.report import render_json, render_markdown, render_perf_markdown
 from mbi.runner import run_to_path
 from mbi.store import read_run, same_path
-from mbi.sweep import execute, load_spec
+from mbi.sweep import run_config
 from mbi.sweep_report import write_sweep_report
 from mbi.types import Generation, Sampling
 
@@ -206,8 +206,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         print(f"replayed {len(result.records)} generations to {args.out}")
         return 0
     if command == "sweep":
-        measured, reused = execute(load_spec(args.config), args.out)
-        print(f"{measured} cells measured, {reused} reused in {args.out}")
+        print(run_config(args.config, args.out))
         return 0
     if command == "sweep-report":
         count = write_sweep_report(args.directory)

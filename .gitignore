@@ -27,6 +27,8 @@ results/**
 !results/sources.sha256
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
+!results/kv-reuse-m2-max.json
+!results/kv-reuse-m2-max.md
 !results/rl-parity-m2-max.json
 !results/rl-parity-m2-max.md
 !results/mlx-invariant-qmm-m2-max-7666ea5.json.gz

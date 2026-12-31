@@ -208,6 +208,7 @@ class VllmMetalBackend:
                 max_num_seqs=self.max_num_seqs,
                 legacy_qmm=self._legacy_qmm,
                 worker_ops=self._worker_ops,
+                enable_prefix_caching=False,
                 **limits,
             )
         elif override is not None and override != self._checked_override:
@@ -224,9 +225,10 @@ def _open_engine(
     max_num_seqs: int,
     legacy_qmm: bool = False,
     worker_ops: tuple[str, ...] = (),
+    enable_prefix_caching: bool = False,
     **options: Any,
 ) -> tuple[Any, tuple[str, ...]]:
-    """Start an uncached engine and verify the bindings in its serving workers."""
+    """Start the engine and verify its prefix policy and worker bindings."""
     enabled = invariant.is_enabled()
     if enabled:
         if (
@@ -241,12 +243,18 @@ def _open_engine(
                 additional["mbi_legacy_qmm"] = True
             if worker_ops:
                 additional["mbi_ops"] = list(worker_ops)
-    engine = factory(model=model, max_num_seqs=max_num_seqs, enable_prefix_caching=False, **options)
+    engine = factory(
+        model=model,
+        max_num_seqs=max_num_seqs,
+        enable_prefix_caching=enable_prefix_caching,
+        **options,
+    )
     with ExitStack() as cleanup:
         cleanup.callback(engine.llm_engine.engine_core.shutdown)
         config = engine.llm_engine.vllm_config
-        if config.cache_config.enable_prefix_caching:
-            raise RuntimeError("vLLM enabled prefix caching despite enable_prefix_caching=False")
+        if config.cache_config.enable_prefix_caching != enable_prefix_caching:
+            action = "disabled" if enable_prefix_caching else "enabled"
+            raise RuntimeError(f"vLLM {action} prefix caching against the requested policy")
         operations = ()
         if enabled and check_invariant_support(config.model_config):
             operations = _worker_operations(engine)
@@ -279,6 +287,11 @@ def _check_uncached(output: object) -> None:
 
 def completion_from_output(output: object) -> Completion:
     _check_uncached(output)
+    return parse_completion(output)
+
+
+def parse_completion(output: object) -> Completion:
+    """Parse the greedy choice after the caller verifies the expected prefix-cache use."""
     choices = getattr(output, "outputs", None)
     if not isinstance(choices, list) or not choices:
         raise ValueError("vLLM request has no completion")

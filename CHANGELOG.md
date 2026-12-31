@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run `mbi sweep configs/kv.toml --out runs/kv` to check greedy results after prefix reuse. The sweep verifies the number of cached tokens and reports unsupported FP8 KV configurations.
+
 - Compare MLX-LM sampler and full-sequence scores with `python -m examples.rl_parity`. The report includes exact score counts, full-vocabulary KL and synchronized timings.
 
 - Rebuild published tables from verified measurements with `make reproduce`. The native `mbi bisect` worker now honors the vLLM memory and scheduler limits used by the other commands.

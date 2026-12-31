@@ -1,11 +1,14 @@
 """Check that the offline rebuild detects changed inputs and changed publications."""
 
+import hashlib
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
+from scripts.reproduce_engine import kv_reuse
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,3 +106,21 @@ def test_mislabeled_columns_fail_even_when_numbers_match(snapshot: Path) -> None
     )
     with pytest.raises(ValueError, match="unexpected table"):
         embedded(snapshot, path, EMBEDDED[name])
+
+
+def test_kv_reuse_rejects_inexact_hits_and_missing_probes(snapshot: Path) -> None:
+    source = snapshot / "kv-reuse-m2-max.json"
+    report = json.loads(source.read_bytes())
+    cases = report["runs"][0]["cells"][1]["comparisons"]
+
+    def check(error: str) -> None:
+        source.write_text(json.dumps(report))
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        (snapshot / "sources.sha256").write_text(f"{digest}  results/{source.name}\n")
+        with pytest.raises(ValueError, match=error):
+            kv_reuse(snapshot)
+
+    cases[0]["hit"] = 8
+    check("cache hit length")
+    cases.pop(0)
+    check("five probes")

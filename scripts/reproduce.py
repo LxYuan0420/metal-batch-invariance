@@ -17,6 +17,13 @@ from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
 
 EMBEDDED = {
+    "kv-reuse-m2-max.md": (
+        Table(
+            "Worker | KV dtype | Prefix caching | Reference | Cache hits | "
+            "ID exact | Chosen exact | Top exact",
+            engine.kv_reuse,
+        ),
+    ),
     "rl-parity-m2-max.md": (
         Table(
             "Weights | Invariant sampling | Score dtype | Exact scores | Max gap | "

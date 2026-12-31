@@ -11,6 +11,26 @@ quadrant: reference
 | `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. The block bisect can observe native paged prefill in an isolated worker. [Measurement spec](../SPEC.md#layer-bisect) |
 | `http` | OpenAI-compatible completions endpoint, base installation | Server-provided IDs, token pieces or decoded text, depending on response mode | Compare one request with concurrent requests sent to the same endpoint. |
 
+## Prefix reuse on vLLM-Metal
+
+Run `VLLM_BATCH_INVARIANT=1 mbi sweep configs/kv.toml --out runs/kv` in the
+[offline worker environment](invariant-mode.md#offline-vllm-metal-workers).
+The cache study uses a locally cached model at a pinned revision. Its
+`prefix_caching` and `kv_cache_dtype` axes select fresh, paired trials.
+Use a separate output directory per worker mode. Each run replaces
+`cache-reuse.json` on success. Ordinary batch sweeps keep prefix caching
+off and continue to use resumable JSONL cells.
+
+| KV storage | Prefix caching off | Prefix caching on |
+| --- | --- | --- |
+| BF16 | Cold repeat control | Verified prefix hits after solo and paired primers |
+| FP8 | Unsupported in 0.34.0 | Unsupported in 0.34.0 |
+
+For exact replay on the stock 4-bit Qwen2.5-0.5B worker, keep caching off.
+Changing the primer batch changed two of 20 sequences on an M2 Max.
+The invariant worker matched all 20 for these short prompts.
+[Measurements, limitations and rerun instructions](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/kv-reuse-m2-max.md)
+
 ## HTTP completions
 
 ```sh

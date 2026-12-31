@@ -1,0 +1,6 @@
+# Paired cold and primed requests use this exact locally cached snapshot.
+backend = "vllm-metal"
+model = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
+revision = "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3"
+prefix_caching = [false, true]
+kv_cache_dtype = ["bfloat16", "fp8"]

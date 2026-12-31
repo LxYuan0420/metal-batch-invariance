@@ -34,6 +34,8 @@ also checks both detailed reports independently of the other studies.
 
 ## Greedy generation
 
+- [Prefix reuse](kv-reuse-m2-max.md) compares cold requests and two ways to fill
+  the same cache blocks using [per-request differences](kv-reuse-m2-max.json).
 - [Sampler and full-sequence scores](rl-parity-m2-max.md) use the
   [MLX-LM parity measurements](rl-parity-m2-max.json).
 - [First changed token and block-zero differences](../docs/blog/finding-nondeterminism.md)

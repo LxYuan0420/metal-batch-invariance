@@ -26,6 +26,7 @@ from mbi.store import read_run, write_run
 from mbi.types import Generation, Sampling
 
 _T = TypeVar("_T")
+_CACHE_AXES = {"prefix_caching", "kv_cache_dtype"}
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ def _axis(table: dict[str, object], key: str, kind: type[_T]) -> tuple[_T, ...]:
     values = table.get(key)
     if not isinstance(values, list) or not values:
         raise ValueError(f"{key} must be a nonempty array")
-    if any(type(v) is not kind or not v for v in values):
+    if any(type(v) is not kind or (kind is not bool and not v) for v in values):
         raise ValueError(f"{key} expects nonempty {kind.__name__} values")
     if len(set(values)) != len(values):
         raise ValueError(f"{key} contains duplicates")
@@ -95,10 +96,43 @@ def _positive(value: object, key: str) -> int:
 
 def load_spec(path: Path) -> SweepSpec:
     """Load a TOML specification and validate every axis before opening a backend."""
+    return _matrix(_read_table(path))
+
+
+def _read_table(path: Path) -> dict[str, object]:
     with path.open("rb") as handle:
-        table = tomllib.load(handle)
+        return tomllib.load(handle)
+
+
+def run_config(path: Path, out: Path) -> str:
+    """Keep paired cache trials separate from resumable, uncached batch cells."""
+    table = _read_table(path)
+    if _CACHE_AXES.intersection(table):
+        from mbi.cache_sweep import run_cache_sweep
+
+        if table.keys() != _CACHE_AXES | {"backend", "model", "revision"}:
+            raise ValueError(
+                "cache sweeps require only backend, model, revision, "
+                "prefix_caching and kv_cache_dtype"
+            )
+        if table["backend"] != "vllm-metal":
+            raise ValueError("cache sweeps require backend vllm-metal")
+        return run_cache_sweep(
+            out,
+            table["model"],
+            table["revision"],
+            _axis(table, "prefix_caching", bool),
+            _axis(table, "kv_cache_dtype", str),
+        )
+    measured, reused = execute(_matrix(table), out)
+    return f"{measured} cells measured, {reused} reused in {out}"
+
+
+def _matrix(table: dict[str, object]) -> SweepSpec:
+    if _CACHE_AXES.intersection(table):
+        raise ValueError("cache sweeps use run_config instead of a batch matrix")
     backend = table.get("backend")
-    if backend not in ("fake", "mlx-lm", "vllm-metal"):
+    if not isinstance(backend, str) or backend not in ("fake", "mlx-lm", "vllm-metal"):
         raise ValueError("backend must be fake, mlx-lm or vllm-metal")
     quantizations = _axis(table, "quantizations", str)
     sizes = _axis(table, "batch_sizes", int)

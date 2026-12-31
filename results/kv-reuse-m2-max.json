@@ -1,0 +1,950 @@
+{
+  "runs": [
+    {
+      "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+      "invariant": false,
+      "chip": "Apple M2 Max",
+      "macos": "27.2.1",
+      "python": "3.12.7",
+      "packages": {
+        "metal-batch-invariance": {
+          "version": null,
+          "commit": null
+        },
+        "numpy": {
+          "version": "2.3.5",
+          "commit": null
+        },
+        "mlx": {
+          "version": "0.32.4",
+          "commit": null
+        },
+        "mlx-lm": {
+          "version": "0.32.3.dev12+g4cfc64784",
+          "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+        },
+        "vllm": {
+          "version": "0.34.0+cpu",
+          "commit": null
+        },
+        "vllm-metal": {
+          "version": "0.34.0",
+          "commit": null
+        }
+      },
+      "cells": [
+        {
+          "kv_cache_dtype": "bfloat16",
+          "prefix_caching": false,
+          "operations": [],
+          "model_dtype": "torch.bfloat16",
+          "block_size": 16,
+          "max_model_len": 192,
+          "max_num_active_seqs": 2,
+          "max_num_scheduled_tokens": 256,
+          "comparisons": [
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            }
+          ]
+        },
+        {
+          "kv_cache_dtype": "bfloat16",
+          "prefix_caching": true,
+          "operations": [],
+          "model_dtype": "torch.bfloat16",
+          "block_size": 16,
+          "max_model_len": 192,
+          "max_num_active_seqs": 2,
+          "max_num_scheduled_tokens": 256,
+          "comparisons": [
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": 9,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": 1,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": 1,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": 6,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": 0,
+              "primer_first_top": 0
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": 0,
+              "first_top": 0,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            }
+          ]
+        },
+        {
+          "kv_cache_dtype": "fp8",
+          "prefix_caching": false,
+          "unsupported": "vllm-metal does not support --kv-cache-dtype fp8: the paged KV cache is stored in the model dtype. Use --kv-cache-dtype bfloat16, or enable TurboQuant with --additional-config '{\"turboquant\": true}'."
+        },
+        {
+          "kv_cache_dtype": "fp8",
+          "prefix_caching": true,
+          "unsupported": "vllm-metal does not support --kv-cache-dtype fp8: the paged KV cache is stored in the model dtype. Use --kv-cache-dtype bfloat16, or enable TurboQuant with --additional-config '{\"turboquant\": true}'."
+        }
+      ]
+    },
+    {
+      "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "revision": "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
+      "invariant": true,
+      "chip": "Apple M2 Max",
+      "macos": "27.2.1",
+      "python": "3.12.7",
+      "packages": {
+        "metal-batch-invariance": {
+          "version": null,
+          "commit": null
+        },
+        "numpy": {
+          "version": "2.3.5",
+          "commit": null
+        },
+        "mlx": {
+          "version": "0.32.4",
+          "commit": null
+        },
+        "mlx-lm": {
+          "version": "0.32.3.dev12+g4cfc64784",
+          "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+        },
+        "vllm": {
+          "version": "0.34.0+cpu",
+          "commit": null
+        },
+        "vllm-metal": {
+          "version": "0.34.0",
+          "commit": null
+        }
+      },
+      "cells": [
+        {
+          "kv_cache_dtype": "bfloat16",
+          "prefix_caching": false,
+          "operations": [
+            "vllm_metal.paged_decode",
+            "vllm_metal.qmm_tile32"
+          ],
+          "model_dtype": "torch.bfloat16",
+          "block_size": 16,
+          "max_model_len": 192,
+          "max_num_active_seqs": 2,
+          "max_num_scheduled_tokens": 256,
+          "comparisons": [
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 0,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            }
+          ]
+        },
+        {
+          "kv_cache_dtype": "bfloat16",
+          "prefix_caching": true,
+          "operations": [
+            "vllm_metal.paged_decode",
+            "vllm_metal.qmm_tile32"
+          ],
+          "model_dtype": "torch.bfloat16",
+          "block_size": 16,
+          "max_model_len": 192,
+          "max_num_active_seqs": 2,
+          "max_num_scheduled_tokens": 256,
+          "comparisons": [
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 16,
+              "hit": 16,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 32,
+              "hit": 32,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 64,
+              "hit": 64,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            },
+            {
+              "prefix": 128,
+              "hit": 128,
+              "first_token": null,
+              "first_score": null,
+              "first_top": null,
+              "primer_first_token": null,
+              "primer_first_score": null,
+              "primer_first_top": null
+            }
+          ]
+        },
+        {
+          "kv_cache_dtype": "fp8",
+          "prefix_caching": false,
+          "unsupported": "vllm-metal does not support --kv-cache-dtype fp8: the paged KV cache is stored in the model dtype. Use --kv-cache-dtype bfloat16, or enable TurboQuant with --additional-config '{\"turboquant\": true}'."
+        },
+        {
+          "kv_cache_dtype": "fp8",
+          "prefix_caching": true,
+          "unsupported": "vllm-metal does not support --kv-cache-dtype fp8: the paged KV cache is stored in the model dtype. Use --kv-cache-dtype bfloat16, or enable TurboQuant with --additional-config '{\"turboquant\": true}'."
+        }
+      ]
+    }
+  ]
+}
