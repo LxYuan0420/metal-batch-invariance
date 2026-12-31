@@ -67,7 +67,16 @@ _PARTIALS = """
         for (uint i = 0; i < channels; ++i) {
             dot = fma(q[i], float(keys[k_base + (i * WIDTH + lane) * keys_strides[3]]), dot);
         }
-        const float score = simd_sum(dot) * scale;
+        if constexpr (CANONICAL_TREE) {
+            // All lanes consume the score. The XOR butterfly gives each
+            // lane the split-K tree's sum without a separate broadcast.
+            for (ushort step = WIDTH / 2; step > 0; step >>= 1) {
+                dot += simd_shuffle_xor(dot, step);
+            }
+        } else {
+            dot = simd_sum(dot);
+        }
+        const float score = dot * scale;
         // Only the smaller of the two logits needs rescaling.
         const float correction = exp(-abs(score - peak));
         const float keep = score > peak ? correction : 1.0f;
@@ -173,6 +182,7 @@ def fixed_paged_decode(
     max_context_len: int,
     scale: float,
     sliding_window: int | None = None,
+    canonical_tree: bool = False,
 ) -> Any:
     """Attend one query per row to its populated KV cache, including the current token.
 
@@ -184,6 +194,8 @@ def fixed_paged_decode(
     device. Inactive slots are ignored. The caller supplies the QK scale.
     A positive sliding window counts the current token. Tables still use
     absolute logical block indices, but fully evicted pages are never read.
+    Set canonical_tree to combine query-key partials at lane distances
+    16, 8, 4, 2 and 1. Exponentiation and division still use Metal math.
     """
     if query.ndim != 3 or key.ndim != 4 or key.shape != value.shape:
         raise ValueError("expected query [rows,heads,dim] and matching 4D key/value caches")
@@ -218,7 +230,13 @@ def fixed_paged_decode(
     common = [("D", dim), ("CHUNK", _CHUNK)]
     partials = produce(
         inputs=[query, key, value, block_tables, context_lens, float(scale), visible],
-        template=[*common, ("BLOCK", block), ("WIDTH", _SIMD_WIDTH), ("GROUPS", _GROUPS)],
+        template=[
+            *common,
+            ("BLOCK", block),
+            ("WIDTH", _SIMD_WIDTH),
+            ("GROUPS", _GROUPS),
+            ("CANONICAL_TREE", canonical_tree),
+        ],
         grid=(_THREADS * heads, chunks, rows),
         threadgroup=(_THREADS, 1, 1),
         output_shapes=[(rows, heads, chunks, dim + _STATS)],

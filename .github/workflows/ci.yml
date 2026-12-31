@@ -79,7 +79,14 @@ jobs:
       - name: Run operator benchmark
         run: uv run python -m mbi bench --quick --out results/ci-bench.json
       - name: Record solo and batched output digests
-        run: uv run python -m examples.chip_matrix --out results/chip.json
+        run: |
+          uv run python -m examples.chip_matrix --out results/chip.json
+          {
+            echo '## Output bits compared with the M2 Max'
+            echo '```'
+            uv run python -m examples.chip_matrix --compare results/chip-matrix/m2-max.json results/chip.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize bitwise equality
         run: |
           uv run python - <<'PYTHON'

@@ -48,6 +48,7 @@ def _decode(
     *,
     bound: int,
     scale: float,
+    canonical_tree: bool = False,
 ) -> Any:
     """Give each call a compact table whose row stride matches its declared upper bound."""
     block = key.shape[1]
@@ -62,6 +63,7 @@ def _decode(
         mx.array(lengths),
         max_context_len=bound,
         scale=scale,
+        canonical_tree=canonical_tree,
     )
     assert output.shape == query.shape and output.dtype == key.dtype
     return output
@@ -123,9 +125,35 @@ def test_decode_reads_interleaved_cache_views(mx: Any, dtype: str) -> None:
         np.testing.assert_array_equal(actual, reference)
 
 
+def test_canonical_qk_tree_preserves_the_unit_on_every_lane(mx: Any) -> None:
+    """A left fold loses 1 in 2**24 + 1 - 2**24 and gives each key equal weight."""
+    query = np.zeros((1, 1, 64), dtype=np.float16)
+    key = np.zeros((1, 16, 1, 64), dtype=np.float16)
+    value = np.zeros_like(key)
+    query[0, 0, :3] = [4096, 1, -4096]
+    key[0, 0, 0, :3] = [4096, 1, 4096]
+    value[0, 0] = 1
+    scale = query.shape[-1] ** -0.5
+    result = _decode(
+        mx,
+        mx.array(query),
+        mx.array(key),
+        mx.array(value),
+        np.array([[0]], dtype=np.int32),
+        np.array([2], dtype=np.int32),
+        bound=2,
+        scale=scale,
+        canonical_tree=True,
+    )
+    # The descending tree combines lanes 0 and 2 before adding lane 1.
+    expected = np.full_like(query, 1 / (1 + np.exp(-scale)))
+    np.testing.assert_array_equal(output_bits(mx, result), expected.view(np.uint16))
+
+
+@pytest.mark.parametrize("canonical_tree", [False, True])
 @pytest.mark.parametrize(("dtype", "block", "dim"), [("float16", 16, 64), ("bfloat16", 32, 128)])
 def test_fixed_words_across_all_batches_and_mixed_lengths(
-    mx: Any, dtype: str, block: int, dim: int
+    mx: Any, dtype: str, block: int, dim: int, canonical_tree: bool
 ) -> None:
     query, key, value, tables = make_inputs(
         len(_LENGTHS), int(max(_LENGTHS)), block, Geometry(4, 2, dim), SEED
@@ -143,6 +171,7 @@ def test_fixed_words_across_all_batches_and_mixed_lengths(
             _LENGTHS[rows],
             bound=bound,
             scale=dim**-0.5,
+            canonical_tree=canonical_tree,
         )
         return np.asarray(output_bits(mx, result))
 
@@ -161,7 +190,10 @@ def test_fixed_words_across_all_batches_and_mixed_lengths(
 
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
 @pytest.mark.parametrize(("block", "dim"), [(16, 128), (32, 64)])
-def test_paged_gqa_matches_dense_float64_oracle(mx: Any, dtype: str, block: int, dim: int) -> None:
+@pytest.mark.parametrize("canonical_tree", [False, True])
+def test_paged_gqa_matches_dense_float64_oracle(
+    mx: Any, dtype: str, block: int, dim: int, canonical_tree: bool
+) -> None:
     lengths = np.array([1, 513, 1023], dtype=np.int32)
     scale = 0.25
     query, key, value, tables = make_inputs(
@@ -191,6 +223,7 @@ def test_paged_gqa_matches_dense_float64_oracle(mx: Any, dtype: str, block: int,
         lengths,
         bound=1024 + block,
         scale=scale,
+        canonical_tree=canonical_tree,
     )
     query, key, value = (np.asarray(array.astype(mx.float32)) for array in (q, k, v))
     expected = np.stack(
