@@ -4,9 +4,15 @@ quadrant: how-to
 
 # How to read a report
 
-`mbi report` compares every batch larger than 1 to that prompt's batch-1
-generation. `mbi compare A B` pairs two files. Use compare when the second
-file was produced with `VLLM_BATCH_INVARIANT=1`.
+Use `mbi run --batch-sizes 1,8 --out run.jsonl --report report.md` to
+compare each prompt alone and in a batch of eight. To read the same run
+again, use `mbi report run.jsonl --report report.md`. Both commands compare
+each larger batch with the solo answer for that prompt.
+
+Use `mbi compare A B --report comparison.md` for two runs, for example
+before and after enabling invariant mode. Check the pair count first.
+With zero pairs the agreement rate is unavailable. Markdown shows `n/a`
+and the JSON field `summary.pct_identical` is `null`.
 
 When the reference file contains several batch sizes, compare uses only the
 prompt IDs, batch sizes and slots present in both files. A missing width or

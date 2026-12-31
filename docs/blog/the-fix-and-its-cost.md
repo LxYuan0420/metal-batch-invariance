@@ -51,9 +51,9 @@ The launcher estimates parallel work across the whole grid. With
 the longer neighbor it split the target's keys and values across
 16 partitions instead of 32.
 Eight of 4,096 FP16 output values changed relative to solo. In BF16,
-one changed. The short neighbor gave exact matches in both formats.
+one changed. With a short neighbor the target matched in both formats. The short row itself changed in FP16.
 
-The [probe](../../examples/qsa_batch_probe.py) makes three comparisons
+The [probe](../how-to/check-qsa.md) makes three comparisons
 that help distinguish a scheduling effect from an accuracy problem.
 
 1. Replay the target alone between launches. Check stored bits so even

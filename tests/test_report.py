@@ -2,6 +2,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import PairMetric, compare_to_reference, summarize
 from mbi.prompts import build_prompts
@@ -94,7 +95,9 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     summary = summarize(pairs)
     controls = {"reference": ref_controls, "candidate": cand_controls}
     md = render_markdown(summary, pairs, controls=controls)
-    assert "4 counted pairs across 2 unique prompts" in md
+    assert "- Pairs: 4" in md
+    assert "- Unique prompts: 2" in md
+    assert "prompts repeat across cells" in md
     assert "## Cells" in md
     assert "## Repeat control" in md
     assert "| reference | 1 | 0 | 6/6 (95% CI" in md
@@ -129,14 +132,17 @@ def test_empty_report_renders_cleanly() -> None:
     empty = summarize(())
     md = render_markdown(empty, ())
     assert "- Pairs: 0" in md
-    assert "- Identical: 0/0 (0.00%)" in md
+    assert "- Identical: n/a (no comparison pairs)" in md
     payload = json.loads(render_json(empty, ()))
+    assert payload["summary"]["pct_identical"] is None
     assert payload["cells"] == []
     assert payload["repeat_control"] == []
     assert payload["warnings"] == []
 
 
-def test_real_mlx_fixture_explains_partial_kl_for_report_and_compare(tmp_path: Path) -> None:
+def test_real_mlx_fixture_report_and_compare(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from mbi.cli import main
     from mbi.store import read_run
 
@@ -155,7 +161,13 @@ def test_real_mlx_fixture_explains_partial_kl_for_report_and_compare(tmp_path: P
     old.write_text("\n".join([json.dumps(old_header), *generations]) + "\n")
     report = tmp_path / "report.md"
     assert main(["report", str(old), "--report", str(report)]) == 0
-    assert "Mean partial KL: n/a (backend does not return top-k)" in report.read_text()
+    assert "Unique prompts: 1" in capsys.readouterr().out
+    text = report.read_text()
+    assert "- Pairs: 5" in text
+    assert "- Unique prompts: 1" in text
+    assert "Median first divergence: n/a" in text
+    assert "Max abs logprob: 0.015625" in text
+    assert "Mean partial KL: n/a (backend does not return top-k)" in text
 
     reference = tmp_path / "fake.jsonl"
     assert (

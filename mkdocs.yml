@@ -21,6 +21,8 @@ nav:
       - how-to/index.md
       - Run a sweep: how-to/run-a-sweep.md
       - Read a report: how-to/read-a-report.md
+      - Measure performance: how-to/measure-performance.md
+      - Check Qwen sparse attention: how-to/check-qsa.md
       - Add a backend: how-to/add-a-backend.md
       - Add a kernel: how-to/add-a-kernel.md
       - Use a self-hosted runner: how-to/self-hosted-runner.md

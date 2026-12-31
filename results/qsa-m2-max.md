@@ -106,6 +106,10 @@ This probe leaves worker dispatch and the Metal shaders unchanged.
 
 ## Reproduce on a Mac
 
+For the current [request and row checks](../docs/how-to/check-qsa.md),
+run `python -m mbi qsa`. The archived timings use precomputed plans.
+Current timings include planning and row selection.
+
 Use a separate Python process with MLX, NumPy and a compatible
 `vllm-metal` checkout containing the unified QSA launcher. No checkpoint,
 server or network connection is needed once the environment is ready.

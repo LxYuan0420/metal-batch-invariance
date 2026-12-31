@@ -84,6 +84,16 @@ class OpComparison:
     max_abs_diff: float
 
 
+@dataclass(frozen=True)
+class GateComparison(OpComparison):
+    """Gate outputs in execution order, plus comparisons independent of that order."""
+
+    solo_ids: tuple[int, ...]
+    batch_ids: tuple[int, ...]
+    same_experts: bool
+    same_weights_by_expert: bool | None
+
+
 def compare_ops(solo: Sequence[OpVector], grouped: Sequence[OpVector]) -> tuple[OpComparison, ...]:
     """Compare native words and numerical distance in the order the modules ran."""
     if len(solo) != len(grouped) or not solo:
@@ -97,5 +107,23 @@ def compare_ops(solo: Sequence[OpVector], grouped: Sequence[OpVector]) -> tuple[
         ):
             raise ValueError(f"incompatible solo and batched traces at {left.name} / {right.name}")
         maximum = _max_abs(left.values, right.values, name=left.name)
-        result.append(OpComparison(left.name, left.dtype, left.words == right.words, maximum))
+        equal = left.words == right.words and left.expert_ids == right.expert_ids
+        if left.expert_ids:
+            solo_weights = dict(zip(left.expert_ids, left.values, strict=True))
+            batch_weights = dict(zip(right.expert_ids, right.values, strict=True))
+            same = solo_weights.keys() == batch_weights.keys()
+            result.append(
+                GateComparison(
+                    left.name,
+                    left.dtype,
+                    equal,
+                    maximum,
+                    left.expert_ids,
+                    right.expert_ids,
+                    same,
+                    solo_weights == batch_weights if same else None,
+                )
+            )
+        else:
+            result.append(OpComparison(left.name, left.dtype, equal, maximum))
     return tuple(result)

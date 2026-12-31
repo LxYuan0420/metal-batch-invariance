@@ -5,8 +5,9 @@
 - Prompts SHA-256: `57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27`
 - Machine: `x86_64`
 
-- Pairs: 10 counted pairs across 2 unique prompts (prompts repeat across cells)
-- Identical: 0/10 (95% CI 0.0-27.8) (pooled over 10 counted pairs; 2 unique prompts repeat across cells — see per-cell CIs)
+- Pairs: 10
+- Unique prompts: 2
+- Identical: 0/10 (95% CI 0.0-27.8) (pooled)
 - Median first divergence: 1
 - Max abs logprob: 0.5
 - Mean partial KL: 19.7828
@@ -14,7 +15,7 @@
 - Tokens/s candidate: 4000
 - Slowdown: 1
 - Warning: small sample (n < 100) in 5/5 physical cells; confidence intervals are wide
-- Warning: pooled rate spans 10 counted pairs over 2 repeated prompts; use per-cell intervals for inference
+- Warning: Some prompts repeat across cells. Use per-cell intervals for inference.
 
 ## Cells
 

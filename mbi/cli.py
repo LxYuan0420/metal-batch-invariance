@@ -11,7 +11,6 @@ import sys
 from collections.abc import Generator, Sequence
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict
-from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -26,7 +25,6 @@ from mbi.hooks import capture_mlx_prefill
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
-    Summary,
     compare_runs,
     compare_to_reference,
     format_rate_ci,
@@ -88,6 +86,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--report", type=Path, help="also compare against batch size 1 in Markdown")
     experiment = sub.add_parser("ablate", help="compare subsets of invariant operators")
     experiment.add_argument("--backend", choices=("mlx-lm", "vllm-metal"), default="mlx-lm")
     experiment.add_argument("--model", required=True)
@@ -139,6 +138,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     perf.add_argument("--report", type=Path, help="also save the Markdown table")
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
+    qsa = sub.add_parser("qsa", help="check Qwen sparse attention on Metal without a model")
+    qsa.add_argument("--out", type=Path, help="save the full measurements as JSON")
+    qsa.add_argument("--timing-pairs", type=int, default=0, help="time paired launches per layout")
+    qsa.add_argument("--require-invariant", action="store_true", help="also fail on native drift")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument(
         "--op",
@@ -216,6 +219,24 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_report(args)
     if command == "compare":
         return _cmd_compare(args)
+    if command == "qsa":
+        if args.out is not None:
+            _check_output_files([args.out])
+        if args.timing_pairs < 0:
+            raise ValueError("--timing-pairs must be nonnegative")
+        try:
+            from mbi.microbench.qsa import check
+
+            return check(
+                out=args.out,
+                timing_pairs=args.timing_pairs,
+                require_invariant=args.require_invariant,
+            )
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                f"mbi qsa requires a QSA-enabled vllm-metal environment (missing {exc.name}). "
+                "Run python -m mbi qsa from that environment on Apple Silicon."
+            ) from exc
     if command == "bench":
         return _cmd_bench(args)
     if command == "perf":
@@ -228,6 +249,7 @@ def _dispatch(args: argparse.Namespace) -> int:
 def _cmd_run(args: argparse.Namespace) -> int:
     prompts = repo_prompts_path() if args.prompts is None else Path(args.prompts)
     out = Path(args.out)
+    _check_destinations([prompts], [out] if args.report is None else [out, args.report])
     sampling = Sampling(
         max_tokens=int(args.max_tokens),
         top_logprobs=int(args.top_logprobs),
@@ -252,7 +274,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         http_mode=args.http_mode,
     )
     try:
-        _manifest, records = run_to_path(
+        manifest, records = run_to_path(
             backend,
             prompts_path=prompts,
             out=out,
@@ -267,6 +289,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     finally:
         backend.close()
     print(f"wrote {len(records)} generations to {out}")
+    if args.report is not None:
+        _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})
     return 0
 
 
@@ -274,10 +298,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     mode = "compare" if args.compare else args.mode
     prompts_path = args.prompts or repo_prompts_path()
     outputs = [p for p in (args.out, args.report, args.plot) if p is not None]
-    paths = [prompts_path, *outputs]
-    if any(same_path(a, b) for a, b in combinations(paths, 2)):
-        raise ValueError("prompt and output paths must be distinct")
-    _check_output_files(outputs)
+    _check_destinations([prompts_path], outputs)
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
@@ -319,6 +340,19 @@ def _cmd_perf(args: argparse.Namespace) -> int:
             plot_slowdown(run, staged[args.plot])
     print(table)
     return 0
+
+
+def _check_destinations(inputs: Sequence[Path], outputs: Sequence[Path]) -> None:
+    """Inputs may repeat, but each output must have its own file."""
+    _check_output_files(outputs)
+    seen = list(inputs)
+    for path in outputs:
+        if any(same_path(path, previous) for previous in seen):
+            raise ValueError("input and output files must be distinct")
+        seen.append(path)
+    files = {path.resolve() for path in outputs}
+    if any(files.intersection(path.parents) for path in files):
+        raise ValueError("an output file cannot also be an output directory")
 
 
 def _check_output_files(outputs: Sequence[Path]) -> None:
@@ -619,6 +653,7 @@ def _mlx_blocks(
 def _bisect_ops(
     args: argparse.Namespace, batch: Sequence[str], prompt_id: str, prompts_path: Path
 ) -> int:
+    from mbi.bisect import GateComparison
     from mbi.op_taps import capture_mlx_ops
 
     out = Path(args.out)
@@ -648,20 +683,33 @@ def _bisect_ops(
         "tol": args.tol,
         "ops": [asdict(row) for row in rows],
     }
+    gates = [row for row in rows if isinstance(row, GateComparison)]
+    if gates:
+        first_route = next((row.name for row in gates if not row.same_experts), None)
+        payload["first_expert_set_change"] = first_route
     with _staged_outputs([out, figure]) as staged:
         staged[out].write_text(
             json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
         plot_op_differences(rows, staged[figure])
     print(f"first bitwise difference: {first} -> {out}, {figure}")
+    if gates:
+        print(f"first expert set change: {payload['first_expert_set_change']} ({len(gates)} gates)")
     return 0
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
     manifest, records = read_run(Path(args.run))
     pairs = compare_to_reference(records)
-    summary = summarize(pairs)
-    _emit(args, summary, pairs, manifest, controls={"run": records})
+    _emit(
+        args.report,
+        pairs,
+        manifest,
+        controls={"run": records},
+        inputs=[args.run],
+        document=args.json,
+        plots=args.plots,
+    )
     return 0
 
 
@@ -669,31 +717,39 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     ref_manifest, reference = read_run(Path(args.reference))
     cand_manifest, candidate = read_run(Path(args.candidate))
     pairs = compare_runs(reference, candidate)
-    summary = summarize(pairs)
     _emit(
-        args,
-        summary,
+        args.report,
         pairs,
         ref_manifest,
         cand_manifest,
         controls={"reference": reference, "candidate": candidate},
+        inputs=[args.reference, args.candidate],
+        document=args.json,
+        plots=args.plots,
     )
     return 0
 
 
 def _emit(
-    args: argparse.Namespace,
-    summary: Summary,
+    report: Path,
     pairs: tuple[PairMetric, ...],
     manifest: RunManifest,
     candidate_manifest: RunManifest | None = None,
     *,
     controls: dict[str, tuple[Generation, ...]],
+    inputs: Sequence[Path] = (),
+    document: Path | None = None,
+    plots: Path | None = None,
 ) -> None:
-    if args.plots is not None:
+    outputs = [report] if document is None else [report, document]
+    if plots is not None:
         with _plot_import("--plots"):
-            from mbi.plot import write_plots
-    report = Path(args.report)
+            from mbi.plot import plot_paths, write_plots
+        if plots.exists() and not plots.is_dir():
+            raise ValueError("--plots requires a directory")
+        outputs.extend(plot_paths(plots))
+    _check_destinations(inputs, outputs)
+    summary = summarize(pairs)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(
         render_markdown(
@@ -705,16 +761,21 @@ def _emit(
         ),
         encoding="utf-8",
     )
-    if args.json is not None:
-        document = Path(args.json)
+    if document is not None:
         document.parent.mkdir(parents=True, exist_ok=True)
         document.write_text(render_json(summary, pairs, controls=controls), encoding="utf-8")
-    if args.plots is not None:
-        write_plots(Path(args.plots), pairs)
+    if plots is not None:
+        write_plots(plots, pairs)
     identical = summary.n_identical
     total = summary.n_pairs
+    if not total:
+        if candidate_manifest is None:
+            print("No comparison pairs. Include solo and batched runs with --batch-sizes 1,8.")
+        else:
+            print("No comparison pairs. Check that the runs share prompts and compatible slots.")
+        return
     print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
+    if summary.max_abs_logprob is not None:
+        print(f"Max absolute logprob difference: {summary.max_abs_logprob:.6g}")
     if summary.pooled_repeats_prompts:
-        print(
-            f"Pairs reuse {summary.n_unique_prompts} prompts. See {report} for per-cell intervals."
-        )
+        print(f"Unique prompts: {summary.n_unique_prompts}. See {report} for per-cell intervals.")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from mbi.hooks import find_layers, pad_tokens
@@ -19,6 +19,7 @@ class OpVector:
     dtype: str
     words: bytes
     values: tuple[float, ...]
+    expert_ids: tuple[int, ...] = ()
 
 
 class OpTap(Protocol):
@@ -98,16 +99,16 @@ _MLA = _ProjectionTap(
         "self_attn.kv_a_layernorm",
         "self_attn.o_proj",
     ),
-    # GLM uses a dense first MLP and routed experts later. Both return one
-    # vector per token, while internal expert tensors carry a routing axis.
     feed_forward=("mlp",),
 )
+_ROUTED_MLA = replace(_MLA, feed_forward=("mlp.gate", "mlp"))
+_GLM = "mlx_lm.models.glm4_moe_lite.Glm4MoeLiteDecoderLayer"
 _QWEN35 = "mlx_lm.models.qwen3_5.DecoderLayer"
 _ADAPTERS: dict[str, OpTap] = {
     "mlx_lm.models.qwen2.TransformerBlock": _DENSE,
     "mlx_lm.models.qwen3.TransformerBlock": _DENSE,
     _QWEN35: _DENSE,
-    "mlx_lm.models.glm4_moe_lite.Glm4MoeLiteDecoderLayer": _MLA,
+    _GLM: _MLA,
     "mlx_lm.models.gemma3_text.TransformerBlock": _DENSE,
     "mlx_lm.models.llama.TransformerBlock": _DENSE,
 }
@@ -118,12 +119,14 @@ def _adapter(layer: Any) -> OpTap:
     qualified = f"{cls.__module__}.{cls.__qualname__}"
     if qualified == _QWEN35 and layer.is_linear:
         return _GDN
+    if qualified == _GLM and type(layer.mlp).__name__ == "Glm4MoeLiteMoE":
+        return _ROUTED_MLA
     if qualified not in _ADAPTERS:
         raise ValueError(f"unsupported op-tap layer {qualified}; supported: {', '.join(_ADAPTERS)}")
     return _ADAPTERS[qualified]
 
 
-def _vector(mx: Any, name: str, row: Any) -> OpVector:
+def _vector(mx: Any, name: str, row: Any, expert_ids: tuple[int, ...] = ()) -> OpVector:
     import numpy as np
 
     formats = {
@@ -141,7 +144,7 @@ def _vector(mx: Any, name: str, row: Any) -> OpVector:
         if dtype == "bfloat16"
         else words.view(dtype)
     )
-    return OpVector(name, dtype, words.tobytes(), tuple(values.tolist()))
+    return OpVector(name, dtype, words.tobytes(), tuple(values.tolist()), expert_ids)
 
 
 def capture_mlx_ops(
@@ -161,11 +164,17 @@ def capture_mlx_ops(
     mx = importlib.import_module("mlx.core")
     position = lengths[slot] - 1
     captured: dict[str, Any] = {}
+    routes: dict[str, Any] = {}
     expected: list[str] = []
 
     def record(name: str, tensor: Any) -> None:
         if name in captured:
             raise RuntimeError(f"operator executed more than once during prefill: {name}")
+        if name.endswith(".mlp.gate"):
+            # GLM's gate returns the unsorted expert IDs and the corresponding
+            # mixture weights. Observe both without recomputing the selection.
+            indices, tensor = tensor
+            routes[name] = indices[slot, position]
         if tensor.ndim != 3 or tensor.shape[:2] != (len(padded), len(padded[0])):
             raise ValueError(f"{name} must return [batch, tokens, features], got {tensor.shape}")
         captured[name] = tensor[slot, position]
@@ -177,5 +186,8 @@ def capture_mlx_ops(
     missing = [name for name in expected if name not in captured]
     if missing:
         raise RuntimeError(f"model forward skipped expected op taps: {', '.join(missing)}")
-    mx.eval(*captured.values())
-    return tuple(_vector(mx, name, row) for name, row in captured.items())
+    mx.eval(*captured.values(), *routes.values())
+    return tuple(
+        _vector(mx, name, row, tuple(routes[name].tolist()) if name in routes else ())
+        for name, row in captured.items()
+    )

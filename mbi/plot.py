@@ -118,11 +118,14 @@ def plot_qmm(study: QmmStudy, path: Path) -> None:
         plt.close(figure)
 
 
+def plot_paths(directory: Path) -> tuple[Path, Path, Path]:
+    """Report destinations for preflight checks before rendering."""
+    return directory / "divergence.png", directory / "identical.png", directory / "latency.png"
+
+
 def write_plots(directory: Path, pairs: Sequence[PairMetric]) -> tuple[Path, Path, Path]:
     directory.mkdir(parents=True, exist_ok=True)
-    divergence = directory / "divergence.png"
-    identical = directory / "identical.png"
-    latency = directory / "latency.png"
+    divergence, identical, latency = plot_paths(directory)
     _divergence(divergence, pairs)
     _identical(identical, pairs)
     _latency(latency, pairs)

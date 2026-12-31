@@ -42,7 +42,7 @@ def render_perf_markdown(run: PerfRun) -> str:
     for row in run.modes:
         stats = row.summary
         ops = ", ".join(row.swapped_ops).replace("|", "\\|") or "none"
-        first = _fmt(stats.first_token_s) or "n/a"
+        first = _fmt(stats.first_token_s)
         peak = "n/a" if stats.peak_bytes is None else _fmt(stats.peak_bytes / _BYTES_PER_MIB)
         lines.append(
             f"| {row.batch_size} | {row.mode} | {ops} | {stats.repeats} | "
@@ -97,7 +97,8 @@ def render_markdown(
         lines.append("- Equality compares returned token pieces.")
     if any(item is not None and item.http is not None for item in (manifest, candidate_manifest)):
         lines.append("- HTTP batch size and slot describe concurrent client requests.")
-    lines.append(_pairs_line(summary))
+    lines.append(f"- Pairs: {summary.n_pairs}")
+    lines.append(f"- Unique prompts: {summary.n_unique_prompts}")
     lines.append(_identical_line(summary))
     lines.append(f"- Median first divergence: {_fmt(summary.median_first_divergence)}")
     lines.append(f"- Max abs logprob: {_fmt(summary.max_abs_logprob)}")
@@ -184,7 +185,7 @@ def render_json(
             "n_identical": summary.n_identical,
             "n_unique_prompts": summary.n_unique_prompts,
             "pooled_repeats_prompts": summary.pooled_repeats_prompts,
-            "pct_identical": summary.pct_identical,
+            "pct_identical": summary.pct_identical if summary.n_pairs else None,
             "ci_low": summary.ci_low,
             "ci_high": summary.ci_high,
             "small_sample_cells": summary.small_sample_cells,
@@ -276,28 +277,12 @@ def write_report(
     return markdown, document
 
 
-def _pairs_line(summary: Summary) -> str:
-    if summary.n_pairs == 0:
-        return "- Pairs: 0"
-    if summary.pooled_repeats_prompts:
-        return (
-            f"- Pairs: {summary.n_pairs} counted pairs across "
-            f"{summary.n_unique_prompts} unique prompts (prompts repeat across cells)"
-        )
-    return f"- Pairs: {summary.n_pairs} ({summary.n_unique_prompts} unique prompts)"
-
-
 def _identical_line(summary: Summary) -> str:
     if summary.n_pairs == 0:
-        return f"- Identical: 0/0 ({summary.pct_identical:.2f}%)"
+        return "- Identical: n/a (no comparison pairs)"
     rate = format_rate_ci(summary.n_identical, summary.n_pairs)
-    if summary.pooled_repeats_prompts:
-        return (
-            f"- Identical: {rate} "
-            f"(pooled over {summary.n_pairs} counted pairs; "
-            f"{summary.n_unique_prompts} unique prompts repeat across cells — see per-cell CIs)"
-        )
-    return f"- Identical: {rate}"
+    pooled = " (pooled)" if summary.pooled_repeats_prompts else ""
+    return f"- Identical: {rate}{pooled}"
 
 
 def _report_warnings(
@@ -312,10 +297,7 @@ def _report_warnings(
             "confidence intervals are wide"
         )
     if summary.pooled_repeats_prompts:
-        messages.append(
-            f"pooled rate spans {summary.n_pairs} counted pairs over "
-            f"{summary.n_unique_prompts} repeated prompts; use per-cell intervals for inference"
-        )
+        messages.append("Some prompts repeat across cells. Use per-cell intervals for inference.")
     noisy = [row for row in repeat_rows if row.matches < row.trials]
     if noisy:
         shapes = ", ".join(f"{row.run}(B={row.batch_size},slot={row.slot})" for row in noisy)
@@ -325,5 +307,5 @@ def _report_warnings(
 
 def _fmt(value: float | None) -> str:
     if value is None:
-        return ""
+        return "n/a"
     return f"{value:.6g}"

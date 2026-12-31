@@ -29,7 +29,7 @@ help shows which options take values and lists the available choices.
 
 | Public command and positional arguments | Required options | Optional options |
 | --- | --- | --- |
-| `run` | `--out` | `--backend`, `--model`, `--quantization`, `--prompts`, `--batch-sizes`, `--max-num-seqs`, `--slots`, `--max-tokens`, `--top-logprobs`, `--seed`, `--limit`, `--repeat-control`, `--diverge-at` |
+| `run` | `--out` | `--backend`, `--model`, `--quantization`, `--prompts`, `--batch-sizes`, `--max-num-seqs`, `--slots`, `--max-tokens`, `--top-logprobs`, `--seed`, `--limit`, `--repeat-control`, `--diverge-at`, `--report` |
 | `replay RUN` | `--out` | `--prompts` |
 | `sweep CONFIG` | `--out` | — |
 | `sweep-report DIRECTORY` | — | — |
@@ -40,6 +40,7 @@ help shows which options take values and lists the available choices.
 | --- | --- | --- |
 | `perf` | `--out` | `--backend`, `--model`, `--prompts`, `--batch-sizes`, `--max-tokens`, `--warmups`, `--repeats`, `--mode` or `--compare`, `--report`, `--plot` |
 | `bench` | `--out` | `--op`, `--m-range`, `--compare-locked`, `--quick`, `--repeats` |
+| [`qsa`](../how-to/check-qsa.md) | — | `--timing-pairs`, `--out`, `--require-invariant` |
 | `bisect` | `--out` | `--backend`, `--model`, `--granularity`, `--prompts`, `--prompt-index`, `--batch-size`, `--slot`, `--diverge-at`, `--tol` |
 
 The provisional standalone command `python -m mbi.spec generate` writes and

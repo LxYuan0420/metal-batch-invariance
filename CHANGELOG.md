@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Use `mbi run --report PATH` to save a Markdown comparison alongside the raw run. Reports protect the input files and show `n/a` when there are no pairs. In report JSON, `summary.pct_identical` is then `null`.
+
+- Run `mbi qsa` without a checkpoint. Compare packed requests and individual rows with native replay, including launch time and peak MLX allocation.
+- Use `mbi ablate` on dense Qwen3.5 in MLX-LM. The GLM-4 MoE Lite operation trace now distinguishes changed expert selections from changes in order or weight.
+
 - Check every query row in the Qwen sparse attention probe. Use `--timing-pairs` to compare direct writes and segmented launches with native scheduling. The strict check now catches changes confined to a neighbor.
 
 - Trace MLX-LM operations in Qwen3, dense Qwen3.5, Gemma 3 text and GLM-4 MoE Lite blocks with `mbi bisect --granularity op`. The M2 Max model-family study reports batch agreement and changes to solo output separately.

@@ -8,10 +8,11 @@ from mbi.prompts import build_prompts, dumps_prompts
 from mbi.store import read_run
 
 
-def test_run_writes_a_diverging_sweep(tmp_path: Path) -> None:
+def test_run_writes_a_diverging_sweep(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     prompts = tmp_path / "prompts.jsonl"
     prompts.write_text(dumps_prompts(build_prompts(5)), encoding="utf-8")
     out = tmp_path / "runs" / "fake.jsonl"
+    report = tmp_path / "summary" / "run.md"
     code = main(
         [
             "run",
@@ -31,9 +32,15 @@ def test_run_writes_a_diverging_sweep(tmp_path: Path) -> None:
             "toy",
             "--out",
             str(out),
+            "--report",
+            str(report),
         ]
     )
     assert code == 0
+    assert "identical 0/4" in capsys.readouterr().out
+    standalone = tmp_path / "standalone.md"
+    assert main(["report", str(out), "--report", str(standalone)]) == 0
+    assert report.read_bytes() == standalone.read_bytes()
     manifest, records = read_run(out)
     assert manifest.model == "toy"
     assert len(records) == 6
@@ -44,6 +51,50 @@ def test_run_writes_a_diverging_sweep(tmp_path: Path) -> None:
         if item.batch_size == 4 and item.slot == 0 and item.prompt_id == "p000"
     )
     assert solo.completion.token_ids != wide.completion.token_ids
+
+
+def test_run_preserves_prompt_and_evidence_files_on_output_collision(tmp_path: Path) -> None:
+    prompts = tmp_path / "prompts.jsonl"
+    data = dumps_prompts(build_prompts(2))
+    prompts.write_text(data)
+    out = tmp_path / "run.jsonl"
+    alias = tmp_path / "prompt-link"
+    alias.symlink_to(prompts)
+    args = ["run", "--prompts", str(prompts), "--batch-sizes", "1,2"]
+    assert main([*args, "--out", str(prompts)]) == 2
+    for report in (alias, out, tmp_path):
+        assert main([*args, "--out", str(out), "--report", str(report)]) == 2
+    assert prompts.read_text() == data
+    assert not out.exists()
+
+
+def test_report_protects_inputs_and_outputs(tmp_path: Path) -> None:
+    source = tmp_path / "run.jsonl"
+    data = (Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl").read_bytes()
+    source.write_bytes(data)
+    alias = tmp_path / "divergence.png"
+    alias.hardlink_to(source)
+    report = tmp_path / "report.md"
+    command = ["report", str(source), "--report", str(report)]
+    assert main(["report", str(source), "--report", str(source)]) == 2
+    assert main([*command, "--plots", str(tmp_path)]) == 2
+    assert main([*command, "--plots", str(report)]) == 2
+    assert main([*command, "--json", str(report)]) == 2
+    compare = ["compare", str(source), str(source), "--report", str(report)]
+    assert main([*compare, "--json", str(alias)]) == 2
+    assert source.read_bytes() == data
+    assert not report.exists()
+    assert main(compare) == 0
+
+
+def test_run_without_solo_explains_how_to_compare(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.md"
+    run = ["run", "--batch-sizes", "8", "--limit", "1", "--out", str(tmp_path / "run.jsonl")]
+    assert main([*run, "--report", str(report)]) == 0
+    assert "--batch-sizes 1,8" in capsys.readouterr().out
+    assert "Identical: n/a" in report.read_text()
 
 
 def test_bad_batch_size_is_a_usage_error(tmp_path: Path) -> None:

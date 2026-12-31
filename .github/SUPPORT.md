@@ -16,7 +16,7 @@ A stable minor line reaches end of life when the next stable minor or major
 line is released. Prereleases do not end support for the current stable line.
 At the time this policy was introduced, development was on `0.1.0.dev0` and
 the project had no published stable release. [Published releases](https://github.com/LxYuan0420/metal-batch-invariance/releases)
-· [API compatibility](docs/reference/api-stability.md)
+· [API compatibility](../docs/reference/api-stability.md)
 
 ## Report a bug
 

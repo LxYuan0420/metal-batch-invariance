@@ -24,6 +24,16 @@ _OPS = (
 )
 
 
+def _seeded_model(mx: Any, architecture: Any, args: Any) -> Any:
+    # MLX exposes its seed as two uint32 words through a read-only state.
+    high, low = mx.random.state[0].tolist()
+    try:
+        mx.random.seed(185)
+        return architecture.Model(args)
+    finally:
+        mx.random.seed((high << 32) | low)
+
+
 @pytest.mark.parametrize(("family", "dtype"), [("qwen2", "float16"), ("llama", "bfloat16")])
 def test_capture_preserves_logits_and_restores_every_module(
     family: str, dtype: str, monkeypatch: pytest.MonkeyPatch
@@ -43,13 +53,7 @@ def test_capture_preserves_logits_and_restores_every_module(
         rms_norm_eps=1e-5,
         vocab_size=16,
     )
-    # MLX exposes its seed as two uint32 words through a read-only state.
-    high, low = mx.random.state[0].tolist()
-    try:
-        mx.random.seed(185)
-        model = architecture.Model(args)
-    finally:
-        mx.random.seed((high << 32) | low)
+    model = _seeded_model(mx, architecture, args)
     model.set_dtype(getattr(mx, dtype))
     model.eval()
 
@@ -90,3 +94,47 @@ def test_capture_preserves_logits_and_restores_every_module(
     captured_query = next(v for v in trace if v.name == "layers.0.self_attn.q_proj")
     assert captured_query.words == target_words
     assert captured_query.values == target_values
+
+
+def test_glm_captures_the_experts_used_by_the_routed_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    mx = importlib.import_module("mlx.core")
+    glm = pytest.importorskip("mlx_lm.models.glm4_moe_lite")
+    args = glm.ModelArgs(
+        vocab_size=16,
+        hidden_size=64,
+        intermediate_size=96,
+        moe_intermediate_size=64,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=2,
+        n_routed_experts=8,
+        num_experts_per_tok=2,
+        kv_lora_rank=32,
+        q_lora_rank=32,
+        qk_rope_head_dim=16,
+        qk_nope_head_dim=16,
+        v_head_dim=32,
+    )
+    model = _seeded_model(mx, glm, args)
+    model.eval()
+    mlp = model.layers[1].mlp
+    gate = mlp.gate
+    # The default zero weights send every token to the same experts.
+    gate.weight = mx.random.normal(gate.weight.shape, key=mx.random.key(7))
+    received = []
+    switch = glm.SwitchGLU.__call__
+
+    def observe(instance: Any, x: Any, indices: Any) -> Any:
+        received.append(indices)
+        return switch(instance, x, indices)
+
+    monkeypatch.setattr(glm.SwitchGLU, "__call__", observe)
+    trace = capture_mlx_ops(model, ((1, 2, 3), (4, 5)), slot=1)
+    assert mlp.gate is gate and model.layers[1].mlp is mlp
+    (route,) = (op for op in trace if op.expert_ids)
+    assert route.name == "layers.1.mlp.gate"
+    assert route.expert_ids == tuple(received[0][1, 1].tolist())
+    assert route.expert_ids != tuple(received[0][1, 2].tolist())  # right padding
