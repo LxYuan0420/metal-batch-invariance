@@ -29,12 +29,18 @@ candidate prompt needs a solo reference.
 By default, when the reference file contains several batch sizes, compare uses only the
 prompt IDs, batch sizes and slots present in both files. A missing width or
 slot is skipped, even if that prompt has a batch-one reference elsewhere.
-Check the number of pairs when the grids differ.
+If any candidate rows have no match, the terminal, Markdown and JSON show
+how many matched. For example, with sizes `1,2` versus `1,8`, even 100%
+agreement covers only solo answers. Use `--against-solo` to check the
+batches of eight. In JSON, compare `summary.n_pairs` with
+`summary.n_candidates`, the count after selection and before matching.
 
-The default comparison still shows matching pairs if the prompt file
-checksums or `--max-tokens` differ. The terminal, Markdown report and JSON
-`warnings` list show both values. Check the text behind each matching
-prompt ID and use the same token limit before attributing a change to batching.
+The Markdown header describes the reference run. If the backend, model
+or quantization labels differ, the terminal, Markdown and JSON `warnings`
+list show both values. Token IDs can mean different things across models.
+The default comparison also warns about different prompt file checksums
+or `--max-tokens`. Check the prompt text and token limit before attributing
+a change to batching.
 
 A reference file with a single batch size can serve other batch sizes. A batch-one
 baseline always uses slot zero. A larger reference batch must contain the

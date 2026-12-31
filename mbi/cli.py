@@ -828,6 +828,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         pairs,
         ref_manifest,
         cand_manifest,
+        n_candidates=len(candidate),
         controls={"reference": reference, "candidate": candidate},
         inputs=[args.reference, args.candidate],
         document=args.json,
@@ -843,6 +844,7 @@ def _emit(
     candidate_manifest: RunManifest | None = None,
     *,
     controls: dict[str, tuple[Generation, ...]],
+    n_candidates: int | None = None,
     inputs: Sequence[Path] = (),
     document: Path | None = None,
     plots: Path | None = None,
@@ -855,7 +857,7 @@ def _emit(
             raise ValueError("--plots requires a directory")
         outputs.extend(plot_paths(plots))
     _check_destinations(inputs, outputs)
-    summary = summarize(pairs)
+    summary = summarize(pairs, n_candidates=n_candidates)
     write_report_files(
         report,
         document,
@@ -867,7 +869,7 @@ def _emit(
     )
     if plots is not None:
         write_plots(plots, pairs)
-    for warning in comparison_warnings(manifest, candidate_manifest):
+    for warning in comparison_warnings(manifest, candidate_manifest, summary):
         print(f"warning: {warning}", file=sys.stderr)
     identical = summary.n_identical
     total = summary.n_pairs

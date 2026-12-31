@@ -199,6 +199,7 @@ def render_json(
     payload = {
         "summary": {
             "n_pairs": summary.n_pairs,
+            "n_candidates": summary.n_candidates,
             "comparison_basis": pairs[0].comparison_basis if pairs else None,
             "n_identical": summary.n_identical,
             "n_unique_prompts": summary.n_unique_prompts,
@@ -329,11 +330,28 @@ def _identical_line(summary: Summary) -> str:
     return f"- Identical: {rate}{pooled}"
 
 
-def comparison_warnings(reference: RunManifest | None, candidate: RunManifest | None) -> list[str]:
-    """Flag differences that can change answers even for matching prompt IDs."""
+def comparison_warnings(
+    reference: RunManifest | None, candidate: RunManifest | None, summary: Summary
+) -> list[str]:
+    """Flag partial matches and settings that can change the meaning of a comparison."""
     messages: list[str] = []
     if reference is None or candidate is None:
         return messages
+    if summary.n_candidates is not None and summary.n_pairs < summary.n_candidates:
+        coverage = f"Matched {summary.n_pairs}/{summary.n_candidates} candidate rows."
+        if summary.cells and all(cell.batch_size_cand == 1 for cell in summary.cells):
+            coverage += " Only solo candidate rows matched."
+        messages.append(f"{coverage} Check prompt IDs, batch sizes and slots.")
+    for name, left, right in (
+        ("Backend", reference.backend, candidate.backend),
+        ("Model", reference.model, candidate.model),
+        ("Quantization", reference.quantization, candidate.quantization),
+    ):
+        if left != right:
+            messages.append(
+                f"{name} differs (reference {left or 'unspecified'}, "
+                f"candidate {right or 'unspecified'})."
+            )
     if reference.prompts_sha256 != candidate.prompts_sha256:
         messages.append(
             "Prompt file SHA-256 differs "
@@ -355,7 +373,7 @@ def _report_warnings(
     manifest: RunManifest | None,
     candidate_manifest: RunManifest | None,
 ) -> list[str]:
-    messages = comparison_warnings(manifest, candidate_manifest)
+    messages = comparison_warnings(manifest, candidate_manifest, summary)
     if summary.small_sample_cells > 0:
         messages.append(
             f"small sample (n < {SMALL_SAMPLE_THRESHOLD}) in "

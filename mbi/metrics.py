@@ -91,6 +91,7 @@ class Summary:
     pooled_repeats_prompts: bool = False
     cells: tuple[CellMetric, ...] = ()
     small_sample_cells: int = 0
+    n_candidates: int | None = None
 
 
 def wilson_interval(
@@ -344,7 +345,8 @@ def summarize_repeat_controls(
     return tuple(summaries)
 
 
-def summarize(pairs: Sequence[PairMetric]) -> Summary:
+def summarize(pairs: Sequence[PairMetric], *, n_candidates: int | None = None) -> Summary:
+    """Summarize matched pairs, optionally counting selected rows before matching."""
     if len({pair.comparison_basis for pair in pairs}) > 1:
         raise ValueError("cannot pool comparisons with different token or text evidence")
     n_pairs = len(pairs)
@@ -372,6 +374,7 @@ def summarize(pairs: Sequence[PairMetric]) -> Summary:
         slowdown = cand_latency / ref_latency
     return Summary(
         n_pairs=n_pairs,
+        n_candidates=n_candidates,
         n_identical=n_identical,
         pct_identical=pct,
         divergence_hist=tuple(sorted(hist.items())),
