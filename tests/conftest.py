@@ -2,7 +2,9 @@
 
 import importlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import settings
@@ -62,3 +64,30 @@ def tiny_llama(tmp_path_factory: pytest.TempPathFactory) -> Path:
     model.set_dtype(mx.float16)
     importlib.import_module("mlx_lm.utils").save_model(path, model)
     return path
+
+
+@pytest.fixture
+def tiny_qwen() -> Iterator[Any]:
+    """Build a trainable Qwen2 and isolate the random state used by the test."""
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    mx = importlib.import_module("mlx.core")
+    qwen = importlib.import_module("mlx_lm.models.qwen2")
+    args = qwen.ModelArgs(
+        model_type="qwen2",
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        rms_norm_eps=1e-6,
+        vocab_size=128,
+        tie_word_embeddings=True,
+    )
+    high, low = mx.random.state[0].tolist()
+    try:
+        mx.random.seed(257)
+        yield qwen.Model(args)
+    finally:
+        mx.random.seed((high << 32) | low)

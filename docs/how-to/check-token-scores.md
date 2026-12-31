@@ -107,3 +107,36 @@ Each update must change the packed embedding and the first score vector on
 the same prompt. This catches a stale sampler even if its answer looks right.
 The equality check covers the two quantized scoring paths. It makes no
 claim about the FP32 training loss or gradient reproducibility.
+
+## Check the backward pass
+
+Run the same eight training examples five times per microbatch width.
+The test prints the number of FP32 gradient entries with different bits.
+
+```sh
+uv run --frozen --extra metal pytest -sm metal tests/test_backward_determinism.py
+```
+
+On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, repeating the full batch
+changed up to 615 of 312,448 entries in one run. The differences were in
+the tied embedding. The same token can occur in several rows, so its
+embedding gradient receives several floating-point additions.
+
+The opt-in [ordered embedding](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/examples/ordered_embedding.py)
+keeps the native forward lookup and tied readout. Its backward pass sorts
+token IDs stably, then uses `mx.segmented_mm` to sum each token's contributions
+in a fixed order. The extra sort and one reduction per vocabulary entry
+can be costly on large tables.
+
+| Microbatch width | Maximum changed entries on repeat, stock | Ordered | Ordered vs one full batch |
+| ---: | ---: | ---: | ---: |
+| 8 | 615 | 0 | 0 |
+| 4 | 155 | 0 | 161,766 |
+| 2 | 0 | 0 | 295,111 |
+| 1 | 0 | 0 | 295,415 |
+
+The first two counts compare each repeat to the first pass at the same
+width. Stock counts can vary. The final column compares the first pass
+at each width to the ordered width-eight run. Splitting a batch changes
+the shapes and the order of gradient accumulation. Keep the microbatch
+width fixed when reproducing an update.
