@@ -50,6 +50,51 @@ including resident model weights. Unsupported observations appear as `null` in J
 Use `--mode off` or `--mode on` for a single mode. Fake comparisons exercise the
 reporting path with zero installed operations.
 
+## Check a slowdown limit
+
+Add `--budget configs/perf-budget.toml` to a real backend comparison.
+The generation limit is 1.5 times stock for every requested batch size.
+For example, to time projection and attention changes together, run
+
+```sh
+uv run --frozen --extra metal mbi perf --backend mlx-lm \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --ops solo_qmm,unpad \
+  --compare --batch-sizes 8,32 --max-tokens 16 --repeats 15 \
+  --budget configs/perf-budget.toml --out runs/paired.json --report runs/paired.md
+```
+
+Read the selected operations and the 95% interval in the report. Each
+batch size uses the first prompt with the same ordered fillers on both
+sides. These timings cover one batch per size. Check additional prompts
+separately before drawing conclusions about a model.
+
+| Result | Meaning | Exit |
+| --- | --- | ---: |
+| `pass` | The entire interval is at or below the limit. | 0 |
+| `exceeded` | Even the lower endpoint exceeds the limit. | 3 |
+| `inconclusive` | The interval crosses the limit. Repeat on an idle machine with more pairs. | 4 |
+| `incomplete` | At least one trial emitted fewer tokens than requested. Check for early stops. | 4 |
+
+The command saves reports and raw timings before returning the verdict.
+Any exceeded limit takes precedence over an unresolved batch. Omit
+`--budget` to record measurements without a timing gate.
+
+## Check the worker projections without a checkpoint
+
+Run `uv run --frozen --extra metal python -m scripts.benchmark_qmm`.
+It checks the 32-row affine 4-bit schedule against stock at the same
+physical width. The two groups match Qwen2.5-0.5B's gate and up projections
+(48 calls at 896 to 4864) and attention outputs (24 calls at 896 to 896).
+Each call uses different resident weights. Both sides must first produce
+the same finite FP16 output bits. The 25 measured pairs alternate order
+and include dispatch and synchronization.
+
+CI and the nightly Metal job report these ratios against `qmm_tile32`.
+The runner may use a virtual GPU. Measure full generation and absolute
+latency on physical hardware. Changing either limit in
+`configs/perf-budget.toml` requires a PR with paired measurements, the
+hardware and software versions, and a reason for the change.
+
 ## vLLM-Metal
 
 Use an environment with vLLM-Metal installed and set `MODEL` to your local checkpoint directory.

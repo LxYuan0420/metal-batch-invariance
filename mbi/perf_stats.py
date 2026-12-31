@@ -102,12 +102,17 @@ def _median_interval_rank(repeats: int) -> int:
 
 def slowdown(off: Sequence[Trial], on: Sequence[Trial]) -> Slowdown:
     """Compare the ratios of matched repeats using an exact order-statistic interval."""
+    return paired_slowdown([a.elapsed_s for a in off], [b.elapsed_s for b in on])
+
+
+def paired_slowdown(off: Sequence[float], on: Sequence[float]) -> Slowdown:
+    """Compute the median fixed/stock ratio from positive paired times in the same unit."""
     if len(off) != len(on):
         raise ValueError("slowdown requires the same number of stock and invariant trials")
     repeats = len(off)
     if repeats < MIN_COMPARISON_REPEATS:
         raise ValueError(f"slowdown needs at least {MIN_COMPARISON_REPEATS} paired trials")
-    ratios = sorted(b.elapsed_s / a.elapsed_s for a, b in zip(off, on, strict=True))
+    ratios = sorted(b / a for a, b in zip(off, on, strict=True))
     rank = _median_interval_rank(repeats)
     return Slowdown(
         repeats=repeats,
