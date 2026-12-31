@@ -46,4 +46,5 @@ These checks run outside the vLLM-Metal worker and do not change its startup pol
 
 | Model | Operations | Measured scope |
 | --- | --- | --- |
+| [Weight formats](invariant-mode.md#check-weight-formats) | `qmm` or `solo_qmm` | 24 layouts |
 | [Qwen3 MoE](invariant-mode.md#check-qwen3-moe) | `moe` + `matmul` or `qmm` | Seeded, B=1 to 32 |

@@ -10,13 +10,18 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
-    from mbi.microbench.cost import CostCell
+    from mbi.microbench.cost import CostCell, ProjectionShape
 
 
 def _ordered(cells: Sequence[CostCell]) -> list[CostCell]:
     if not cells:
         raise ValueError("a projection cost report requires measured cells")
     return sorted(cells, key=lambda cell: cell.batch_size)
+
+
+def _operation(shape: ProjectionShape) -> str:
+    """Keep the original QMM label for affine measurements and older archives."""
+    return shape.op if shape.mode in (None, "affine") else f"{shape.op}/{shape.mode}"
 
 
 def render_cost(cells: Sequence[CostCell]) -> str:
@@ -65,7 +70,8 @@ def render_cost(cells: Sequence[CostCell]) -> str:
                 "dense" if shape.bits is None else f"{shape.bits}-bit, group {shape.group_size}"
             )
             lines.append(
-                f"| {cell.batch_size} | {shape.op} | {shape.k} x {shape.n} | {shape.dtype} | "
+                f"| {cell.batch_size} | {_operation(shape)} | {shape.k} x {shape.n} | "
+                f"{shape.dtype} | "
                 f"{'yes' if shape.bias else 'no'} | {weights} | {projection.calls} | "
                 f"{median(timing.stock_ms):.4f} | {median(timing.fixed_ms):.4f} |"
             )
@@ -77,7 +83,7 @@ def _step_cost(cell: CostCell, op: str | None) -> tuple[float, float]:
         return median(cell.step.stock_ms), median(cell.step.fixed_ms)
     stock = fixed = 0.0
     for projection in cell.projections:
-        if projection.shape.op == op:
+        if _operation(projection.shape) == op:
             stock += projection.calls * median(projection.timing.stock_ms)
             fixed += projection.calls * median(projection.timing.fixed_ms)
     return stock, fixed
@@ -88,7 +94,7 @@ def _cost_figure(cells: Sequence[CostCell]) -> Figure:
 
     rows = _ordered(cells)
     batches = [str(cell.batch_size) for cell in rows]
-    ops = sorted({p.shape.op for cell in rows for p in cell.projections})
+    ops = sorted({_operation(p.shape) for cell in rows for p in cell.projections})
     columns = len(ops) + 1
     figure = Figure(figsize=(4 * columns, 3.8), layout="constrained")
     figure.supxlabel("Batch size")

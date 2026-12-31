@@ -95,18 +95,22 @@ def test_trace_counts_repeated_shapes_but_separates_bias_and_quantization() -> N
     class Layer(dict[str, object]):
         weight = np.zeros((32, 64))
         bits = 4
-        group_size = 64
+        group_size = 32
+        mode = "affine"
 
     left, right, biased, tied = Layer(), Layer(), Layer(bias=True), Layer()
+    floating = Layer()
+    floating.mode = "mxfp4"
     inventory = _Inventory(2, {id(left): "0", id(right): "1", id(biased): "0"})
     first = np.zeros((2, 1, 64), dtype=np.float16)
     inventory.observe(left, "qmm", first)
-    for layer in (left, right, biased):
+    for layer in (left, right, biased, floating):
         inventory.observe(layer, "qmm", first.copy())
     inventory.observe(tied, "matmul", first)
-    plain, bias, dense = inventory.groups
-    assert plain == ProjectionShape("qmm", 64, 32, "float16", False, 4, 64)
-    assert bias.bias and dense.bits is None
+    plain, bias, mxfp4, dense = inventory.groups
+    assert plain == ProjectionShape("qmm", 64, 32, "float16", False, 4, 32, "affine")
+    assert mxfp4 == ProjectionShape("qmm", 64, 32, "float16", False, 4, 32, "mxfp4")
+    assert bias.bias and dense.bits is None and dense.mode is None
     assert inventory.groups[plain].counts == {"0": 2, "1": 1}
     assert inventory.groups[plain].calls[0][1] is first
     assert inventory.groups[plain].calls[-1][0] is right

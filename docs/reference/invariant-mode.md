@@ -6,19 +6,25 @@ quadrant: reference
 
 Use `VLLM_BATCH_INVARIANT=1 mbi run ...` to enable registered replacements for a measurement. The CLI accepts `1`, `true`, and `yes`, ignoring case and surrounding spaces. The same flag applies to `sweep`, `bench`, and `bisect`. Replay takes its mode from the source file.
 
-In Python, register each implementation on the module attribute that callers actually use. For example, a kernel package can register its quantized matmul on `mlx.core`:
+To try one fixed-row projection in Python, call the kernel directly.
 
 ```python
 import mlx.core as mx
-from mbi import invariant
+from mbi.kernels.quantized import invariant_qmm
 
-invariant.register("qmm", mx, "quantized_matmul", invariant_qmm, supports=supports_qmm)
-with invariant.use_invariant():
-    if invariant.supports("qmm", weight.shape, str(weight.dtype), "4bit"):
-        result = mx.quantized_matmul(x, weight, scales, biases, bits=4)
+x = mx.random.normal((33, 256), key=mx.random.key(2)).astype(mx.float16)
+weight = mx.random.normal((128, 256), key=mx.random.key(3)).astype(mx.float16)
+packed = mx.quantize(weight, group_size=64, bits=4)
+result = invariant_qmm(x, *packed, group_size=64, bits=4)
+solo = invariant_qmm(x[:1], *packed, group_size=64, bits=4)
+print(mx.array_equal(result[:1].view(mx.uint16), solo.view(mx.uint16)).item())
 ```
 
-The kernel package supplies `invariant_qmm` and `supports_qmm(shape, dtype, quant)`. The replacement owns dispatch for its supported inputs. Look up the function through the patched module. A reference imported directly before enabling still points to the original.
+The kernel calls `mx.quantized_matmul` internally. Replacing that function
+with `invariant_qmm` would call the replacement recursively. For model-level
+experiments, use [operator selection](#compare-projection-replacements).
+For custom implementations, register the attribute the caller looks up.
+A reference imported before enabling still points to the original.
 
 For the dense matmul benchmark, `supports` receives the shape `(M, N, K)`
 for an `(M, K) @ (K, N)` projection, dtype `"float16"` or `"bfloat16"`,
@@ -91,7 +97,7 @@ The experiment uses the stock greedy sampler throughout. Unset
 model and include the vocabulary projection when embeddings are tied.
 Input lookups stay unchanged.
 
-- `qmm` uses 16-row tiles for affine 4-bit and 8-bit projections.
+- `qmm` uses 16-row tiles for quantized weight projections.
 - `matmul` uses the fixed-order dense kernel. A linear bias is added after
   the projection, which can round differently from a fused bias.
 - `moe` orders tied experts by increasing ID and keeps a single row per
@@ -100,11 +106,21 @@ Input lookups stay unchanged.
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
   has no dense projection to replace. The default keeps attention native.
 - `solo_qmm` and `unpad` are explicit MLX-LM experiments on Qwen2, Qwen3,
-  dense Qwen3.5 and Llama. Choose either `qmm` or `solo_qmm` for affine
-  quantized projections. Both require 4-bit or 8-bit affine weights, group
-  sizes of 32, 64 or 128, and FP16 or BF16 scales.
+  dense Qwen3.5 and Llama. Choose either `qmm` or `solo_qmm` for quantized
+  projections. Both accept affine weights at 1, 2, 3, 4, 5, 6 or 8 bits
+  with groups of 32, 64 or 128, plus MXFP4, MXFP8 and NVFP4.
   `unpad` needs a full attention cache. It rejects
   Llama layers with a sliding window.
+
+### Check weight formats
+
+Run `uv run --frozen --extra metal python -m examples.quant_formats` on a Mac
+to check 24 weight layouts in FP16 and BF16 without downloading a model.
+The [format matrix](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/quant-formats-m2-max.md)
+compares a batch of 33 with the same rows run alone. It covers weight-only
+MLX projections. Models with activation-quantized or BitNet layers are
+excluded. The [vLLM-Metal startup checks](support-matrix.md) still
+limit quantized models to uniform affine 4-bit and 8-bit checkpoints.
 
 ### Check Qwen3 MoE
 

@@ -12,7 +12,7 @@ _lock = Lock()
 
 
 class SoloQMM:
-    """Keep MLX's native affine projection schedule for each request."""
+    """Keep MLX's native quantized projection schedule for each request."""
 
     def __init__(self) -> None:
         self._mx = import_module("mlx.core")
@@ -41,10 +41,11 @@ class SoloQMM:
                 x,
                 batched(layer.weight),
                 batched(layer.scales),
-                batched(layer.biases),
+                batched(layer.biases) if layer.biases is not None else None,
                 transpose=True,
                 group_size=layer.group_size,
                 bits=layer.bits,
+                mode=layer.mode,
             )
             return result + layer.bias if "bias" in layer else result
 

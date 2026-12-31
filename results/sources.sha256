@@ -20,6 +20,7 @@ e1a506807e3ac66daf63b67c422411ef0c9be1b2f8d332025e09971541276690  results/projec
 1ce01e5ea9af10a90bd4efaf4a0e68fa660333e0f48ea3cdab9a75197d18fe3e  results/projection-schedules/tile32.jsonl.gz
 88bdbfbc7cb29d17b1056dfcf7817c91e5b2f70f2346bc120b043659e2d1cf08  results/qmm-m2-max-mlx-0.32.4.json.gz
 5661d46edd151e7f814652c246a87b548d0bda29a91c2820b191fdeaa3a9a6c5  results/qsa-m2-max.json
+d289efc29ba5cfc7afea85be895f5722e9b88c7c3039eef2fdfedacdee65b0ba  results/quant-formats-m2-max.json.gz
 83f5ff4ecf742b3d8beee38f25b54aa6229f516f284cefccdccb33a861733e7b  results/rl-forward-m2-max-4bit.json.gz
 987bb3bf4b46f5f2c07849ff0c49f7f861e47271e28a9167de40f32ee36e6920  results/rl-forward-m2-max-8bit.json.gz
 a4aec6cd9ab41e52f88686039c1c8991724062ec76cb76a37eadf72fcad3994d  results/rl-parity-m2-max.json

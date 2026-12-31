@@ -20,6 +20,7 @@ class ProjectionShape:
     bias: bool
     bits: int | None
     group_size: int | None
+    mode: str | None = None
 
 
 @dataclass(frozen=True)

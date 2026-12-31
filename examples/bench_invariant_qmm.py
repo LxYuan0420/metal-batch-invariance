@@ -23,7 +23,7 @@ ROTATIONS = 3
 def compare(
     mx: Any, x: Any, packed: tuple[Any, ...], bits: int, comparison: Callable[..., Any] | None
 ) -> dict[str, Any]:
-    options = {"group_size": 64, "bits": bits}
+    options: dict[str, Any] = {"group_size": 64, "bits": bits}
     arms: dict[str, Callable[[Any], Any]] = {
         "stock": lambda rows: mx.quantized_matmul(rows, *packed, transpose=True, **options),
         "padded": lambda rows: invariant_qmm(rows, *packed, strategy="padded", **options),

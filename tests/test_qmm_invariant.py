@@ -1,4 +1,4 @@
-"""Exercise real affine projections across row counts, slot positions and weight formats."""
+"""Exercise quantized projections across row counts, slot positions and weight formats."""
 
 from __future__ import annotations
 
@@ -127,7 +127,19 @@ def test_recorded_qmm_dispatch_witness(mx: Any, arm: Any) -> None:
 
 
 @pytest.mark.parametrize("tile_rows", [16, 32])
-def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch, tile_rows: Literal[16, 32]) -> None:
+@pytest.mark.parametrize(
+    ("mode", "bits", "group"),
+    [
+        ("affine", 4, 64),
+        ("affine", 3, 32),
+        ("mxfp4", 4, 32),
+        ("mxfp8", 8, 32),
+        ("nvfp4", 4, 16),
+    ],
+)
+def test_packed_call_geometry(
+    monkeypatch: pytest.MonkeyPatch, tile_rows: Literal[16, 32], mode: str, bits: int, group: int
+) -> None:
     """Observe every underlying dispatch shape, including a noncontiguous tail."""
     from types import SimpleNamespace
 
@@ -135,14 +147,21 @@ def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch, tile_rows: Litera
 
     calls = []
 
-    def capture(block: np.ndarray, *weights: Any, **kwargs: Any) -> np.ndarray:
+    def capture(
+        block: np.ndarray,
+        weight: np.ndarray,
+        scales: np.ndarray,
+        biases: np.ndarray | None = None,
+        **kwargs: Any,
+    ) -> np.ndarray:
         assert block.flags.c_contiguous
-        assert all(left is right for left, right in zip(weights, packed, strict=True))
-        assert kwargs == {"transpose": True, "group_size": 64, "bits": 4}
+        assert weight is w and scales is scale and biases is bias
+        assert kwargs == {"transpose": True, "group_size": group, "bits": bits, "mode": mode}
         calls.append(block.copy())
         return block[:, :1]
 
     api = SimpleNamespace(
+        uint8=np.uint8,
         uint32=np.uint32,
         float16=np.float16,
         bfloat16=object(),
@@ -154,11 +173,15 @@ def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch, tile_rows: Litera
     )
     monkeypatch.setattr(quantized, "import_module", lambda _: api)
     x = np.arange(33 * 128, dtype=np.int32).astype(np.float16).reshape(33, 128)[:, ::2]
-    scales = np.ones((1, 1), dtype=np.float16)
-    packed = np.zeros((1, 8), dtype=np.uint32), scales, scales
+    w = np.zeros((1, x.shape[1] * bits // 32), dtype=np.uint32)
+    scale = np.ones((1, x.shape[1] // group), dtype=np.float16 if mode == "affine" else np.uint8)
+    bias = np.zeros_like(scale) if mode == "affine" else None
+    packed = (w, scale, bias) if bias is not None else (w, scale)
     for m in (0, 1, 16, 17, 32, 33):
         calls.clear()
-        out = invariant_qmm(x[:m], *packed, group_size=64, bits=4, tile_rows=tile_rows)
+        out = invariant_qmm(
+            x[:m], *packed, group_size=group, bits=bits, mode=mode, tile_rows=tile_rows
+        )
         np.testing.assert_array_equal(out, x[:m, :1])
         assert [block.shape for block in calls] == [(tile_rows, 64)] * (
             (m + tile_rows - 1) // tile_rows
@@ -167,28 +190,37 @@ def test_packed_call_geometry(monkeypatch: pytest.MonkeyPatch, tile_rows: Litera
             np.testing.assert_array_equal(calls[-1][m % tile_rows :], 0)
 
 
-def test_affine_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_qmm_contract_rejects_invalid_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
     from mbi.kernels import quantized
 
-    api = SimpleNamespace(uint32=np.uint32, float16=np.float16, bfloat16=object())
+    api = SimpleNamespace(uint8=np.uint8, uint32=np.uint32, float16=np.float16, bfloat16=object())
     monkeypatch.setattr(quantized, "import_module", lambda _: api)
     x = np.ones((1, 64), dtype=np.float16)
     w = np.zeros((2, 8), dtype=np.uint32)
     scale = np.ones((2, 1), dtype=np.float16)
     inputs: dict[str, Any] = dict(x=x, w=w, scales=scale, biases=scale, group_size=64, bits=4)
+    fp_scale = np.ones((2, 2), dtype=np.uint8)
+    fp: dict[str, Any] = dict(mode="mxfp4", group_size=32, scales=fp_scale, biases=None)
     cases: list[tuple[dict[str, Any], str]] = [
         ({"strategy": "unknown"}, "strategy"),
         ({"tile_rows": 17}, "tile_rows"),
-        ({"bits": 3}, "4 or 8"),
+        ({"bits": 7}, "unsupported QMM format"),
         ({"group_size": 16}, "group size"),
+        ({"mode": "unknown"}, "unsupported QMM format"),
+        (fp | {"bits": 8}, "unsupported QMM format"),
+        (fp | {"group_size": 64}, "group size"),
+        (fp | {"scales": fp_scale[:, :1]}, "one scale"),
+        (fp | {"scales": fp_scale.astype(np.float16)}, "uint8 scales and no biases"),
+        (fp | {"biases": fp_scale}, "uint8 scales and no biases"),
         ({"x": x[0]}, "two matrices"),
         ({"w": w[0]}, "two matrices"),
         ({"x": x[:, 1:]}, "input K"),
         ({"w": w[:, 1:]}, "input K"),
         ({"scales": scale.T}, "one scale"),
-        ({"biases": scale.T}, "one scale"),
+        ({"biases": None}, "one scale and one bias"),
+        ({"biases": scale.T}, "one scale and one bias"),
         ({"w": w.astype(np.int32)}, "uint32"),
         ({"x": x.astype(np.float32)}, "float16"),
         ({"scales": scale.astype(np.float32)}, "share a dtype"),

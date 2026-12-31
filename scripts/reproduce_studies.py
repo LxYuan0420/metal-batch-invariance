@@ -7,7 +7,9 @@ import math
 import struct
 from pathlib import Path
 
+from examples.quant_formats import DTYPES, INPUTS, OUTPUTS, ROWS
 from examples.rl.report import report
+from mbi.kernels.quantized import QMM_FORMATS
 from mbi.microbench.cost import CostCell, ProjectionCost, ProjectionShape
 from mbi.microbench.cost_report import render_cost
 from mbi.microbench.paired import PairedLatency
@@ -21,6 +23,23 @@ _TIMED_ROWS = {1, 32, 256}
 _REPEATS = 7
 _FORWARD_LIMIT = 64
 _FORWARD_ARMS = ("stock", "projection", "attention", "combined")
+
+
+def quant_formats(root: Path) -> list[str]:
+    """Rebuild the weight-only matrix from one complete set of Metal measurements."""
+    study = read_json(root / "quant-formats-m2-max.json.gz")
+    if study["shape"] != [ROWS, INPUTS, OUTPUTS]:
+        raise ValueError("unexpected quantized projection dimensions")
+    rows = []
+    for (mode, bits, group), row in zip(QMM_FORMATS, study["formats"], strict=True):
+        if (row["mode"], row["bits"], row["group"]) != (mode, bits, group):
+            raise ValueError("unexpected quantized format or group size")
+        counts = [row[dtype][op] for op in ("stock", "qmm", "solo_qmm") for dtype in DTYPES]
+        if any(type(n) is not int or not 0 <= n <= ROWS * OUTPUTS for n in counts):
+            raise ValueError("invalid projection mismatch count")
+        values = " | ".join(map(str, counts))
+        rows.append(f"| {mode} | {bits} | {group} | {values} |")
+    return rows
 
 
 def row_ops(root: Path) -> str:

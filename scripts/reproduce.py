@@ -17,6 +17,13 @@ from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
 
 EMBEDDED = {
+    "quant-formats-m2-max.md": (
+        Table(
+            "Mode | Bits | Group | Stock FP16 | Stock BF16 | Fixed FP16 | Fixed BF16 | "
+            "Solo FP16 | Solo BF16",
+            studies.quant_formats,
+        ),
+    ),
     "kv-reuse-m2-max.md": (
         Table(
             "Worker | KV dtype | Prefix caching | Reference | Cache hits | "
