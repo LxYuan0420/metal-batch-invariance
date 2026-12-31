@@ -106,15 +106,13 @@ def unpadded_attention(encoded: Sequence[Sequence[int]], module: str) -> Generat
         return
 
     mx = import_module("mlx.core")
-    attention: Any = import_module(module)
     batch_cache = import_module("mlx_lm.models.cache").BatchKVCache
-    owner = get_ident()
     left: list[int] = []
 
-    def attend(q: Any, k: Any, v: Any, *, cache: Any, scale: float, mask: Any) -> Any:
+    def attend(
+        native: Callable[..., Any], q: Any, k: Any, v: Any, *, cache: Any, scale: float, mask: Any
+    ) -> Any:
         nonlocal left
-        if get_ident() != owner:
-            return native(q, k, v, cache=cache, scale=scale, mask=mask)
         if not isinstance(cache, batch_cache):
             raise ValueError("unpad requires MLX-LM BatchKVCache")
         # BatchGenerator preserves insertion order and reserves the last prompt
@@ -132,18 +130,33 @@ def unpadded_attention(encoded: Sequence[Sequence[int]], module: str) -> Generat
             return native(q, k, v, cache=cache, scale=scale, mask=mask)
         return _attend(mx, native, q, k, v, cache, scale, mask, padding, prefill=prefill)
 
+    with attention_override(module, attend):
+        yield
+    if not left:
+        raise RuntimeError("unpad did not observe MLX-LM decode attention")
+
+
+@contextmanager
+def attention_override(module: str, attend: Callable[..., Any]) -> Generator[None]:
+    """Pass the original SDPA to a single synchronous experiment on the calling thread."""
+    attention: Any = import_module(module)
+    owner = get_ident()
+
+    def dispatch(*args: Any, **kwargs: Any) -> Any:
+        if get_ident() != owner:
+            return native(*args, **kwargs)
+        return attend(native, *args, **kwargs)
+
     # MLX-LM 0.32.2 calls a module binding rather than a per-layer callback.
     # Replace this hook when the attention modules accept an SDPA callable.
     if not _lock.acquire(blocking=False):
-        raise RuntimeError("another unpadded attention experiment is active")
+        raise RuntimeError("another attention experiment is active")
     try:
         native = attention.scaled_dot_product_attention
-        attention.scaled_dot_product_attention = attend
+        attention.scaled_dot_product_attention = dispatch
         try:
             yield
         finally:
             attention.scaled_dot_product_attention = native
     finally:
         _lock.release()
-    if not left:
-        raise RuntimeError("unpad did not observe MLX-LM decode attention")

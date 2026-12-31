@@ -22,6 +22,7 @@
 
 - Compare MLX-LM sampler and full-sequence scores with `python -m examples.rl_parity`. The report includes exact score counts, full-vocabulary KL and synchronized timings.
 - Use `mbi rl-check sampler.jsonl trainer.jsonl` to compare the probabilities assigned to the same tokens. Add `--plot ratios.png` to see which way they moved.
+- Replay solo decoding shapes in one uncached Qwen2 forward with `python -m examples.teacher_forward`. The M2 Max study checks 6,400 predictions each on 4-bit and 8-bit checkpoints.
 
 - Support expanded speculative verification rows in the fixed paged worker. Compare greedy n-gram and draft-model outputs with plain decoding using `python -m examples.spec_decode`.
 

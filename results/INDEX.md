@@ -39,7 +39,9 @@ also checks both detailed reports independently of the other studies.
 - [Prefix reuse](kv-reuse-m2-max.md) compares cold requests and two ways to fill
   the same cache blocks using [per-request differences](kv-reuse-m2-max.json).
 - [Sampler and full-sequence scores](rl-parity-m2-max.md) use the
-  [MLX-LM parity measurements](rl-parity-m2-max.json).
+  [MLX-LM parity measurements](rl-parity-m2-max.json) and
+  100-prompt forward comparisons ([4-bit](rl-forward-m2-max-4bit.json.gz),
+  [8-bit](rl-forward-m2-max-8bit.json.gz)).
 - [First changed token and block-zero differences](../docs/blog/finding-nondeterminism.md)
   use the short worker runs below and the [p003 traces](bisect-p003-m2-max.json).
 - [Worker subsets](worker-ablation/README.md) uses the four recorded runs for

@@ -1,5 +1,6 @@
 """Check that the offline rebuild detects changed inputs and changed publications."""
 
+import gzip
 import hashlib
 import json
 import shutil
@@ -10,6 +11,7 @@ from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
 from scripts.reproduce_engine import families, kv_reuse
 from scripts.reproduce_operators import qsa_schedules
+from scripts.reproduce_studies import teacher_forward
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,8 +113,11 @@ def test_mislabeled_columns_fail_even_when_numbers_match(snapshot: Path) -> None
 
 def _replace_source(source: Path, payload: object) -> None:
     """Re-pin the test input to exercise validation after the digest check."""
-    source.write_text(json.dumps(payload))
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    data = json.dumps(payload).encode()
+    if source.suffix == ".gz":
+        data = gzip.compress(data, mtime=0)
+    source.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
     manifest = source.parent / "sources.sha256"
     entries = manifest.read_text().splitlines()
     suffix = f"  results/{source.name}"
@@ -237,3 +242,42 @@ def test_family_report_rejects_duplicate_checkpoint_and_out_of_range_position(
     _replace_source(source, report)
     with pytest.raises(ValueError, match="invalid first_score"):
         families(snapshot)
+
+
+def test_teacher_forward_recounts_chosen_bits_and_excludes_stops(snapshot: Path) -> None:
+    source = snapshot / "rl-forward-m2-max-4bit.json.gz"
+    study = result_sources.read_json(source)
+    rows = study["rows"]
+    # Only the second prompt emits tokens. Signed zero differs before the larger gap.
+    for index, row in enumerate(rows):
+        scores = [-1.0, 0.0, -0.5] if index == 1 else []
+        row.update(token_ids=list(range(len(scores))), sampler=scores)
+        for result in row["arms"].values():
+            result.update(chosen=scores, exact_vectors=len(scores))
+    stock = rows[1]["arms"]["stock"]
+    stock.update(chosen=[-1.0, -0.0, -0.75], exact_vectors=0)
+    _replace_source(source, study)
+    report = teacher_forward(snapshot)
+    assert report[0] == "| 4-bit | Stock | 1/3 | 0/3 | 0.25 | p001 / 1 |"
+    assert "| 4-bit | Combined | 3/3 | 3/3 | 0 | — |" in report
+
+    stock["exact_vectors"] = 2
+    _replace_source(source, study)
+    with pytest.raises(ValueError, match="exact vector count"):
+        teacher_forward(snapshot)
+
+
+def test_teacher_forward_requires_complete_aligned_evidence(snapshot: Path) -> None:
+    source = snapshot / "rl-forward-m2-max-8bit.json.gz"
+    study = result_sources.read_json(source)
+    rows = study["rows"]
+    rows[0], rows[1] = rows[1], rows[0]
+    _replace_source(source, study)
+    with pytest.raises(ValueError, match="prompt corpus in order"):
+        teacher_forward(snapshot)
+
+    rows[0], rows[1] = rows[1], rows[0]
+    rows[0]["arms"]["attention"]["chosen"].append(-0.5)
+    _replace_source(source, study)
+    with pytest.raises(ValueError, match="one finite logprob"):
+        teacher_forward(snapshot)

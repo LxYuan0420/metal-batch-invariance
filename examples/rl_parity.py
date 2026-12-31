@@ -68,6 +68,13 @@ def teacher_inputs(
     return [row + [0] * (width - len(row)) for row in rows], spans
 
 
+def check_score_size(encoded: list[list[int]], sampling: Sampling, vocab_size: int) -> None:
+    """Keep a single full-vocabulary score tensor within the experiment's limit."""
+    width = max(map(len, encoded)) + sampling.max_tokens - 1
+    if len(encoded) * width * vocab_size > _MAX_SCORE_ELEMENTS:
+        raise ValueError("full vocabulary tensor exceeds 256 MiB, reduce batch size or max tokens")
+
+
 def measure(
     backend: MlxLmBackend, prompts: list[str], sampling: Sampling, *, enabled: bool
 ) -> Measurement:
@@ -75,9 +82,7 @@ def measure(
     mx = import_module("mlx.core")
     checkpoint, tokenizer, encoded = backend.generation_inputs(prompts)
     model = cast(_CausalModel, checkpoint)
-    width = max(map(len, encoded)) + sampling.max_tokens - 1
-    if len(encoded) * width * model.args.vocab_size > _MAX_SCORE_ELEMENTS:
-        raise ValueError("full vocabulary tensor exceeds 256 MiB, reduce batch size or max tokens")
+    check_score_size(encoded, sampling, model.args.vocab_size)
     if invariant.is_enabled():
         raise ValueError("start the parity comparison outside any active invariant scope")
     tokens: list[list[int]] = [[] for _ in encoded]
