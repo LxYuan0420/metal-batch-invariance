@@ -1,13 +1,13 @@
 import importlib.util
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from mbi import invariant
-from mbi.backends import vllm_metal
 from mbi.backends.vllm_metal import VllmMetalBackend, completion_from_output
 from mbi.cli import main
 from mbi.perf import run_perf
@@ -135,9 +135,53 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> _EngineCalls:
             seen.calls.append((prompts, params.values, use_tqdm))
             return [_Output() for _ in prompts]
 
-    monkeypatch.setattr(vllm_metal, "_vllm_symbols", lambda: (Engine, Params))
+    class MetalPlatform:
+        device_type = device_name = "cpu"
+
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=Engine, SamplingParams=Params))
+    monkeypatch.setitem(
+        sys.modules, "vllm.platforms", SimpleNamespace(current_platform=MetalPlatform())
+    )
+    monkeypatch.setitem(
+        sys.modules, "vllm_metal.platform", SimpleNamespace(MetalPlatform=MetalPlatform)
+    )
     monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
     return seen
+
+
+@pytest.mark.parametrize("installed", [True, False])
+def test_cpu_fallback_cannot_record_a_metal_run(
+    stub_engine: _EngineCalls,
+    installed: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class CpuPlatform:
+        device_type = device_name = "cpu"
+
+    monkeypatch.setitem(
+        sys.modules, "vllm.platforms", SimpleNamespace(current_platform=CpuPlatform())
+    )
+    if not installed:
+        monkeypatch.setitem(sys.modules, "vllm_metal.platform", None)
+    out = tmp_path / "run.jsonl"
+    args = [
+        "run",
+        "--backend",
+        "vllm-metal",
+        "--model",
+        "toy",
+        "--batch-sizes",
+        "1",
+        "--limit",
+        "1",
+    ]
+    assert main([*args, "--out", str(out)]) == 1
+    error = capsys.readouterr().err
+    assert "CpuPlatform" in error and "VLLM_PLUGINS" in error
+    assert not stub_engine.constructors
+    assert not out.exists()
 
 
 def test_recorded_environment_limits_reach_offline_engine(
