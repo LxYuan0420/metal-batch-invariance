@@ -172,8 +172,10 @@ def _planned(
     plan = layout.plan(offsets)
     segmented = partial(layout.segmented, offsets)
     parallel = _output(mx, segmented)
+    changes = _changed_words(parallel, reference).tolist()
     result: dict[str, Any] = dict(
-        exact_rows=int(np.count_nonzero(_changed_words(parallel, reference) == 0)),
+        exact_rows=changes.count(0),
+        changed_words_by_row=changes,
         row_splits=plan.splits,
         segment_lengths=[len(group) for group in plan.groups],
     )
@@ -199,8 +201,10 @@ def _direct(
         [_output(mx, partial(layout.fixed, single, 1)) for single in layout.singles]
     )
 
+    changes = _changed_words(direct, direct_solo).tolist()
     direct_result: dict[str, Any] = dict(
-        exact_rows=int(np.count_nonzero(_changed_words(direct, direct_solo) == 0)),
+        exact_rows=changes.count(0),
+        changed_words_by_row=changes,
         changed_vs_native_solo=int(_changed_words(direct, native_solo)[slot]),
         max_abs_vs_fp64=float(np.max(np.abs(direct[slot] - oracle))),
     )
@@ -274,10 +278,11 @@ def _measure(
             differences = _changed_words(pinned, native_solo)
             pinned_changes = int(differences[slot])
             pinned_neighbor = int(differences[1 - slot])
-        mismatch = target.view(np.uint32) != isolated.view(np.uint32)
-        changed = int(mismatch.sum())
+        native_changes = _changed_words(outputs, native_solo).tolist()
+        changed = native_changes[slot]
         first = None
         if changed:
+            mismatch = target.view(np.uint32) != isolated.view(np.uint32)
             head, channel = map(int, np.argwhere(mismatch)[0])
             first = dict(
                 head=head,
@@ -300,9 +305,9 @@ def _measure(
                 ]
             )
             request = _planned(mx, layout, isolated_requests, timing_pairs, offsets)
-            request["native_exact_rows"] = int(
-                np.count_nonzero(_changed_words(outputs, isolated_requests) == 0)
-            )
+            request_changes = _changed_words(outputs, isolated_requests).tolist()
+            request["native_exact_rows"] = request_changes.count(0)
+            request["native_changed_words_by_row"] = request_changes
             request["offsets"] = offsets
         measurements.append(
             dict(
@@ -316,7 +321,8 @@ def _measure(
                 splits=splits,
                 solo_splits=solo_splits,
                 changed_with_solo_splits=pinned_changes,
-                native_exact_rows=int(np.count_nonzero(_changed_words(outputs, native_solo) == 0)),
+                native_exact_rows=native_changes.count(0),
+                native_changed_words_by_row=native_changes,
                 changed_words=changed,
                 total_words=target.size,
                 max_abs_vs_solo=float(np.max(np.abs(target - isolated))),
@@ -358,13 +364,25 @@ def measure(*, timing_pairs: int = 0) -> dict[str, Any]:
     }
 
 
-def _comparisons(rows: list[dict[str, Any]]) -> Iterator[tuple[str, int, int, dict[str, Any]]]:
+def _comparisons(
+    rows: list[dict[str, Any]],
+) -> Iterator[tuple[str, int, dict[str, Any], dict[str, Any]]]:
+    """Pair native and planned results using the same isolation boundaries."""
     for row in rows:
         name, count = row["case"], row["rows"]
         if request := row["by_request"]:
-            yield f"{name} (requests)", count, request["native_exact_rows"], request
+            yield f"{name} (requests)", count, request, request
             name += " (single rows)"
-        yield name, count, row["native_exact_rows"], row["segmented"]
+        yield name, count, row, row["segmented"]
+
+
+def _first_change(schedule: str, changes: list[int]) -> str:
+    """Identify the first physical row that disagreed with its reference."""
+    for index, words in enumerate(changes):
+        if words:
+            unit = "word" if words == 1 else "words"
+            return f"   {schedule} row {index} ({words} {unit})"
+    return ""
 
 
 def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> int:
@@ -380,7 +398,8 @@ def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> in
     print(header)
     native_drift = planned_drift = 0
     for dtype, rows in report["results"].items():
-        for label, count, native, control in _comparisons(rows):
+        for label, count, observed, control in _comparisons(rows):
+            native = observed["native_exact_rows"]
             planned = control["exact_rows"]
             native_drift += count - native
             planned_drift += count - planned
@@ -390,6 +409,8 @@ def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> in
                 stock = control["native_peak_bytes"] / (1 << 20)
                 fixed = control["planned_peak_bytes"] / (1 << 20)
                 line += f"   {ratio:8.2f}x   {stock:.2f}/{fixed:.2f}"
+            line += _first_change("native", observed["native_changed_words_by_row"])
+            line += _first_change("planned", control["changed_words_by_row"])
             print(line.rstrip())
     print(f"Changed row comparisons: native {native_drift}, planned {planned_drift}")
     if planned_drift:
