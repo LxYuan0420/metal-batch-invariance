@@ -11,8 +11,8 @@
 - Median first divergence: 1
 - Max abs logprob: 0.5
 - Mean partial KL: 19.7828
-- Tokens/s reference: 4000
-- Tokens/s candidate: 4000
+- Target tokens/s reference: 4000
+- Target tokens/s candidate: 4000
 - Slowdown: 1
 - Warning: small sample (n < 100) in 5/5 physical cells; confidence intervals are wide
 - Warning: Some prompts repeat across cells. Use per-cell intervals for inference.

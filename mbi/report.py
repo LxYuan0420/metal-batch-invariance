@@ -153,8 +153,8 @@ def render_markdown(
         "n/a (backend does not return top-k)" if unavailable else _fmt(summary.mean_partial_kl)
     )
     lines.append(f"- Mean partial KL: {partial_kl}")
-    lines.append(f"- Tokens/s reference: {_fmt(summary.tokens_per_s_ref)}")
-    lines.append(f"- Tokens/s candidate: {_fmt(summary.tokens_per_s_cand)}")
+    lines.append(f"- Target tokens/s reference: {_fmt(summary.tokens_per_s_ref)}")
+    lines.append(f"- Target tokens/s candidate: {_fmt(summary.tokens_per_s_cand)}")
     lines.append(f"- Slowdown: {_fmt(summary.slowdown)}")
     for warning in warnings_list:
         lines.append(f"- Warning: {warning}")
@@ -261,6 +261,7 @@ def render_json(
             "median_first_divergence": summary.median_first_divergence,
             "max_abs_logprob": summary.max_abs_logprob,
             "mean_partial_kl": summary.mean_partial_kl,
+            "token_rate_scope": "target",
             "tokens_per_s_ref": summary.tokens_per_s_ref,
             "tokens_per_s_cand": summary.tokens_per_s_cand,
             "mean_latency_s_ref": summary.mean_latency_s_ref,
