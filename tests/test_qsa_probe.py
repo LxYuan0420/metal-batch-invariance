@@ -79,11 +79,11 @@ def test_qsa_rejects_invalid_arguments_before_loading_engine(tmp_path: Path) -> 
 
 
 def test_strict_probe_detects_signed_zero_in_neighbor_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    solo = np.zeros((2, 1, 1), dtype=np.float32)
+    solo = np.zeros((2, 1, 2), dtype=np.float32)
     batch = solo.copy()
-    batch[1] = -0.0
+    batch[1, 0, 0] = -0.0
     changes = probe._changed_words(batch, solo)
     assert changes.tolist() == [0, 1]
     with pytest.raises(ValueError, match="output shape"):
@@ -97,17 +97,20 @@ def test_strict_probe_detects_signed_zero_in_neighbor_only(
         changed_words=int(changes[0]),
         max_abs_vs_fp64=0,
         native_exact_rows=int(np.count_nonzero(changes == 0)),
-        direct={"exact_rows": 2},
-        segmented={"exact_rows": 2},
+        native_changed_words_by_row=changes.tolist(),
+        direct={"exact_rows": 2, "changed_words_by_row": [0, 0]},
+        segmented={"exact_rows": 2, "changed_words_by_row": [0, 0]},
     )
     evidence = {"split_override": "explicit", "results": {"float16": [row]}}
     out = tmp_path / "probe.json"
     monkeypatch.setattr(probe, "measure", lambda **kwargs: evidence)
     assert main(["qsa", "--out", str(out), "--require-invariant"]) == 1
     assert json.loads(out.read_text()) == evidence
+    assert "native row 1 (1 word)" in capsys.readouterr().out
     assert main(["qsa"]) == 0
-    row["segmented"]["exact_rows"] = 1
+    row["segmented"] = {"exact_rows": 1, "changed_words_by_row": [2, 0]}
     assert main(["qsa"]) == 1
+    assert "planned row 0 (2 words)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -154,10 +157,17 @@ def test_replay_tracks_request_pages_and_row_schedules(explicit: bool) -> None:
     assert mixed["by_request"]["row_splits"] == (2,) + (1,) * 31
     assert mixed["segmented"]["row_splits"][-1] == 2
     assert mixed["by_request"]["exact_rows"] == 32
+    assert mixed["native_changed_words_by_row"] == [1] + [0] * 30 + [1]
+    assert mixed["by_request"]["native_changed_words_by_row"] == [1] + [0] * 31
+    assert mixed["by_request"]["changed_words_by_row"] == [0] * 32
     assert short["changed_words"] == 0
+    assert short["native_changed_words_by_row"] == [0, 1]
     assert short["neighbor_changed_with_target_splits"] == 1
     assert short["native_exact_rows"] == 1
-    assert all(row["segmented"]["exact_rows"] == row["rows"] for row in rows)
+    for row in rows:
+        for schedule in ("direct", "segmented"):
+            assert row[schedule]["exact_rows"] == row["rows"]
+            assert row[schedule]["changed_words_by_row"] == [0] * row["rows"]
 
 
 @pytest.mark.metal

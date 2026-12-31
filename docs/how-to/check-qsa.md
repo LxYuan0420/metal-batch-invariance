@@ -33,6 +33,21 @@ is written before the verdict.
 python -m mbi qsa --timing-pairs 100 --out runs/qsa.json
 ```
 
+When a replay differs, the command names the first changed row for each
+schedule. For example, `native row 1 (2 words)` means two output values
+changed in the second query. Row numbers start at zero.
+
+In the JSON, `native_changed_words_by_row` and
+`segmented.changed_words_by_row` compare every query with its single-row
+replay. For a packed prefill, use `by_request.native_changed_words_by_row`
+and `by_request.changed_words_by_row` to keep each request intact.
+`direct.changed_words_by_row` uses the direct-write reference. The fields
+`changed_words` and `first_difference` describe only the target at `slot`.
+
+Equal counts can hide different rows. On an M2 Max with MLX 0.32.5,
+native BF16 matched 2 of 32 mixed queries in both comparisons. Rows 9
+and 13 matched by request. Rows 13 and 30 matched in single-row replay.
+
 The time ratio is the median paired planned/native latency. Timings include
 host planning, device indexing and synchronization. They exclude reference
 replays. Peak MiB measures extra MLX allocation above resident inputs per
