@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -148,7 +150,40 @@ EMBEDDED = {
         Table("Single replacement | IDs | Chosen | Solo IDs vs stock", engine.llama_subsets),
     ),
 }
+
+
+def history(root: Path) -> str:
+    """Group baseline placements by checkpoint, separately from timed worker runs."""
+    summary = reproduce_baseline.summary(root)
+    totals: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for row in summary["comparisons"]:
+        counts = totals[row["model"], row["quantization"]]
+        counts["pairs"] += row["pairs"]
+        counts["matches"] += row["identical_pairs"]
+    environments = {
+        (r["chip"], r["packages"]["mlx"]["version"], r["packages"]["vllm-metal"]["version"])
+        for r in summary["runtimes"]
+    }
+    if len(environments) != 1:
+        raise ValueError("baseline checkpoint totals require one chip and package set")
+    ((chip, mlx, metal),) = environments
+    baseline = {
+        "recorded_at": None,
+        "chip": chip,
+        "mlx": mlx,
+        "vllm_metal": metal,
+        "checkpoints": [
+            {"model": name, "weights": weights, **counts}
+            for (name, weights), counts in sorted(totals.items())
+        ],
+    }
+    return (
+        json.dumps({"baseline": baseline, "workers": engine.worker_history(root)}, indent=2) + "\n"
+    )
+
+
 REPORTS = {
+    "history/m2-max.json": history,
     "../docs/tutorials/rl-on-a-mac.svg": studies.training_chart,
     "row-ops-m2-max-mlx-0.32.4.md": studies.row_ops,
     "sdpa-m2-max-mlx-0.32.4.md": studies.sdpa,
@@ -186,6 +221,7 @@ def reproduce(root: Path, *, check: bool) -> list[Path]:
     }
     if not check:
         for path, text in changes.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
     return list(changes)
 

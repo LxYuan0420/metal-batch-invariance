@@ -1,0 +1,108 @@
+{
+  "baseline": {
+    "recorded_at": null,
+    "chip": "Apple M2 Max",
+    "mlx": "0.32.4",
+    "vllm_metal": "0.34.0",
+    "checkpoints": [
+      {
+        "model": "Qwen2.5-0.5B-Instruct",
+        "weights": "4bit",
+        "pairs": 1020,
+        "matches": 1018
+      },
+      {
+        "model": "Qwen2.5-0.5B-Instruct",
+        "weights": "8bit",
+        "pairs": 1020,
+        "matches": 1020
+      },
+      {
+        "model": "Qwen2.5-0.5B-Instruct",
+        "weights": "bf16",
+        "pairs": 1020,
+        "matches": 1020
+      },
+      {
+        "model": "Qwen2.5-3B-Instruct",
+        "weights": "4bit",
+        "pairs": 1020,
+        "matches": 973
+      },
+      {
+        "model": "Qwen2.5-3B-Instruct",
+        "weights": "8bit",
+        "pairs": 1020,
+        "matches": 979
+      },
+      {
+        "model": "Qwen2.5-3B-Instruct",
+        "weights": "bf16",
+        "pairs": 1020,
+        "matches": 1009
+      },
+      {
+        "model": "Qwen3.5-0.8B",
+        "weights": "4bit",
+        "pairs": 1020,
+        "matches": 1020
+      },
+      {
+        "model": "Qwen3.5-0.8B",
+        "weights": "8bit",
+        "pairs": 1020,
+        "matches": 1020
+      },
+      {
+        "model": "Qwen3.5-0.8B",
+        "weights": "bf16",
+        "pairs": 1020,
+        "matches": 1020
+      }
+    ]
+  },
+  "workers": [
+    {
+      "name": "Stock",
+      "recorded_at": "2026-12-30T14:19:35Z",
+      "chip": "Apple M2 Max",
+      "mlx": "0.32.4",
+      "vllm_metal": "0.34.0",
+      "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "batch": 32,
+      "pairs": 100,
+      "matches": 82,
+      "changed_solo": 0,
+      "seconds": 122.490793,
+      "time_vs_stock": 1.0
+    },
+    {
+      "name": "Fixed 16",
+      "recorded_at": "2026-12-30T14:26:35Z",
+      "chip": "Apple M2 Max",
+      "mlx": "0.32.4",
+      "vllm_metal": "0.34.0",
+      "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "batch": 32,
+      "pairs": 100,
+      "matches": 100,
+      "changed_solo": 11,
+      "seconds": 211.904815,
+      "time_vs_stock": 1.729965
+    },
+    {
+      "name": "Fixed 32 worker",
+      "recorded_at": "2026-12-30T15:01:28Z",
+      "chip": "Apple M2 Max",
+      "mlx": "0.32.4",
+      "vllm_metal": "0.34.0",
+      "model": "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
+      "batch": 32,
+      "pairs": 100,
+      "matches": 100,
+      "changed_solo": 11,
+      "seconds": 160.603888,
+      "time_vs_stock": 1.311151
+    }
+  ]
+}

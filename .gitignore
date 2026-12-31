@@ -24,6 +24,8 @@ runs/
 results/**
 !results/README.md
 !results/INDEX.md
+!results/history/
+!results/history/*.json
 !results/sources.sha256
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
