@@ -26,10 +26,12 @@ the JSON. See [the cancellation example and costs](../../docs/explanation/fixed-
 ## Measured outputs
 
 The [hosted capture](m1-virtual.json) comes from the
-[Metal CI job](https://github.com/LxYuan0420/metal-batch-invariance/actions/runs/53012808890/job/164146593804).
+[Metal CI job](https://github.com/LxYuan0420/metal-batch-invariance/actions/runs/53032780647/job/164213040187).
 It reported `Apple M1 (Virtual)` and `Apple Paravirtual device` with
-architecture `air64_v27`. All four original operators matched the M2 Max.
-This v1 capture predates the explicit query-key tree. The virtual
+architecture `air64_v27`. All five solo digests and all 15 batched
+placements matched the M2 Max. Both devices changed three stock dense
+words per placement relative to solo. Both attention paths were stable
+across slots, but their solo digests differ from each other. The virtual
 device does not establish which GPU ran the work on the host.
 
 | Chip | macOS | MLX | Operator | Words per row | Changed at first / middle / last | Solo vs M2 Max | Batched vs M2 Max |
@@ -38,6 +40,7 @@ device does not establish which GPU ran the work on the host.
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `dense.locked` | 896 | 0 / 0 / 0 | same | 3/3 |
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | same | 3/3 |
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `paged_decode.fixed` | 512 | 0 / 0 / 0 | same | 3/3 |
+| Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `paged_decode.canonical` | 512 | 0 / 0 / 0 | same | 3/3 |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.stock` | 896 | 3 / 3 / 3 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.locked` | 896 | 0 / 0 / 0 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | reference | reference |
