@@ -204,6 +204,40 @@ def test_invalid_sweep_sends_no_requests(
     assert not out.exists()
 
 
+@pytest.mark.parametrize(
+    ("mode", "choice", "count"),
+    [
+        ("standard", {"text": ""}, 0),
+        ("text", {"text": "partial"}, 1),
+        ("token-ids", {"text": "", "token_ids": []}, 0),
+    ],
+)
+def test_filtered_completion_aborts_run(
+    mode: str, choice: dict, count: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = {
+        "choices": [dict(choice, finish_reason="content_filter")],
+        "usage": {"completion_tokens": count},
+    }
+    out = tmp_path / "run.jsonl"
+    args = ["run", "--backend", "http", "--model", "local", "--http-mode", mode]
+    args.extend(["--limit", "1", "--batch-sizes", "1", "--out", str(out)])
+    with serve(lambda _: response) as url:
+        code = main([*args, "--base-url", url])
+    assert code == 2 and "content_filter" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_empty_stop_is_valid() -> None:
+    response = {
+        "choices": [{"text": "", "finish_reason": "stop"}],
+        "usage": {"completion_tokens": 0},
+    }
+    with serve(lambda _: response) as url:
+        (result,) = HttpBackend("local", base_url=url).generate(["x"], sampling=Sampling())
+    assert result.text == "" and result.output_count == 0
+
+
 def test_token_boundaries_and_text_equality_report_distinct_observations() -> None:
     def generation(text: str, pieces: tuple[str, ...] | None = None) -> Generation:
         comp = HttpCompletion((), (), (), text, pieces, 2 if pieces is None else None)

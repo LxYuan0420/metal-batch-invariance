@@ -93,6 +93,8 @@ def _parse(payload: object, mode: str) -> tuple[HttpCompletion, str | None]:
     if len(choices) != 1 or not isinstance(choices[0], dict):
         raise ValueError("expected a single completion choice")
     choice = choices[0]
+    if choice.get("finish_reason") == "content_filter":
+        raise ValueError("server withheld completion content (finish_reason=content_filter)")
     text = choice.get("text")
     if not isinstance(text, str):
         raise ValueError("expected completion text")
