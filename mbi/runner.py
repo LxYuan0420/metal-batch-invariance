@@ -18,13 +18,7 @@ from mbi.backends.base import (
     ReportsInvariant,
 )
 from mbi.backends.vllm_metal import VllmMetalBackend
-from mbi.batch import (
-    assemble_batch,
-    check_prompt_count,
-    slots_for,
-    validate_batch_sizes,
-    validate_limit,
-)
+from mbi.batch import assemble_batch, plan_batches
 from mbi.manifest import RunManifest, collect_manifest
 from mbi.prompts import PromptCorpus
 from mbi.store import write_run
@@ -49,16 +43,10 @@ def sweep(
     repeat_control: int = 0,
     bucket_length: int | None = None,
 ) -> tuple[Generation, ...]:
-    if repeat_control < 0:
-        raise ValueError("repeat_control must be nonnegative")
-    validate_limit(limit)
-    batch_sizes = validate_batch_sizes(batch_sizes)
-    largest = max(batch_sizes)
-    check_prompt_count(prompts, largest)
-    placements = [(size, slots_for(slot_spec, size)) for size in batch_sizes]
+    placements = plan_batches(prompts, batch_sizes, slot_spec, limit, repeat_control)
     targets = tuple(prompts if limit is None else prompts[:limit])
     if isinstance(backend, PreparesSweep):
-        backend.prepare(largest, sampling)
+        backend.prepare(max(batch_sizes), sampling)
     records: list[Generation] = []
     for batch_size, slots in placements:
         for prompt in targets:

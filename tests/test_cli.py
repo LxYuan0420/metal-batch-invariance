@@ -20,6 +20,19 @@ def test_run_requires_a_readable_nonempty_prompt_file(
     assert not out.exists()
 
 
+def test_invalid_slot_precedes_mlx_model_selection(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_open(*args: object, **kwargs: object) -> None:
+        pytest.fail("opening the backend can load the checkpoint when --ops is set")
+
+    monkeypatch.setattr("mbi.cli.open_backend", unexpected_open)
+    args = ["run", "--backend", "mlx-lm", "--model", "local", "--ops", "matmul"]
+    args += ["--batch-sizes", "1,4", "--slots", "4", "--out", str(tmp_path / "out.jsonl")]
+    assert main(args) == 2
+    assert "slot out of range" in capsys.readouterr().err
+
+
 def test_run_writes_a_diverging_sweep(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     prompts = tmp_path / "prompts.jsonl"
     prompts.write_text(dumps_prompts(build_prompts(5)), encoding="utf-8")

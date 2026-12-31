@@ -120,6 +120,8 @@ def test_detect_version_drift_reports_each_changed_package() -> None:
         ("batch_sizes", [1.5], "positive integers"),
         ("batch_sizes", [True], "positive integers"),
         ("batch_sizes", ["1"], "positive integers"),
+        ("slots", "2", "slot out of range"),
+        ("slots", 0, "slots must be a string"),
         ("limit", -1, "limit must be positive"),
         ("limit", 1.5, "limit"),
         ("limit", "1", "limit"),
