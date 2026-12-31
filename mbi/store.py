@@ -77,7 +77,7 @@ def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
         if kind == "manifest":
             if manifest is not None:
                 raise ValueError(f"{path}:{line_no} repeats the manifest")
-            manifest = _manifest_from(raw)
+            manifest = parse_manifest(raw)
         elif kind == "generation":
             records.append(_generation_from(raw))
         else:
@@ -165,7 +165,8 @@ def _generation_json(record: Generation) -> dict[str, object]:
     }
 
 
-def _manifest_from(raw: Mapping[str, object]) -> RunManifest:
+def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
+    """Decode the versioned header shared by runs and exported token scores."""
     schema_version = _validated_schema_version(_required(raw, "schema_version"))
     sampling_raw = _required(raw, "sampling")
     if not isinstance(sampling_raw, dict):

@@ -21,6 +21,7 @@
 - Run `mbi sweep configs/kv.toml --out runs/kv` to check greedy results after prefix reuse. The sweep verifies the number of cached tokens and reports unsupported FP8 KV configurations.
 
 - Compare MLX-LM sampler and full-sequence scores with `python -m examples.rl_parity`. The report includes exact score counts, full-vocabulary KL and synchronized timings.
+- Use `mbi rl-check sampler.jsonl trainer.jsonl` to compare the probabilities assigned to the same tokens. Add `--plot ratios.png` to see which way they moved.
 
 - Support expanded speculative verification rows in the fixed paged worker. Compare greedy n-gram and draft-model outputs with plain decoding using `python -m examples.spec_decode`.
 

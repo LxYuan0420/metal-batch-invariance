@@ -22,6 +22,7 @@ nav:
       - Run a sweep: how-to/run-a-sweep.md
       - Read a report: how-to/read-a-report.md
       - Measure performance: how-to/measure-performance.md
+      - Compare sampler and trainer scores: how-to/check-token-scores.md
       - Check Qwen sparse attention: how-to/check-qsa.md
       - Add a backend: how-to/add-a-backend.md
       - Add a kernel: how-to/add-a-kernel.md
