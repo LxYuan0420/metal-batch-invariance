@@ -12,6 +12,9 @@ from __future__ import annotations
 
 __all__ = ["kv_chunks", "tile_spans"]
 
+# One Apple GPU SIMD group owns a dot product, independent of the batch and chip.
+SPLIT_K_LANES = 32
+
 
 def tile_spans(rows: int, tile: int) -> tuple[tuple[int, int], ...]:
     """Return half-open row tiles, padding only the last tile to its full width."""
