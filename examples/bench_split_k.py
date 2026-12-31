@@ -28,18 +28,16 @@ def compare(
     projections: dict[str, Callable[[Any], Any]],
     target: str,
     repeats: int,
+    baselines: tuple[str, ...],
 ) -> None:
     """Count changed FP16 words in first, middle and last rows against each solo call."""
     m = x.shape[0]
     mx.eval(x)
     candidate = projections[target]
-    names = ("stock", "tile16") if target == "tile32" else ("stock", "locked")
-    if target == "split_k" and kind == "q4":
-        names += ("tile16",)
-    baselines = {name: projections[name] for name in names}
     slots = sorted({0, m // 2, m - 1})
     changed = {}
-    for name, project in (*baselines.items(), (target, candidate)):
+    for name in (*baselines, target):
+        project = projections[name]
         batch = project(x)
         if batch.shape != (m, n) or batch.dtype != x.dtype:
             raise ValueError(f"invalid {kind} {name} output at {m=} {n=}")
@@ -53,9 +51,9 @@ def compare(
         if name != "stock" and changed[name]:
             raise ValueError(f"{kind} {name} changed at {m=} {n=}")
 
-    for name, baseline in baselines.items():
+    for name in baselines:
         samples = measure_group(
-            [partial(baseline, x)],
+            [partial(projections[name], x)],
             [partial(candidate, x)],
             evaluate=mx.eval,
             synchronize=mx.synchronize,
@@ -78,6 +76,7 @@ def bench_width(mx: Any, n: int, target: str, repeats: int) -> None:
     options: dict[str, Any] = {"bits": 4, "group_size": 64}
     packed = mx.quantize(weight, **options)
     mx.eval(pool, right, *packed)
+    baselines = ("stock", "tile16") if target == "tile32" else ("stock", "locked")
     for m in BATCHES:
         x = pool[:m]
         compare(
@@ -94,6 +93,7 @@ def bench_width(mx: Any, n: int, target: str, repeats: int) -> None:
             },
             target,
             repeats,
+            baselines,
         )
         compare(
             mx,
@@ -109,6 +109,7 @@ def bench_width(mx: Any, n: int, target: str, repeats: int) -> None:
             },
             target,
             repeats,
+            (*baselines, "tile16") if target == "split_k" else baselines,
         )
 
 
