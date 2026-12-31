@@ -45,6 +45,40 @@ Changing the primer batch changed two of 20 sequences on an M2 Max.
 The invariant worker matched all 20 for these short prompts.
 [Measurements, limitations and rerun instructions](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/kv-reuse-m2-max.md)
 
+## TurboQuant decode on vLLM-Metal
+
+Run `python -m examples.turboquant` from this checkout in a vLLM-Metal
+environment with the native TurboQuant operators. No model weights are
+needed. The command writes `runs/turboquant.json` and fails if the fixed
+decoder changes a request's output bits.
+
+On an M2 Max with MLX 0.32.5 and [vLLM-Metal 31d4205a](https://github.com/vllm-project/vllm-metal/tree/31d4205a09b9822a03a106f81095bc002d5d2159),
+a 128-token request changed when its neighbor grew from 128 to 129 tokens.
+The native FP16 `q8_0`/3-bit dispatch went from one partition to two.
+The [writer](https://github.com/vllm-project/vllm-metal/blob/31d4205a09b9822a03a106f81095bc002d5d2159/vllm_metal/metal/kernels_v2/turboquant.metal#L330-L434)
+computes key ranges and rotated value RMS per token and KV head, in groups
+of 32 channels. Packed keys, values, scales and zero points matched byte
+for byte with and without the neighbor.
+
+| Target compared with its own solo run | Native changes | Fixed changes |
+| --- | ---: | ---: |
+| Beside 128 tokens | 0/90 | 0/90 |
+| Before 129 tokens | 90/90 | 0/90 |
+| After 129 tokens | 90/90 | 0/90 |
+
+The 90 cases cover nine key names including aliases, five value widths
+and FP16/BF16. Each uses 16 query heads, two KV heads, 128 channels and
+16-token pages. For `q8_0` keys and 3-bit values, both decoders had
+about 0.026 root mean square error against uncompressed fixed attention.
+The median native and fixed times over 30 alternating pairs were 0.335
+and 0.342 ms in FP16, and 0.365 and 0.322 ms in BF16. These short calls
+include host setup and synchronization. They exclude cache writes.
+
+`mbi.kernels.turboquant.fixed_turboquant_decode` expands the referenced
+blocks and reduces each request in fixed 512-token chunks. The temporary
+uncompressed buffers grow with the batch's live context. This is an
+operator experiment. The invariant worker still requires uncompressed KV.
+
 ## HTTP completions
 
 ```sh
