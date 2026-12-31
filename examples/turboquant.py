@@ -62,7 +62,11 @@ def _native(
     tq = import_module("vllm_metal.attention.caches.turboquant")
     ops = import_module("vllm_metal.metal").get_ops()
     count = len(lengths)
-    return ops.turboquant_paged_attention_primitive(
+    # vLLM-Metal 0.34.0 routes compressed caches through the shared operator.
+    decode = getattr(ops, "turboquant_paged_attention_primitive", None)
+    if decode is None:
+        decode = partial(ops.paged_attention_primitive, use_turboquant=True)
+    return decode(
         q,
         cache.keys,
         cache.values,
@@ -79,7 +83,7 @@ def _native(
         cache.value_scales,
         cache.key_zeros,
         tq.get_v_centroids(bits),
-        mode,
+        quant_type=mode,
         v_bits=bits,
         num_decode_requests=count,
         num_decode_tokens=count,

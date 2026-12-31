@@ -48,3 +48,17 @@ These checks run outside the vLLM-Metal worker and do not change its startup pol
 | --- | --- | --- |
 | [Weight formats](invariant-mode.md#check-weight-formats) | `qmm` or `solo_qmm` | 24 layouts |
 | [Qwen3 MoE](invariant-mode.md#check-qwen3-moe) | `moe` + `matmul` or `qmm` | Seeded, B=1 to 32 |
+
+## Attention operator experiments
+
+[Compare attention operators](backend-support.md#compare-attention-operators)
+on the same inputs in isolation and in batches. These checks do not
+enable new model families in the worker.
+
+| Operator | Native changes | Fixed changes |
+| --- | ---: | ---: |
+| Multi-head latent attention (MLA) | 106/248 | 0/248 |
+| Sliding windows of 256 and 4,096 tokens | 150/496 | 0/496 |
+| Full attention up to 16,384 tokens | 88/248 | 0/248 |
+| Gated delta network (GDN) convolution and history | 0/32 | Native retained |
+| GDN recurrent output and state | 0/32 | Native retained |
