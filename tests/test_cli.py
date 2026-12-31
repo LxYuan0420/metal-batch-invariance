@@ -310,6 +310,39 @@ def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> Non
         assert all(cell["batch_size_ref"] == cell["batch_size_cand"] for cell in result["cells"])
 
 
+def test_compare_discloses_unmatched_batches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reference, candidate = tmp_path / "ref.jsonl", tmp_path / "cand.jsonl"
+    report, output = tmp_path / "report.md", tmp_path / "report.json"
+    options = ["run", "--slots", "0", "--limit", "2", "--batch-sizes"]
+    assert main([*options, "1,2", "--out", str(reference)]) == 0
+    assert main([*options, "1,8", "--diverge-at", "0", "--out", str(candidate)]) == 0
+    args = [
+        "compare",
+        str(reference),
+        str(candidate),
+        "--report",
+        str(report),
+        "--json",
+        str(output),
+    ]
+    assert main(args) == 0
+    result = json.loads(output.read_bytes())
+    assert result["summary"]["n_identical"] == result["summary"]["n_pairs"] == 2
+    assert result["summary"]["n_candidates"] == 4
+    (warning,) = [msg for msg in result["warnings"] if "Matched 2/4 candidate" in msg]
+    assert "Only solo" in warning
+    assert warning in capsys.readouterr().err
+    assert warning in report.read_text()
+
+    assert main([*args, "--against-solo"]) == 0
+    result = json.loads(output.read_bytes())
+    assert result["summary"]["n_candidates"] == result["summary"]["n_pairs"] == 2
+    assert result["summary"]["n_identical"] == 0
+    assert not capsys.readouterr().err
+
+
 def test_compare_warns_on_different_inputs_without_dropping_pairs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -319,7 +352,9 @@ def test_compare_warns_on_different_inputs_without_dropping_pairs(
     options = ["run", "--batch-sizes", "1", "--limit", "2", "--prompts", str(prompts)]
     for path, size, tokens in ((first, 2, "1"), (second, 3, "2")):
         prompts.write_text(dumps_prompts(build_prompts(size)))
-        assert main([*options, "--max-tokens", tokens, "--out", str(path)]) == 0
+        assert (
+            main([*options, "--model", path.stem, "--max-tokens", tokens, "--out", str(path)]) == 0
+        )
     args = ["--report", str(report), "--json", str(output)]
     assert main(["compare", str(first), str(second), *args]) == 0
     result = json.loads(output.read_bytes())
@@ -328,6 +363,7 @@ def test_compare_warns_on_different_inputs_without_dropping_pairs(
     stderr = capsys.readouterr().err
     left, right = (read_run(path)[0].prompts_sha256 for path in (first, second))
     for detail in (
+        "reference first, candidate second",
         f"reference {left}, candidate {right}",
         "reference 1, candidate 2",
     ):
@@ -339,7 +375,9 @@ def test_compare_warns_on_different_inputs_without_dropping_pairs(
     assert not capsys.readouterr().err
 
 
-def test_compare_against_solo_uses_only_the_selected_rows(tmp_path: Path) -> None:
+def test_compare_against_solo_uses_only_the_selected_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     stock = tmp_path / "stock.jsonl"
     candidate = tmp_path / "candidate.jsonl"
     options = ["run", "--batch-sizes", "1,4", "--slots", "0,last", "--repeat-control", "1"]
@@ -351,6 +389,8 @@ def test_compare_against_solo_uses_only_the_selected_rows(tmp_path: Path) -> Non
     assert main(["compare", str(stock), str(candidate), *args]) == 0
     result = json.loads(output.read_bytes())
     assert result["summary"]["n_pairs"] == result["summary"]["n_identical"] == 4
+    assert result["summary"]["n_candidates"] == 4
+    assert not capsys.readouterr().err
     assert [(c["batch_size_ref"], c["batch_size_cand"], c["slot"]) for c in result["cells"]] == [
         (1, 4, 0),
         (1, 4, 3),

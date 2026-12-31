@@ -132,6 +132,8 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
 def test_write_report_warns_only_about_mismatched_settings(tmp_path: Path) -> None:
     reference, _ = read_run(Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl")
     for candidate, field in (
+        (replace(reference, backend="mlx-lm"), "Backend"),
+        (replace(reference, quantization="4-bit"), "Quantization"),
         (replace(reference, prompts_sha256="0" * 64), "SHA-256"),
         (replace(reference, sampling=Sampling(max_tokens=2)), "--max-tokens"),
     ):
