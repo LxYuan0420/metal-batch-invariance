@@ -15,21 +15,24 @@ from typing import Any
 _TWO_PASS = 1024
 _VECTOR_WIDTHS = (64, 96, 128, 256)
 _MAX_GQA = 32
+_ELEMENTS = 4  # Share the source position across adjacent channels in every supported width.
 _THREADS = 128
 
 _SOURCE = """
     const uint b = thread_position_in_grid.z;
     const uint h = thread_position_in_grid.y;
-    const uint t = thread_position_in_grid.x / D;
-    const uint i = thread_position_in_grid.x % D;
+    const uint t = thread_position_in_grid.x / (D / C);
+    const uint i = (thread_position_in_grid.x % (D / C)) * C;
     const uint length = k_shape[2];
     const size_t head = size_t(b) * k_shape[1] + h;
     const size_t offset = (head * length + t) * D + i;
     uint src = t + uint(left[b * left_strides[0]]);
     if (src >= length) src -= length;
 
-    kk[offset] = k[b*k_strides[0] + h*k_strides[1] + src*k_strides[2] + i*k_strides[3]];
-    vv[offset] = v[b*v_strides[0] + h*v_strides[1] + src*v_strides[2] + i*v_strides[3]];
+    for (uint j = 0; j < C; ++j) {
+        kk[offset+j] = k[b*k_strides[0] + h*k_strides[1] + src*k_strides[2] + (i+j)*k_strides[3]];
+        vv[offset+j] = v[b*v_strides[0] + h*v_strides[1] + src*v_strides[2] + (i+j)*v_strides[3]];
+    }
     if (i == 0 && h == 0)
         mm[b * length + t] = mask[b*mask_strides[0] + src*mask_strides[3]];
 """
@@ -65,8 +68,8 @@ def align(k: Any, v: Any, mask: Any, left: Any) -> tuple[Any, Any, Any]:
     batch, heads, length, width = k.shape
     keys, values, rotated = _kernel()(
         inputs=[k, v, mask, left],
-        template=[("D", width)],
-        grid=(length * width, heads, batch),
+        template=[("D", width), ("C", _ELEMENTS)],
+        grid=(length * width // _ELEMENTS, heads, batch),
         threadgroup=(_THREADS, 1, 1),
         output_shapes=[k.shape, v.shape, mask.shape],
         output_dtypes=[k.dtype, v.dtype, mask.dtype],

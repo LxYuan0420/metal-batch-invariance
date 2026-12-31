@@ -14,7 +14,15 @@ from mbi import invariant
 from mbi.backends.base import Backend, PreparesSweep, ReportsInvariant
 from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.batch import assemble_batch
-from mbi.perf_stats import MIN_COMPARISON_REPEATS, PerfSummary, Slowdown, Trial, slowdown, summarize
+from mbi.perf_stats import (
+    MIN_COMPARISON_REPEATS,
+    PerfSummary,
+    Slowdown,
+    Trial,
+    after_first_slowdown,
+    slowdown,
+    summarize,
+)
 from mbi.types import Completion, Prompt, Sampling
 
 
@@ -59,6 +67,7 @@ class ModeResult:
 class Comparison:
     batch_size: int
     slowdown: Slowdown
+    after_first_slowdown: Slowdown | None = None
 
 
 @dataclass(frozen=True)
@@ -185,5 +194,7 @@ def run_perf(
             rows = tuple(trials[size, key])
             results.append(ModeResult(key, size, operations[key], rows, summarize(rows)))
         if mode == "compare":
-            comparisons.append(Comparison(size, slowdown(trials[size, "off"], trials[size, "on"])))
+            off, on = trials[size, "off"], trials[size, "on"]
+            after = after_first_slowdown(off, on, batch_size=size, max_tokens=sampling.max_tokens)
+            comparisons.append(Comparison(size, slowdown(off, on), after))
     return PerfRun(backend.name, model, warmups, sampling, tuple(results), tuple(comparisons))

@@ -105,6 +105,27 @@ def slowdown(off: Sequence[Trial], on: Sequence[Trial]) -> Slowdown:
     return paired_slowdown([a.elapsed_s for a in off], [b.elapsed_s for b in on])
 
 
+def after_first_slowdown(
+    off: Sequence[Trial], on: Sequence[Trial], *, batch_size: int, max_tokens: int
+) -> Slowdown | None:
+    """Compare remaining wall time only when every pair completed the requested work."""
+    if max_tokens <= 1:
+        return None
+    stock: list[float] = []
+    active: list[float] = []
+    for arm, times in ((off, stock), (on, active)):
+        for trial in arm:
+            first = trial.first_token_s
+            if (
+                first is None
+                or first >= trial.elapsed_s
+                or trial.output_tokens != batch_size * max_tokens
+            ):
+                return None
+            times.append(trial.elapsed_s - first)
+    return paired_slowdown(stock, active)
+
+
 def paired_slowdown(off: Sequence[float], on: Sequence[float]) -> Slowdown:
     """Compute the median fixed/stock ratio from positive paired times in the same unit."""
     if len(off) != len(on):

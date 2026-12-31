@@ -16,7 +16,7 @@ from mbi.microbench.cost_report import render_cost
 from mbi.microbench.paired import PairedLatency
 from mbi.microbench.row_report import render_row_report
 from mbi.microbench.sdpa_report import render_table
-from mbi.perf_stats import paired_slowdown
+from mbi.perf_stats import Slowdown, Trial, after_first_slowdown, slowdown
 from mbi.prompts import PROMPT_COUNT, parse_prompts
 from scripts.result_sources import read_json, verify_source
 
@@ -58,18 +58,27 @@ def _timings(samples: dict[str, list[float]]) -> PairedLatency:
     return PairedLatency(tuple(samples["stock_ms"]), tuple(samples["fixed_ms"]))
 
 
+def _interval(value: Slowdown) -> str:
+    return f"{value.ratio:.3f}\u00d7 ({value.ci_low:.3f}\u2013{value.ci_high:.3f})"
+
+
 def solo_generation(root: Path) -> list[str]:
     """Recompute generation ratios from complete, matched pairs at each length."""
     rows = []
     for cell in read_json(root / "solo-decode-m2-max.json")["generation"]:
-        old = f"{_timings(cell['original']).median_ratio:.3f}\u00d7" if "original" in cell else "—"
-        indexed = _timings(cell["indexed"]).median_ratio
-        times = _timings(cell["current"])
-        ratio = paired_slowdown(times.stock_ms, times.fixed_ms)
+        earlier = [
+            f"{_timings(cell[key]).median_ratio:.3f}\u00d7" if key in cell else "—"
+            for key in ("original", "indexed", "tiled")
+        ]
+        batch, tokens = cell["batch"], cell["tokens"]
+        off, on = ([Trial(**trial) for trial in cell["current"][arm]] for arm in ("off", "on"))
+        after = after_first_slowdown(off, on, batch_size=batch, max_tokens=tokens)
+        if after is None:
+            raise ValueError("solo decode requires complete first-token and total timings")
+        label = f"{batch} {cell['order']}" if "order" in cell else str(batch)
         rows.append(
-            f"| {cell['batch']} | {cell['tokens']} | {old} | {indexed:.3f}\u00d7 "
-            f"| {ratio.ratio:.3f}\u00d7 "
-            f"| {ratio.ci_low:.3f}\u2013{ratio.ci_high:.3f}\u00d7 |"
+            f"| {label} | {tokens} | {' | '.join(earlier)} | "
+            f"{_interval(slowdown(off, on))} | {_interval(after)} |"
         )
     return rows
 

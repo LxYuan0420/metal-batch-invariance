@@ -248,10 +248,13 @@ values before one native attention call. The cache and request order
 stay unchanged. At 1,024 keys and above, MLX can switch to a different
 reduction. Unequal rows then use separate calls.
 
-At batch 32 on the M2 Max, 4-bit Qwen2.5-0.5B-Instruct took 1.02× stock
-time for 16 tokens and 1.46× for 64. At 128 tokens it still exceeded
-the 1.5× budget (1.75×). Batch 8 stayed within budget at all three
-lengths. Check the length you deploy.
+At batch 32 on the M2 Max, 4-bit Qwen2.5-0.5B-Instruct took 0.97× stock
+time for 16 tokens and 1.32× for 64. At 128 tokens it took 1.48× with
+batch 8 first and 1.49× with batch 32 first. A separate batch-32 run
+was inconclusive at 1.54×.
+Batch 8 stayed within the 1.5× budget at all three lengths. Check the
+[time after the first token](../how-to/measure-performance.md#did-a-faster-first-token-hide-a-slower-continuation)
+before extrapolating to longer answers.
 See the [paired timings and projection costs](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/solo-decode-m2-max.md).
 
 On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a

@@ -30,7 +30,7 @@ a4aec6cd9ab41e52f88686039c1c8991724062ec76cb76a37eadf72fcad3994d  results/rl-par
 3612c09b474ff0318eeee89e58a1da9acd33fee610d1c59960fd0f1a477b09e6  results/rl-training-m2-max.json.gz
 70c25a1925653023c700e6ec5093ade165514f88389b9b0f1a4baefefe99dead  results/row-ops-m2-max-mlx-0.32.4.json.gz
 e6f337d1e348b318f63b7595b6b48893d222562fa75af9b2f23d796dbc685183  results/sdpa-m2-max-mlx-0.32.4.json.gz
-eba2815cf031a2fe5413bac4e337c2e674002d62eb2554071249e6ed9866634d  results/solo-decode-m2-max.json
+b742ac51099152d760ca1561ac8bfaa4597f1f50c21d0176a438cf3d57d3da5b  results/solo-decode-m2-max.json
 317e058d909bf19d79a77e4c3cfabd43b339dc703587b6e0dd442fe9d5702a0b  results/spec-decode-m2-max.json
 c6f01e71c2daf07bf93be514a7541b90fb3df4ef0be09e393c1a9c73b43dc1ef  results/staggered-m2-max.jsonl.gz
 38656a73c33d2b170cfe08b12f024205e0cbdbd0692315e55f011a1eb67e702b  results/worker-ablation/512.jsonl.gz

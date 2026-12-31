@@ -1,7 +1,7 @@
 import math
 
 import pytest
-from mbi.perf_stats import Slowdown, Trial, slowdown, summarize
+from mbi.perf_stats import Slowdown, Trial, after_first_slowdown, slowdown, summarize
 
 
 def test_summary_uses_interpolated_tail_latencies_and_total_generated_tokens() -> None:
@@ -56,6 +56,19 @@ def test_interval_has_at_least_95_percent_coverage_and_uses_the_tightest_symmetr
         missed = 2 * sum(math.comb(n, below) for below in range(lower))
         next_missed = missed + 2 * math.comb(n, lower)
         assert missed * 20 <= 2**n < next_missed * 20
+
+
+def test_after_first_time_keeps_pairs_and_rejects_partial_samples() -> None:
+    stock = [Trial(5, 4, t) for t in [1, 1, 2, 4, 4, 4]]
+    active = [Trial(6, 4, t) for t in [2, 2, 3, 3, 3, 3]]
+    # Per-pair ratios are 1, 1, 1, 3, 3, 3. Dividing the medians gives a different answer.
+    result = after_first_slowdown(stock, active, batch_size=2, max_tokens=2)
+    assert result == Slowdown(6, 2, 1, 3)
+    assert after_first_slowdown(stock, active, batch_size=4, max_tokens=1) is None
+    for bad in (Trial(5, 3, 1), Trial(5, 4), Trial(5, 4, 5)):
+        incomplete = [*active[:-1], bad]
+        assert after_first_slowdown(stock, incomplete, batch_size=2, max_tokens=2) is None
+        assert after_first_slowdown(incomplete, stock, batch_size=2, max_tokens=2) is None
 
 
 def test_stats_require_measurements_and_minimum_paired_repeats() -> None:
