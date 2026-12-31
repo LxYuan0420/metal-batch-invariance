@@ -860,6 +860,7 @@ def _placement_mismatch(
 def _repeat_status(manifest: RunManifest, records: tuple[Generation, ...], scope: str) -> int:
     """Require repeat evidence for every placement, even in a batch-only run."""
     matches = 0
+    first: tuple[int, int, int, str] | None = None
     for row in records:
         control = row.repeat_control
         count = None
@@ -878,10 +879,17 @@ def _repeat_status(manifest: RunManifest, records: tuple[Generation, ...], scope
             )
             return _SEQUENCE_CHECK_FAILED
         matches += count
+        if count < manifest.repeat_control:
+            placement = (row.prompt_index, row.batch_size, row.slot, row.prompt_id)
+            first = placement if first is None else min(first, placement)
     total = manifest.repeat_control * len(records)
-    if matches != total:
+    if first is not None:
+        _, batch_size, slot, prompt_id = first
         print(
-            f"Repeat check failed. Identical {scope} repeats: {matches}/{total}.", file=sys.stderr
+            f"Repeat check failed. Identical {scope} repeats: {matches}/{total}. "
+            f"First mismatch for {json.dumps(prompt_id, ensure_ascii=False)} "
+            f"at batch {batch_size}, slot {slot}.",
+            file=sys.stderr,
         )
         return _SEQUENCE_CHECK_FAILED
     print(f"Identical {scope} repeats: {matches}/{total}.")

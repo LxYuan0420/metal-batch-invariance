@@ -208,6 +208,14 @@ include available token scores, even when the text stays the same.
 Older recordings show `n/a` for the target because they saved only the
 whole-batch count.
 
+When a repeat fails, each rate names the first affected prompt in
+corpus order. The two IDs can differ. A neighbor can change before the
+target does. Use the ID with [`--target`](#repeat-one-prompt-with-the-same-neighbors) and the
+same corpus, batch size and slot to try that batch again. JSON reports
+store the IDs as `first_batch_mismatch` and `first_target_mismatch`.
+A null ID means the check passed or the count was unavailable. The
+saved counts cannot tell which token or score changed.
+
 Identical means the token ids match, including length. The first divergence
 is the earliest index that differs, or the shorter length when one sequence
 is a prefix of the other. The max abs logprob is over the chosen token on

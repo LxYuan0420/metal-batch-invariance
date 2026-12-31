@@ -72,10 +72,26 @@ def render_perf_markdown(run: PerfRun) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _prompt_literal(prompt_id: str) -> str:
+    """Keep a recorded ID inside a single Markdown code span and table cell."""
+    literal = json.dumps(prompt_id, ensure_ascii=False)[1:-1]
+    return literal.replace("`", r"\u0060").replace("|", r"\u007c")
+
+
 def repeat_cells(row: RepeatControlSummary) -> str:
-    """Render whole-batch and target agreement with the same trial denominator."""
-    target = "n/a" if row.target_matches is None else format_rate_ci(row.target_matches, row.trials)
-    return f"{format_rate_ci(row.matches, row.trials)} | {target}"
+    """Show the first affected prompt in corpus order for each measured rate."""
+
+    def rate(matches: int | None, first: str | None) -> str:
+        if matches is None:
+            return "n/a"
+        result = format_rate_ci(matches, row.trials)
+        if first is not None:
+            result += f" (first mismatch for `{_prompt_literal(first)}`)"
+        return result
+
+    batch = rate(row.matches, row.first_batch_mismatch)
+    target = rate(row.target_matches, row.first_target_mismatch)
+    return f"{batch} | {target}"
 
 
 def _repeat_table(rows: Sequence[RepeatControlSummary]) -> list[str]:
@@ -113,9 +129,7 @@ def render_markdown(
         lines.append(f"- Model: `{manifest.model}`")
         if candidate_manifest is None:
             if manifest.target_id is not None:
-                literal = json.dumps(manifest.target_id, ensure_ascii=False)[1:-1]
-                target = literal.replace("`", r"\u0060")
-                lines.append(f"- Target: `{target}`")
+                lines.append(f"- Target: `{_prompt_literal(manifest.target_id)}`")
             if manifest.invariant.swapped_ops:
                 lines.append(f"- Operations: {', '.join(manifest.invariant.swapped_ops)}")
         elif manifest.invariant.swapped_ops or candidate_manifest.invariant.swapped_ops:
@@ -288,20 +302,7 @@ def render_json(
             for cell in summary.cells
         ],
         "answer_changes": [asdict(row) | {"n_pairs": row.n_pairs} for row in answer_changes],
-        "repeat_control": [
-            {
-                "run": row.run,
-                "batch_size": row.batch_size,
-                "slot": row.slot,
-                "matches": row.matches,
-                "target_matches": row.target_matches,
-                "trials": row.trials,
-                "rate": row.rate,
-                "ci_low": row.ci_low,
-                "ci_high": row.ci_high,
-            }
-            for row in repeat_rows
-        ],
+        "repeat_control": [asdict(row) for row in repeat_rows],
         "warnings": _report_warnings(summary, repeat_rows, manifest, candidate_manifest),
         "pairs": [
             {

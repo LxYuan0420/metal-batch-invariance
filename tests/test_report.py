@@ -113,7 +113,7 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     assert "## Repeat control" in md
     assert "| Whole batch | Target |" in md
     assert "| reference | 1 | 0 | 6/6 (95% CI 61.0-100.0) | n/a |" in md
-    assert "| candidate | 4 | 0 | 4/6 (95% CI 30.0-90.3) | 6/6" in md
+    assert "| candidate | 4 | 0 | 4/6 (95% CI 30.0-90.3) (first mismatch for `p000`) | 6/6" in md
     assert md.count("only neighboring rows changed") == 1
     assert "non-deterministic repeat" in md
     assert "repeat control below 100%" in md
@@ -124,6 +124,11 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     assert payload["summary"]["pooled_repeats_prompts"] is True
     assert len(payload["cells"]) == 2
     assert [r["target_matches"] for r in payload["repeat_control"]] == [None] * 3 + [6, 6, 4]
+    assert [r["first_batch_mismatch"] for r in payload["repeat_control"]] == [None] * 4 + [
+        "p000",
+        "p000",
+    ]
+    assert [r["first_target_mismatch"] for r in payload["repeat_control"]] == [None] * 5 + ["p000"]
     assert [
         (r["run"], r["batch_size"], r["slot"], r["matches"], r["trials"])
         for r in payload["repeat_control"]
@@ -140,6 +145,29 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     markdown, document = write_report(tmp_path, summary, pairs, controls={"run": ref_controls})
     assert "## Repeat control" in markdown.read_text(encoding="utf-8")
     assert json.loads(document.read_text(encoding="utf-8"))["repeat_control"]
+
+
+def test_repeat_only_report_names_different_batch_and_target_failures() -> None:
+    records = sweep(
+        FakeBackend(),
+        build_prompts(4),
+        batch_sizes=(4,),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=2),
+        limit=2,
+    )
+    first = replace(
+        records[0], prompt_id="a|`\nx", repeat_control=RepeatControl(1, 2, target_matches=2)
+    )
+    second = replace(records[1], repeat_control=RepeatControl(0, 2, target_matches=0))
+    controls = {"run": (second, first)}
+    report = render_markdown(summarize([]), [], controls=controls)
+    assert r"first mismatch for `a\u007c\u0060\nx`" in report
+    assert "first mismatch for `p001`" in report
+    legacy = {"run": (second, replace(first, repeat_control=RepeatControl(1, 2)))}
+    (row,) = json.loads(render_json(summarize([]), [], controls=legacy))["repeat_control"]
+    assert row["first_batch_mismatch"] == first.prompt_id
+    assert row["target_matches"] is None and row["first_target_mismatch"] is None
 
 
 def test_write_report_warns_only_about_mismatched_settings(tmp_path: Path) -> None:

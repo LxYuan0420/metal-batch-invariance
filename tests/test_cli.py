@@ -105,7 +105,19 @@ def test_repeat_gate_distinguishes_missing_target_and_filler_changes(
     assert "Identical batch repeats: 1/2" in capsys.readouterr().err
     write_run(source, manifest, (replace(row, repeat_control=RepeatControl(1, 2, 1)),))
     assert main([*check, "target"]) == 3
-    assert "Identical target repeats: 1/2" in capsys.readouterr().err
+    failure = capsys.readouterr().err
+    assert "Identical target repeats: 1/2" in failure
+    assert f'First mismatch for "p003" at batch {row.batch_size}, slot {row.slot}.' in failure
+    failed = replace(row, repeat_control=RepeatControl(1, 2, 1))
+    write_run(
+        source,
+        replace(manifest, slots="0,last"),
+        (replace(failed, slot=row.batch_size - 1), replace(failed, slot=0)),
+    )
+    assert main([*check, "target"]) == 3
+    assert (
+        f'First mismatch for "p003" at batch {row.batch_size}, slot 0.' in capsys.readouterr().err
+    )
     for control in (RepeatControl(2, 2), None):
         header = manifest if control else replace(manifest, repeat_control=0)
         write_run(source, header, (replace(row, repeat_control=control),))

@@ -92,6 +92,8 @@ class RepeatControlSummary:
     ci_low: float
     ci_high: float
     target_matches: int | None = None
+    first_batch_mismatch: str | None = None
+    first_target_mismatch: str | None = None
 
 
 @dataclass(frozen=True)
@@ -399,6 +401,8 @@ def summarize_repeat_controls(
     summaries: list[RepeatControlSummary] = []
     for run_name, records in controls.items():
         totals: dict[tuple[int, int], tuple[int, int, int | None]] = {}
+        batch_failures: dict[tuple[int, int], Generation] = {}
+        target_failures: dict[tuple[int, int], Generation] = {}
         for record in records:
             ctrl = record.repeat_control
             if ctrl is None:
@@ -410,7 +414,18 @@ def summarize_repeat_controls(
             else:
                 target += ctrl.target_matches
             totals[key] = matches + ctrl.matches, trials + ctrl.trials, target
-        for (batch_size, slot), (matches, trials, target) in sorted(totals.items()):
+            for failures, count in (
+                (batch_failures, ctrl.matches),
+                (target_failures, ctrl.target_matches),
+            ):
+                if count is None or count == ctrl.trials:
+                    continue
+                if key not in failures or record.prompt_index < failures[key].prompt_index:
+                    failures[key] = record
+        for key, (matches, trials, target) in sorted(totals.items()):
+            batch_size, slot = key
+            batch_failure = batch_failures.get(key)
+            target_failure = target_failures.get(key) if target is not None else None
             ci_low, ci_high = wilson_interval(matches, trials)
             summaries.append(
                 RepeatControlSummary(
@@ -419,6 +434,8 @@ def summarize_repeat_controls(
                     slot=slot,
                     matches=matches,
                     target_matches=target,
+                    first_batch_mismatch=batch_failure.prompt_id if batch_failure else None,
+                    first_target_mismatch=target_failure.prompt_id if target_failure else None,
                     trials=trials,
                     rate=matches / trials,
                     ci_low=ci_low,
