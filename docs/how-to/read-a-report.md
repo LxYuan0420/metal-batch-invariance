@@ -14,7 +14,18 @@ before and after enabling invariant mode. Check the pair count first.
 With zero pairs the agreement rate is unavailable. Markdown shows `n/a`
 and the JSON field `summary.pct_identical` is `null`.
 
-When the reference file contains several batch sizes, compare uses only the
+To check whether new batches preserve the original solo answers, use
+
+```sh
+mbi compare stock.jsonl candidate.jsonl --against-solo --report comparison.md
+```
+
+If both files contain batches of one and eight, this compares only the
+original solo answers with the new batches of eight, across all slots.
+Both runs must use the same prompt file. Every batched candidate prompt
+needs a solo reference. Check that both runs used the same token limit.
+
+By default, when the reference file contains several batch sizes, compare uses only the
 prompt IDs, batch sizes and slots present in both files. A missing width or
 slot is skipped, even if that prompt has a batch-one reference elsewhere.
 Check the number of pairs when the grids differ.

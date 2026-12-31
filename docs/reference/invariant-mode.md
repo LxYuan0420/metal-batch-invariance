@@ -118,8 +118,17 @@ uv run --frozen --extra metal mbi run --backend mlx-lm \
 ```
 
 The table compares each prompt alone and in a batch under the same
-configuration. Use `mbi ablate` to check whether the configuration also
-preserves the original solo answer.
+configuration. If you ran the [README example](https://github.com/LxYuan0420/metal-batch-invariance#test-a-model-on-apple-silicon)
+without `--ops`, compare the new batches with the original solo answers
+without loading the model again.
+
+```sh
+uv run --frozen mbi compare runs/qwen.jsonl runs/solo.jsonl \
+  --against-solo --report runs/against-solo.md
+```
+
+Use [`mbi perf --compare --ops solo_qmm,unpad`](../how-to/measure-performance.md#mlx-lm)
+to measure the latency and memory cost on your Mac.
 
 On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a
 separate stock solo run for all 16 tested prompts per checkpoint at slot 0

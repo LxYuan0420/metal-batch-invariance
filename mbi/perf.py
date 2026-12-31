@@ -6,7 +6,7 @@ import importlib
 import importlib.util
 import time
 from collections.abc import Callable, Sequence
-from contextlib import closing, nullcontext
+from contextlib import AbstractContextManager, closing, nullcontext
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -127,6 +127,7 @@ def run_perf(
     mode: str,
     warmups: int,
     repeats: int,
+    activate: Callable[[], AbstractContextManager[object]] = invariant.use_invariant,
     clock: Callable[[], float] = time.perf_counter,
     peak: PeakMemory | None = None,
 ) -> PerfRun:
@@ -164,7 +165,7 @@ def run_perf(
         for iteration in range(0 if isolated else -warmups, repeats):
             for key in order if iteration % 2 == 0 else reversed(order):
                 with (
-                    invariant.use_invariant() if key == "on" else nullcontext(),
+                    activate() if key == "on" else nullcontext(),
                     closing(backend) if isolated else nullcontext(),
                 ):
                     if (isolated or key not in operations) and isinstance(backend, PreparesSweep):

@@ -33,7 +33,7 @@ def render_perf_markdown(run: PerfRun) -> str:
         [
             f"- Discarded warm-ups per mode and batch size: {run.warmups}",
             "",
-            "| Batch | Mode | Installed operations | Repeats | Output tokens/s | "
+            "| Batch | Mode | Selected operations | Repeats | Output tokens/s | "
             "p50 (s) | p95 (s) | p99 (s) | IQR (s) | Median first token (s) | "
             "Peak MLX memory (MiB) |",
             "| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -55,7 +55,7 @@ def render_perf_markdown(run: PerfRun) -> str:
                 "",
                 "## Paired latency slowdown",
                 "",
-                "A ratio above 1 means invariant mode took longer for the same batch.",
+                "A ratio above 1 means the on configuration took longer for the same batch.",
                 "",
                 "| Batch | Paired repeats | Median on/off ratio | Exact 95% median CI |",
                 "| ---: | ---: | ---: | --- |",

@@ -1,6 +1,7 @@
 """Check the batch's first observable output on the real MLX-LM decode stream."""
 
 import importlib
+import json
 from contextlib import closing, nullcontext
 from pathlib import Path
 from typing import Any
@@ -8,9 +9,44 @@ from typing import Any
 import pytest
 from mbi import invariant
 from mbi.backends.mlx_lm import MlxLmBackend
+from mbi.cli import main
 from mbi.types import Sampling
 
 pytestmark = pytest.mark.metal
+
+
+def test_perf_times_selected_ops_with_stock_sampling(tiny_llama: Path, tmp_path: Path) -> None:
+    out = tmp_path / "perf.json"
+    args = [
+        "perf",
+        "--backend",
+        "mlx-lm",
+        "--model",
+        str(tiny_llama),
+        "--ops",
+        "unpad",
+        "--batch-sizes",
+        "2",
+        "--max-tokens",
+        "2",
+        "--warmups",
+        "1",
+        "--repeats",
+        "6",
+        "--out",
+        str(out),
+    ]
+    llama = importlib.import_module("mlx_lm.models.llama")
+    native = llama.scaled_dot_product_attention
+    for flags, expected in [([], ["on"]), (["--compare"], ["off", "on"])]:
+        assert main([*args, *flags]) == 0
+        modes = json.loads(out.read_bytes())["modes"]
+        assert [row["mode"] for row in modes] == expected
+        for row in modes:
+            assert row["swapped_ops"] == (["mlx_lm.unpad"] if row["mode"] == "on" else [])
+            assert len(row["trials"]) == 6
+        assert llama.scaled_dot_product_attention is native
+        assert not invariant.is_enabled()
 
 
 @pytest.mark.parametrize("invariant_mode", [False, True])
