@@ -96,7 +96,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, required=True)
     run.add_argument(
         "--ops",
-        help="MLX-LM only. Try solo_qmm,unpad to preserve solo results in a batch.",
+        help="MLX-LM only. Try matmul_tile32 for dense weights or solo_qmm,unpad for quantized.",
     )
     run.add_argument("--report", type=Path, help="also compare against batch size 1 in Markdown")
     experiment = sub.add_parser("ablate", help="compare subsets of invariant operators")
@@ -107,7 +107,7 @@ def _parser() -> argparse.ArgumentParser:
         default="all",
         help=(
             "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal), "
-            "moe (MLX-LM Qwen3 MoE) or solo_qmm,unpad (MLX-LM, explicit only)"
+            "moe (MLX-LM Qwen3 MoE), matmul_tile32 or solo_qmm,unpad (MLX-LM, explicit only)"
         ),
     )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())

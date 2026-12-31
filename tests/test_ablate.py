@@ -21,6 +21,7 @@ from mbi.types import Completion
     [
         ("mlx-lm", "qmm,missing", "unknown operator 'missing'"),
         ("vllm-metal", "unpad", "no VLLM-METAL"),
+        ("vllm-metal", "matmul_tile32", "no VLLM-METAL"),
         ("vllm-metal", "paged_decode,missing", "unknown operator 'missing'"),
         ("mlx-lm", "qmm,qmm", "duplicate"),
         ("mlx-lm", "qmm,solo_qmm", "choose one projection"),
@@ -36,10 +37,21 @@ def test_invalid_ablation_request_fails_before_model_load(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("command", ["run", "perf", "ablate"])
+def test_dense_schedules_are_mutually_exclusive(
+    command: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [command, "--backend", "mlx-lm", "--ops", "matmul,matmul_tile32"]
+    assert main([*args, "--model", "missing", "--out", str(tmp_path / "out")]) == 2
+    assert "choose one projection" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
 def test_projection_order_is_canonical() -> None:
     assert parse_ops("qmm, matmul") == ("matmul", "qmm")
     assert parse_ops("all") == ()
     assert parse_ops("unpad,qmm") == ("qmm", "unpad")
+    assert parse_ops("qmm,matmul_tile32") == ("matmul_tile32", "qmm")
 
 
 @pytest.mark.parametrize(

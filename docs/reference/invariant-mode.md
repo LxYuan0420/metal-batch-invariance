@@ -101,6 +101,8 @@ Input lookups stay unchanged.
 - `qmm` uses 16-row tiles for quantized weight projections.
 - `matmul` uses the fixed-order dense kernel. A linear bias is added after
   the projection, which can round differently from a fused bias.
+- `matmul_tile32` runs [dense projections in 32-row tiles](../explanation/design-splitk.md#fixed-native-tiles)
+  on MLX-LM. Select it explicitly. It replaces `matmul` in the operator list.
 - `moe` orders tied experts by increasing ID and keeps a single row per
   selected expert on [unsharded Qwen3 MoE](#check-qwen3-moe).
 - `all` discovers the projection types and supported expert blocks. Request
@@ -112,6 +114,38 @@ Input lookups stay unchanged.
   with groups of 32, 64 or 128, plus MXFP4, MXFP8 and NVFP4.
   `unpad` needs a full attention cache. It rejects
   Llama layers with a sliding window.
+
+### Check dense projections
+
+Two single-token prompts from a larger test give a small reproduction.
+Run from the checkout on a Mac. The first command downloads the dense
+checkpoint if needed.
+
+```sh
+uv run --frozen --extra metal mbi ablate --model Qwen/Qwen2.5-0.5B-Instruct \
+  --prompts data/qwen2-dense.jsonl --ops matmul_tile32 \
+  --batch-size 2 --max-tokens 1 --out runs/dense
+uv run --frozen --extra metal mbi replay runs/dense/matmul_tile32.jsonl --out runs/dense-replay.jsonl
+```
+
+On an M2 Max with MLX 0.32.5, MLX-LM 0.32.2 and checkpoint `7ae5576`,
+both stock next tokens changed in a batch of two. The leading space in
+` Activity` is part of the prompt.
+
+| Prompt | Stock solo ID | Stock batch ID | Tiled solo and batch ID |
+| --- | ---: | ---: | ---: |
+| `_CON` | 72030 | 38827 | 72030 |
+| ` Activity` | 2038 | 220 | 2038 |
+
+Both stock choices scored −3.0 in both runs. A zero logprob gap can hide
+a token change. With tiles, the solo and batched scores matched each
+other. For `_CON`, the score moved from −3.0 to −2.75.
+
+The same two prompts matched their tiled solo tokens and scores in every
+tested slot at batch sizes 2, 8 and 32. They were selected because they
+failed under stock generation. Use your own prompts to estimate frequency.
+With one generated token and nine paired timing runs, the median tiled
+latency was 2.33× stock at batch one and 1.21× at batch two.
 
 ### Check weight formats
 

@@ -112,9 +112,11 @@ sweep cells that otherwise have the same settings. A worker ablation can
 record a projection without `vllm_metal.paged_decode`, or decode alone.
 Replay selects exactly the recorded operations and checks the worker reply.
 
-Projection ablation records model-local swaps as `mlx_lm.matmul` and
-`mlx_lm.qmm`. Replay installs those projections on the loaded model and
-keeps stock sampling. See [projection comparisons](invariant-mode.md#compare-projection-replacements).
+Projection ablation records the chosen schedule. For dense layers,
+`mlx_lm.matmul` selects sequential accumulation and `mlx_lm.matmul_tile32`
+selects fixed 32-row tiles. For packed layers the choices are `mlx_lm.qmm`
+and `mlx_lm.solo_qmm`. Replay restores the recorded choices and keeps
+stock sampling. See [projection comparisons](invariant-mode.md#compare-projection-replacements).
 
 HTTP replay restores the response mode and requires an explicit `--base-url` to select the prompt destination.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Try `--ops matmul_tile32` with MLX-LM to keep dense projections at 32 rows. The [two-prompt check](docs/reference/invariant-mode.md#check-dense-projections) compares stock and tiled generation. Existing `matmul` runs keep sequential accumulation.
+
 - Runs and replays now use the same prompt bytes for generation and checksums. Custom prompt files need unique IDs and consecutive indices starting at zero. `--against-solo` rejects different token limits.
 
 - Compare saved batches with another run's solo answers using `mbi compare --against-solo`. Time selected MLX-LM operations against stock with `mbi perf --compare --ops solo_qmm,unpad`.
