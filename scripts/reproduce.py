@@ -142,6 +142,7 @@ EMBEDDED = {
     ),
 }
 REPORTS = {
+    "../docs/tutorials/rl-on-a-mac.svg": studies.training_chart,
     "row-ops-m2-max-mlx-0.32.4.md": studies.row_ops,
     "sdpa-m2-max-mlx-0.32.4.md": studies.sdpa,
     "projection-cost-m2-max-mlx-0.32.5.md": studies.projection_cost,
@@ -170,7 +171,7 @@ def documents(root: Path) -> Iterator[tuple[Path, str]]:
 
 
 def reproduce(root: Path, *, check: bool) -> list[Path]:
-    """Finish validating every input before writing any generated Markdown."""
+    """Finish validating every input before writing generated reports."""
     changes = {
         path: text
         for path, text in documents(root)

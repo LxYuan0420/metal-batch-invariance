@@ -60,6 +60,7 @@ or [HTTP completions](docs/reference/backend-support.md#http-completions).
 | Keep the original Qwen3.5 solo answer in a batch | [Compare projection width and attention padding](docs/reference/invariant-mode.md#trace-a-qwen35-mismatch) |
 | Measure latency, throughput and memory | [Time paired runs](docs/how-to/measure-performance.md) |
 | Check trainer scores on sampled tokens | [Compare saved logprobs](docs/how-to/check-token-scores.md) · [Match the solo sampler on Qwen2.5](results/rl-parity-m2-max.md#matching-the-solo-sampler) |
+| Check probabilities during training | [Train a small policy in 200 steps](docs/tutorials/rl-on-a-mac.md) |
 | Check Qwen sparse attention without model weights | [Run `python -m mbi qsa`](docs/how-to/check-qsa.md) in a vLLM-Metal environment |
 | Reproduce Apple Silicon measurements | [Results and commands](results/INDEX.md) · [Staggered arrivals](results/staggered-m2-max.md) · [Qwen sparse attention](results/qsa-m2-max.md) |
 

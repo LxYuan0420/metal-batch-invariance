@@ -10,7 +10,7 @@ make reproduce
 ```
 
 All measurement inputs are in the checkout. No data download is required.
-`make check-results` compares the rebuilt reports with the committed Markdown
+`make check-results` compares the rebuilt reports with the committed Markdown and SVG
 without writing it. `make reproduce` updates changed reports in place.
 Both check the [SHA-256 digests](sources.sha256) before using any input.
 A missing measurement or a changed digest stops the rebuild. Review the
@@ -31,6 +31,12 @@ and [972 individual cells](baseline-2027-01/sweep-report.md) use the
 [per-cell counts and gaps](baseline-2027-01/sweep-report.json.gz).
 The [baseline recipe](baseline-2027-01/README.md#rebuild-the-reports-on-cpu)
 also checks both detailed reports independently of the other studies.
+
+## Policy training
+
+The [200-step training example](../docs/tutorials/rl-on-a-mac.md) uses the
+[sampled actions and scores](rl-training-m2-max.json.gz) to rebuild its
+reward and importance-ratio curves on CPU.
 
 ## Greedy generation
 
