@@ -1,0 +1,36 @@
+"""Check request boundaries and FP32 comparisons without a model download."""
+
+import numpy as np
+import pytest
+from examples.qsa_model import _agreement, _per_request
+
+
+def test_projection_calls_keep_the_request_width() -> None:
+    def project(x: np.ndarray) -> np.ndarray:
+        return x + x.sum(axis=(0, 1), keepdims=True)
+
+    # One decode token followed by three prompt tokens.
+    packed = np.arange(8).reshape(1, 4, 2)
+    decode, prefill = packed[:, :1], packed[:, 1:]
+    expected = np.concatenate([project(decode), project(prefill)], axis=1)
+    np.testing.assert_array_equal(_per_request(np, project, packed, [0, 1, 4]), expected)
+    np.testing.assert_array_equal(_per_request(np, project, prefill, [0, 1, 4]), project(prefill))
+    np.testing.assert_array_equal(_per_request(np, project, packed, [0, 4]), project(packed))
+    with pytest.raises(ValueError, match="projection shape"):
+        _per_request(np, project, packed[:, :2], [0, 1, 4])
+
+    # GDN presents the next decode as [requests, 1, hidden].
+    rows = packed[:, :2].transpose(1, 0, 2)
+    np.testing.assert_array_equal(_per_request(np, project, rows, [0, 1, 2]), rows * 2)
+
+
+def test_equal_greedy_tokens_can_hide_changed_next_token_logits() -> None:
+    solo = np.array([[0.0, 1.0], [2.0, 3.0]], dtype=np.float32)
+    batch = solo.copy()
+    batch[0, 0] = -0.0
+    assert _agreement(solo, batch) == (2, 3)
+    with pytest.raises(ValueError, match="matching FP32"):
+        _agreement(solo, batch[:1])
+    batch[0, 0] = np.nan
+    with pytest.raises(ValueError, match="nonfinite"):
+        _agreement(solo, batch)
