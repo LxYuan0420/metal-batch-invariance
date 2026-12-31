@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -57,6 +58,25 @@ class CellMetric:
     mean_partial_kl: float | None
     n_scored: int = 0
     n_identical_scores: int = 0
+
+
+@dataclass(frozen=True)
+class AnswerChanges:
+    """Candidate matches to the reference solo and batch answers in one physical cell."""
+
+    batch_size: int
+    slot: int
+    reference_identical: bool
+    both: int = 0
+    solo_only: int = 0
+    batch_only: int = 0
+    neither: int = 0
+    candidate_differs: int = 0
+
+    @property
+    def n_pairs(self) -> int:
+        """Count prompts with comparable solo and batch evidence in both runs."""
+        return self.both + self.solo_only + self.batch_only + self.neither + self.candidate_differs
 
 
 @dataclass(frozen=True)
@@ -290,6 +310,45 @@ def compare_runs(
         if baseline is not None:
             pairs.append(compare_pair(baseline, row, text_only=text_only))
     return tuple(pairs)
+
+
+def summarize_answer_changes(
+    reference: Sequence[Generation],
+    candidate: Sequence[Generation],
+    *,
+    text_only: bool = False,
+) -> tuple[AnswerChanges, ...]:
+    """Compare each stable candidate answer to both measured reference answers.
+
+    Unlike compare_runs, require the same physical batch and slot in both runs.
+    Count candidates that changed between solo and batch separately.
+    """
+    ref = _index_cells(reference, "reference")
+    cand = _index_cells(candidate, "candidate")
+    grouped: dict[tuple[int, int, bool], Counter[str]] = defaultdict(Counter)
+    for key in ref.keys() & cand.keys():
+        prompt_id, batch_size, slot = key
+        solo = (prompt_id, 1, 0)
+        if batch_size == 1 or solo not in ref or solo not in cand:
+            continue
+        rows = (ref[solo], ref[key], cand[solo], cand[key])
+        if not text_only and len({row.completion.comparison_basis for row in rows}) != 1:
+            continue
+        use_text = text_only or ref[key].completion.comparison_basis == "text"
+        ref_solo, ref_batch, cand_solo, cand_batch = (
+            row.completion.text if use_text else row.completion.observed_tokens for row in rows
+        )
+        same = ref_solo == ref_batch
+        counts = grouped[batch_size, slot, same]
+        if cand_solo != cand_batch:
+            counts["candidate_differs"] += 1
+        elif cand_solo == ref_solo:
+            counts["both" if same else "solo_only"] += 1
+        elif cand_solo == ref_batch:
+            counts["batch_only"] += 1
+        else:
+            counts["neither"] += 1
+    return tuple(AnswerChanges(*key, **counts) for key, counts in sorted(grouped.items()))
 
 
 def summarize_cells(pairs: Sequence[PairMetric]) -> tuple[CellMetric, ...]:

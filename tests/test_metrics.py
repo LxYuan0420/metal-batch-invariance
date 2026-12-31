@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import (
     SMALL_SAMPLE_THRESHOLD,
+    AnswerChanges,
     compare_pair,
     compare_runs,
     compare_to_reference,
@@ -16,6 +17,7 @@ from mbi.metrics import (
     logprob_gaps,
     partial_kl,
     summarize,
+    summarize_answer_changes,
     summarize_cells,
     summarize_repeat_controls,
     wilson_interval,
@@ -330,6 +332,50 @@ def test_empty_summary_and_large_cell_has_no_small_sample_flag() -> None:
     assert large.cells[0].small_sample is False
 
 
+def test_answer_changes_separate_stable_answers_from_candidate_drift() -> None:
+    def run(answers: list[tuple[int, int]]) -> list[Generation]:
+        return [
+            Generation(str(i), i, 0, batch, HttpCompletion((token,), (), (), str(token)), 0, 1)
+            for i, (solo, mixed) in enumerate(answers)
+            for batch, token in ((1, solo), (4, mixed))
+        ]
+
+    reference = run([(1, 1)] * 3 + [(1, 2)] * 5)
+    candidate = run([(1, 1), (2, 2), (1, 2), (1, 1), (1, 1), (2, 2), (3, 3), (1, 2)])
+    changes = summarize_answer_changes(reference, candidate[::-1])
+    assert changes == (
+        AnswerChanges(4, 0, False, solo_only=2, batch_only=1, neither=1, candidate_differs=1),
+        AnswerChanges(4, 0, True, both=1, neither=1, candidate_differs=1),
+    )
+    assert [row.n_pairs for row in changes] == [5, 3]
+    # Drop one solo control and a different target's batched row.
+    assert summarize_answer_changes(reference[1:], candidate[:-1]) == (
+        AnswerChanges(4, 0, False, solo_only=2, batch_only=1, neither=1),
+        AnswerChanges(4, 0, True, neither=1, candidate_differs=1),
+    )
+
+
+def test_answer_changes_require_compatible_evidence_or_explicit_text() -> None:
+    def pair(first: HttpCompletion, second: HttpCompletion) -> list[Generation]:
+        return [Generation("p", 0, 0, 1, first, 0, 1), Generation("p", 0, 1, 2, second, 0, 1)]
+
+    pieces = HttpCompletion((), (), (), "x", token_pieces=("x",))
+    spaced = HttpCompletion((), (), (), " x", token_pieces=(" x",))
+    text = HttpCompletion((), (), (), " x", text_token_count=1)
+    reference = pair(pieces, spaced)
+    expected = (AnswerChanges(2, 1, False, batch_only=1),)
+    assert summarize_answer_changes(reference, pair(spaced, spaced)) == expected
+    different_piece = replace(spaced, token_pieces=("Ġx",))
+    assert summarize_answer_changes(reference, pair(spaced, different_piece)) == (
+        AnswerChanges(2, 1, False, candidate_differs=1),
+    )
+    assert summarize_answer_changes(reference, pair(text, spaced)) == ()
+    assert summarize_answer_changes(reference, pair(text, text), text_only=True) == expected
+    assert (
+        summarize_answer_changes(pair(replace(text, text="x"), text), pair(text, text)) == expected
+    )
+
+
 def test_compare_partial_grids_use_only_shared_physical_cells() -> None:
     one, four = sweep(
         FakeBackend(),
@@ -361,6 +407,15 @@ def test_compare_partial_grids_use_only_shared_physical_cells() -> None:
         (4, 8, 3)
     ]
     assert compare_runs([last], [other_prompt]) == ()
+    assert summarize_answer_changes([one, four, last, other_prompt], candidate) == ()
+    assert summarize_answer_changes([one], [one, four]) == ()
+    assert summarize_answer_changes([four], [one, four]) == ()
+    matched = [one, four, last, replace(one, batch_size=2)]
+    assert summarize_answer_changes(matched, matched) == (
+        AnswerChanges(2, 0, True, both=1),
+        AnswerChanges(4, 0, True, both=1),
+        AnswerChanges(4, 3, True, both=1),
+    )
 
 
 def test_duplicate_measurements_cannot_inflate_pair_counts() -> None:

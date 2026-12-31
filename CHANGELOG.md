@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare archived `.jsonl.gz` runs directly with `mbi compare`. [Answer changes](docs/how-to/read-a-report.md#did-the-new-run-preserve-the-old-answers) shows when a candidate changes a previously stable answer.
+
 - `--ops solo_qmm` shares affine 4-bit weights across decode requests on [tested MLX releases](docs/reference/invariant-mode.md#run-one-configuration). Use `mbi compare --against-solo --require-identical-scores` to check your saved stock answers and scores.
 
 - The `metal` extra now requires MLX 0.32.4 or newer for FP32 split-K partials in quantized projections. Run `uv sync --frozen --extra metal` to use the tested stack. The base installation is unchanged.

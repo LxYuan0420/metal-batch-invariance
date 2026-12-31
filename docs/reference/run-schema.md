@@ -4,6 +4,11 @@ quadrant: reference
 
 # Run JSONL schema
 
+Readers also accept gzip-compressed runs, including the [archived worker
+comparison](../how-to/read-a-report.md#did-the-new-run-preserve-the-old-answers).
+The uncompressed size of a gzip input must be at most 16 MiB. Writers
+continue to produce plain JSONL.
+
 Every `mbi run` and `mbi replay` writes one UTF-8 JSONL file atomically (write to a sibling temporary file, then replace):
 
 - Line 1: one `manifest` record describing the inputs, environment, and resolved backend settings.

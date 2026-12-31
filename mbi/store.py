@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypeVar, cast
+from typing import BinaryIO, TypeVar, cast
 
 from mbi.batch import validate_batch_sizes, validate_limit
 from mbi.manifest import (
@@ -27,6 +29,7 @@ from mbi.manifest import (
 from mbi.types import Completion, Generation, HttpCompletion, RepeatControl, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
+_MAX_RUN_BYTES = 16 * 1024 * 1024  # The 100-prompt top-five archives expand to about 3.5 MB.
 
 
 def same_path(left: Path, right: Path) -> bool:
@@ -67,9 +70,31 @@ def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) 
 
 
 def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:
+    """Detect gzip by its header. Older writers emit plain JSONL for every suffix."""
+    with path.open("rb") as stream:
+        if stream.peek(2).startswith(b"\x1f\x8b"):
+            return read_gzip_run(stream, path)
+        return _parse_run(stream.read().decode("utf-8"), path)
+
+
+def read_gzip_run(
+    stream: BinaryIO, path: Path | str = "run archive"
+) -> tuple[RunManifest, tuple[Generation, ...]]:
+    """Bound the combined size of all gzip members and verify them before parsing."""
+    try:
+        with gzip.GzipFile(fileobj=stream, mode="rb") as archive:
+            payload = archive.read(_MAX_RUN_BYTES + 1)
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        raise ValueError(f"{path}: cannot decompress corrupt or truncated gzip run") from exc
+    if len(payload) > _MAX_RUN_BYTES:
+        raise ValueError(f"{path}: gzip run exceeds 16 MiB uncompressed")
+    return _parse_run(payload.decode("utf-8"), path)
+
+
+def _parse_run(text: str, path: Path | str) -> tuple[RunManifest, tuple[Generation, ...]]:
     manifest: RunManifest | None = None
     records: list[Generation] = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_no, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         raw = json.loads(line)

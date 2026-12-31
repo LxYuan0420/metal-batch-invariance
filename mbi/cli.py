@@ -28,12 +28,14 @@ from mbi.hooks import capture_mlx_prefill
 from mbi.invariant.ops import parse_ops
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
+    AnswerChanges,
     PairMetric,
     Summary,
     compare_runs,
     compare_to_reference,
     format_rate_ci,
     summarize,
+    summarize_answer_changes,
 )
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
@@ -866,6 +868,13 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         if missing:
             raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
     pairs = compare_runs(reference, candidate, text_only=args.text)
+    changes = ()
+    if (
+        not args.against_solo
+        and ref_manifest.prompts_sha256 == cand_manifest.prompts_sha256
+        and ref_manifest.sampling.max_tokens == cand_manifest.sampling.max_tokens
+    ):
+        changes = summarize_answer_changes(reference, candidate, text_only=args.text)
     summary = _emit(
         args.report,
         pairs,
@@ -873,6 +882,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         cand_manifest,
         n_candidates=len(candidate),
         controls={"reference": reference, "candidate": candidate},
+        answer_changes=changes,
         inputs=[args.reference, args.candidate],
         document=args.json,
         plots=args.plots,
@@ -908,6 +918,7 @@ def _emit(
     candidate_manifest: RunManifest | None = None,
     *,
     controls: dict[str, tuple[Generation, ...]],
+    answer_changes: tuple[AnswerChanges, ...] = (),
     n_candidates: int | None = None,
     inputs: Sequence[Path] = (),
     document: Path | None = None,
@@ -930,6 +941,7 @@ def _emit(
         manifest=manifest,
         candidate_manifest=candidate_manifest,
         controls=controls,
+        answer_changes=answer_changes,
     )
     if plots is not None:
         write_plots(plots, pairs)
@@ -948,6 +960,12 @@ def _emit(
     print(f"identical {format_rate_ci(identical, total)} ({summary.pct_identical:.2f}%)")
     if score_line := score_agreement(summary, pairs[0].comparison_basis):
         print(score_line)
+    for row in answer_changes:
+        if row.reference_identical and row.neither:
+            print(
+                f"Batch {row.batch_size}, slot {row.slot}: {row.neither}/{row.n_pairs} "
+                "previously stable answers changed in both placements."
+            )
     if summary.max_abs_logprob is not None:
         print(f"Max absolute logprob difference: {summary.max_abs_logprob:.6g}")
     if summary.pooled_repeats_prompts:
