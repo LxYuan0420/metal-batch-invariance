@@ -1354,7 +1354,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mlx", marker = "extra == 'metal'", specifier = ">=0.25" },
+    { name = "mlx", marker = "extra == 'metal'", specifier = ">=0.32.4" },
     { name = "mlx-lm", marker = "extra == 'metal'", specifier = ">=0.25" },
 ]
 provides-extras = ["metal"]

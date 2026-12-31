@@ -42,6 +42,25 @@ Identifying the dispatched pipeline directly requires a Metal trace. Later
 revisions can add paths before the vector-limit test, so record the installed
 MLX and Metal versions with a new result.
 
+## Why the MLX version matters
+
+Keeping the tile size fixed can repeat a result that has already lost
+precision. In MLX 0.32.3, `qmm_splitk` stores partial sums in the output
+dtype. MLX 0.32.4 keeps the partials in FP32 until after the merge.
+
+The affine test uses small integers and scales of 1/8 or 1/4 so the
+reference dot products are exact in FP32. On an M2 Max, 13 of 119 BF16
+values differed from the once-rounded reference for 4-bit weights with
+group size 64 on 0.32.3. Both 16-row and 32-row tiles gave the same
+count. All 119 matched on 0.32.4 and 0.32.5. This checks accuracy
+independently of whether adding neighbors changes a row.
+
+Run the check in the environment under test.
+
+```sh
+python -m pytest -m metal tests/test_qmm_invariant.py -k strided_affine
+```
+
 ## Run the standalone reproducer
 
 Run the example on Apple Silicon with the measured MLX release.
