@@ -46,6 +46,8 @@ from mbi.sweep import run_config
 from mbi.sweep_report import write_sweep_report
 from mbi.types import Generation, Sampling
 
+_SEQUENCE_CHECK_FAILED = 3
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
@@ -128,9 +130,6 @@ def _parser() -> argparse.ArgumentParser:
     heatmap.add_argument("directory", type=Path)
     report = sub.add_parser("report", help="compare batch sizes inside one run")
     report.add_argument("run", type=Path)
-    report.add_argument("--report", type=Path, required=True)
-    report.add_argument("--json", type=Path, default=None)
-    report.add_argument("--plots", type=Path, default=None)
     compare = sub.add_parser("compare", help="compare two run files")
     compare.add_argument("reference", type=Path)
     compare.add_argument("candidate", type=Path)
@@ -139,9 +138,15 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="compare every candidate batch larger than one to the reference solo answers",
     )
-    compare.add_argument("--report", type=Path, required=True)
-    compare.add_argument("--json", type=Path, default=None)
-    compare.add_argument("--plots", type=Path, default=None)
+    for command in (report, compare):
+        command.add_argument("--report", type=Path, required=True)
+        command.add_argument("--json", type=Path)
+        command.add_argument("--plots", type=Path)
+        command.add_argument(
+            "--require-identical",
+            action="store_true",
+            help=f"exit {_SEQUENCE_CHECK_FAILED} on different answers, unmatched rows or no pairs",
+        )
     ratios = sub.add_parser("rl-check", help="compare scores on the sampler's emitted tokens")
     ratios.add_argument("sampler", type=Path, help="sampled token IDs and logprobs (JSONL)")
     ratios.add_argument("trainer", type=Path, help="trainer scores on the same token IDs (JSONL)")
@@ -797,6 +802,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
+    if args.require_identical:
+        return _agreement_status(pairs, sum(row.batch_size != 1 for row in records))
     return 0
 
 
@@ -834,7 +841,19 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
-    return 0
+    return _agreement_status(pairs, len(candidate)) if args.require_identical else 0
+
+
+def _agreement_status(pairs: Sequence[PairMetric], selected: int) -> int:
+    """Check sequence agreement after saving the report, independently of score drift."""
+    if not pairs or len(pairs) != selected:
+        reason = f"Matched {len(pairs)}/{selected} selected rows."
+    elif differences := sum(not pair.identical for pair in pairs):
+        reason = f"Different answers in {differences}/{selected} pairs."
+    else:
+        return 0
+    print(f"Sequence check failed. {reason}", file=sys.stderr)
+    return _SEQUENCE_CHECK_FAILED
 
 
 def _emit(

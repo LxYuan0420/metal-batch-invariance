@@ -14,6 +14,21 @@ before and after enabling invariant mode. Check the pair count first.
 With zero pairs the agreement rate is unavailable. Markdown shows `n/a`
 and the JSON field `summary.pct_identical` is `null`.
 
+## Use the report in a regression test
+
+```sh
+mbi report run.jsonl --require-identical --report result.md
+```
+
+Both `report` and `compare` accept `--require-identical`. They write the
+reports and exit with status 3 if any answer differs, a selected row
+has no reference, or no pairs were compared. A successful check returns
+0. Input and runtime errors keep their usual exit codes. The check uses
+the recorded token IDs, token pieces or text. Score differences and
+repeat controls remain separate measurements.
+
+## Compare with a solo reference
+
 To check whether new batches preserve the original solo answers, use
 
 ```sh
