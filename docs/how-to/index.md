@@ -14,3 +14,4 @@ quadrant: how-to
 - [Add a kernel and verify its output](add-a-kernel.md).
 - [Run the Metal checks on a self-hosted Mac](self-hosted-runner.md).
 - [Prepare a contributor change](../AGENTS.md).
+- [Triage an issue](../maintainers/triage.md).

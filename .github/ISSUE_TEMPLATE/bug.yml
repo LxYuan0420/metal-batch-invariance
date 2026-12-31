@@ -1,0 +1,43 @@
+name: Bug
+description: Report a harness, kernel or report failure.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Use only synthetic or public inputs. Remove credentials,
+        private paths and endpoints. Leave out raw runs, archives and environment dumps.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: |
+        Include the expected result and the observed error or change.
+        For a regression, give the first changed token or score, or the slowdown ratio.
+        If you tried restarting with `VLLM_BATCH_INVARIANT=0`, did it help?
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command to reproduce
+      description: |
+        Paste the smallest command safe to share publicly. For inference, include the model
+        revision, quantization, batch size, slot and any invariant settings.
+      render: bash
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and operating system
+      description: Include the chip, memory and OS version.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Software versions
+      description: Give the mbi version or commit, Python version and any relevant MLX, MLX-LM, vLLM or vLLM-Metal versions.
+    validations:
+      required: true

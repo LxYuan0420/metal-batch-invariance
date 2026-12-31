@@ -32,6 +32,7 @@ nav:
       - Add a kernel: how-to/add-a-kernel.md
       - Use a self-hosted runner: how-to/self-hosted-runner.md
       - Contribute a change: AGENTS.md
+      - Triage an issue: maintainers/triage.md
   - Reference:
       - reference/index.md
       - CLI: reference/cli.md

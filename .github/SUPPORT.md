@@ -20,16 +20,14 @@ the project had no published stable release. [Published releases](https://github
 
 ## Report a bug
 
-Use the [bug template](https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=bug.md).
-Include the command, expected and observed results, and a small reproducer.
-For inference, add the model revision, batch sizes, slot and chip. For a
-completed run, extract its manifest from the first JSONL record.
+Use the [bug form](https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=bug.yml)
+for a failure or regression. Use the [measurement form](https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=measurement.yml)
+to share a completed comparison.
 
-```sh
-head -n 1 run.jsonl > manifest.json
-```
+Maintainers aim to review new reports within a week. See
+[issue triage](../docs/maintainers/triage.md) for priorities and follow-up.
 
-Review the manifest for private paths, model identifiers and environment
-values before attaching it. If the command failed before it wrote a run file,
-include the package versions and the error message. For a successful run
-that shows batch-dependent output, use the [measurement template](https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=measurement.md).
+Use only synthetic or public inputs. Include a command others can run, the
+observed result, hardware and software versions. You can copy version numbers
+from the first JSONL record. Keep raw manifests, archives, credentials and
+private paths out of public issues.

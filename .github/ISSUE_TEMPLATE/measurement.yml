@@ -1,0 +1,43 @@
+name: Measurement
+description: Share a batch-invariance or performance result from a Mac.
+labels: [area/verification]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Use only synthetic or public inputs. Remove credentials,
+        private paths and endpoints. Leave out raw runs, archives and environment dumps.
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you measure?
+      description: |
+        Give the number of exact matches out of the prompts tested at each batch size
+        against batch 1. Include the first difference and whether the same batch repeats.
+        For benchmarks, give the bitwise result or the time ratio, token count and number of pairs.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command to repeat the measurement
+      description: |
+        Paste the command safe to share publicly. Include the model revision, quantization,
+        batch sizes, slots and active operations where applicable.
+      render: bash
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and operating system
+      description: Include the chip, memory and macOS version.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Software versions
+      description: Give the mbi version or commit, Python version and any relevant MLX, MLX-LM, vLLM or vLLM-Metal versions.
+    validations:
+      required: true
