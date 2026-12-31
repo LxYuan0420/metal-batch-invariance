@@ -72,6 +72,13 @@ The default comparison also warns about different prompt file checksums
 or `--max-tokens`. Check the prompt text and token limit before attributing
 a change to batching.
 
+When both runs used local MLX-LM or vLLM-Metal, the same warnings show
+differences in the recorded chip, MLX and MLX-LM revisions. Two vLLM-Metal
+runs also compare vLLM and vLLM-Metal. An unspecified value means the file
+has no revision or chip name. These warnings use only the saved runs and
+do not change the answer check. HTTP files describe the client machine,
+so the comparison skips these checks when either run used a server.
+
 A reference file with a single batch size can serve other batch sizes. A batch-one
 baseline always uses slot zero. A larger reference batch must contain the
 candidate's slot. The Cells table shows both widths. For a same-shape

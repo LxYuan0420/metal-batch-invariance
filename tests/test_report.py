@@ -6,7 +6,7 @@ import pytest
 from mbi.backends.fake import FakeBackend
 from mbi.metrics import PairMetric, compare_to_reference, summarize
 from mbi.prompts import build_prompts
-from mbi.report import render_json, render_markdown, write_report
+from mbi.report import comparison_warnings, render_json, render_markdown, write_report
 from mbi.runner import sweep
 from mbi.store import read_run
 from mbi.types import RepeatControl, Sampling
@@ -211,3 +211,54 @@ def test_real_mlx_fixture_report_and_compare(
     )
     assert main(["compare", str(reference), str(fixture), "--report", str(report)]) == 0
     assert "Mean partial KL: n/a (backend does not return top-k)" in report.read_text()
+
+
+def test_compare_reports_recorded_runtime_without_changing_answer_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from mbi.cli import main
+
+    fixture = Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl"
+    header, *records = fixture.read_text().splitlines()
+    candidate = json.loads(header)
+    candidate["chip"] = "Apple M4"
+    packages = candidate["packages"]
+    packages["mlx"] = {"version": "0.32.4", "commit": "deadbeef"}
+    del packages["mlx-lm"]
+    packages["numpy"]["version"] = "2.0.0"
+    packages["vllm"]["version"] = "0.21.0"
+    other, report, document = (tmp_path / name for name in ("b.jsonl", "out.md", "out.json"))
+    other.write_text("\n".join([json.dumps(candidate), *records]) + "\n")
+    args = ["compare", str(fixture), str(other), "--require-identical"]
+    assert main([*args, "--report", str(report), "--json", str(document)]) == 0
+    terminal = capsys.readouterr().err
+    markdown = report.read_text()
+    warnings = json.loads(document.read_text())["warnings"]
+    for warning in (
+        "Chip differs (reference Apple M2 Max, candidate Apple M4).",
+        "mlx differs (reference 0.32.5, candidate 0.32.4@deadbeef).",
+        "mlx-lm differs (reference 0.32.2, candidate unspecified).",
+    ):
+        assert warning in terminal and warning in markdown and warning in warnings
+    assert "numpy" not in terminal and "vllm" not in terminal
+
+
+def test_compare_only_checks_shared_engine_packages() -> None:
+    from mbi.manifest import PackageRevision
+
+    manifest, _ = read_run(Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl")
+    summary = summarize([])
+    engine = replace(manifest, backend="vllm-metal")
+    packages = dict(engine.packages)
+    packages["vllm"] = PackageRevision(None, "abc")
+    packages["vllm-metal"] = PackageRevision("0.34.0", None)
+    candidate = replace(engine, packages=tuple(packages.items()))
+    assert comparison_warnings(engine, candidate, summary) == [
+        "vllm differs (reference unspecified, candidate @abc).",
+        "vllm-metal differs (reference unspecified, candidate 0.34.0).",
+    ]
+    assert comparison_warnings(engine, engine, summary) == []
+    client = replace(engine, backend="http", chip=None, packages=())
+    assert comparison_warnings(client, candidate, summary) == [
+        "Backend differs (reference http, candidate vllm-metal)."
+    ]

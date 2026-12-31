@@ -342,11 +342,22 @@ def comparison_warnings(
         if summary.cells and all(cell.batch_size_cand == 1 for cell in summary.cells):
             coverage += " Only solo candidate rows matched."
         messages.append(f"{coverage} Check prompt IDs, batch sizes and slots.")
-    for name, left, right in (
+    settings = [
         ("Backend", reference.backend, candidate.backend),
         ("Model", reference.model, candidate.model),
         ("Quantization", reference.quantization, candidate.quantization),
-    ):
+    ]
+    # HTTP manifests describe the client machine. Only local engines share a known stack.
+    backends = {reference.backend, candidate.backend}
+    if backends <= {"mlx-lm", "vllm-metal"}:
+        settings.append(("Chip", reference.chip, candidate.chip))
+        packages = ["mlx", "mlx-lm"]
+        if backends == {"vllm-metal"}:
+            packages.extend(("vllm", "vllm-metal"))
+        for package in packages:
+            ref, cand = reference.package(package), candidate.package(package)
+            settings.append((package, ref and ref.label(), cand and cand.label()))
+    for name, left, right in settings:
         if left != right:
             messages.append(
                 f"{name} differs (reference {left or 'unspecified'}, "

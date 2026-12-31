@@ -40,8 +40,8 @@ class PackageDrift:
     def summary(self) -> str:
         """Render one human-readable drift entry."""
         return (
-            f"{self.name}: recorded {_format_revision(self.recorded)} -> "
-            f"installed {_format_revision(self.installed)}"
+            f"{self.name}: recorded {self.recorded.label() or 'not installed'} -> "
+            f"installed {self.installed.label() or 'not installed'}"
         )
 
 
@@ -219,13 +219,3 @@ def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -
             worker_ops=worker_operators(manifest.invariant.swapped_ops),
         )
     return open_backend(manifest.backend, model=manifest.model, diverge_at=None)
-
-
-def _format_revision(revision: PackageRevision) -> str:
-    if revision.version is None and revision.commit is None:
-        return "not installed"
-    if revision.commit is None:
-        return str(revision.version)
-    if revision.version is None:
-        return f"@{revision.commit}"
-    return f"{revision.version}@{revision.commit}"
