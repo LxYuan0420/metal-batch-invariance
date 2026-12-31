@@ -88,5 +88,5 @@ Attach the per-chip agreement and latency results before proposing this
 change. The [initial implementation](pr-series.md) keeps the default off.
 
 [study]: https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/projection-schedules/README.md
-[bug]: https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=bug.md
+[bug]: https://github.com/LxYuan0420/metal-batch-invariance/issues/new?template=bug.yml
 [times]: https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/dispatch-policy-m2-max.json
