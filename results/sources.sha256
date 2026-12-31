@@ -8,6 +8,7 @@ acd955b58715522fc8116cdbfde51118d8c240bc764f5f1abe776f450705a97d  results/bisect
 4451723d5c6d016a2f53cffde1c6132c62e2d641823df8732e82f3dd3cf12f95  results/chip-matrix/m1-virtual.json
 ffcffa839d29ca325202aaf1efe8fcdbd75148c7929490739633079c1931a194  results/chip-matrix/m2-max.json
 b7fcddacff8360f35362e477400392a9bbcb354a98e3eaf47eb93a13032a8712  results/dense-m2-max-mlx-0.32.4.json.gz
+4976064e7c9461388968c68c6651f287f78d27f6ec380d9635706e9c406b6d99  results/dispatch-policy-m2-max.json
 603e3712d019a83949b06ebb3ecee70b07ee519cb29d954d0b793c888d3dcc3b  results/families-m2-max.json
 97c2d9a62c5476d2356a49096e84cb29dea2690104e759019a090a8357fd1f63  results/fixed-paged-decode-m2-max-v0.34.0.json.gz
 89ebecaae4b8a08c4a62e5875eb1373b784b1c62baebefbd56709b143e01e92a  results/kv-reuse-m2-max.json

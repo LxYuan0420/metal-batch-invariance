@@ -48,6 +48,8 @@ nav:
       - Batch-invariant greedy decoding: RFC.md
       - Metal worker integration: rfc/vllm-metal-diff.md
       - Engine review sequence: rfc/pr-series.md
+      - Metal worker defaults: rfc/default-on-vllm-metal.md
+      - MLX dispatch defaults: rfc/default-on-mlx.md
       - Architecture: architecture.md
       - Decisions:
           - Python and uv: adr/0001-python-and-uv.md

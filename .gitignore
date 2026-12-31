@@ -33,6 +33,7 @@ results/**
 !results/submissions/*.json
 !results/submissions/*.jsonl.gz
 !results/sources.sha256
+!results/dispatch-policy-m2-max.json
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
 !results/quant-formats-m2-max.json.gz

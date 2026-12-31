@@ -19,6 +19,12 @@ from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
 
 EMBEDDED = {
+    "../docs/rfc/default-on-mlx.md": (
+        Table("Workload | 1 row | 32 rows | 256 rows", studies.dispatch_costs),
+    ),
+    "../docs/rfc/default-on-vllm-metal.md": (
+        Table("Measurement at batch 32 | Stock | Invariant | Time ratio", engine.worker_costs),
+    ),
     "chip-matrix/README.md": (
         Table(
             "Chip | macOS | MLX | Operator | Words per row | Changed at first / middle / last "

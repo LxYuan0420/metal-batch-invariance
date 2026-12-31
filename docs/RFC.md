@@ -166,6 +166,10 @@ projections and final qualification. Each step needs tests with the
 flag disabled. To revert a deployment, disable the flag and restart
 workers with the stock reference.
 
+The [worker rollout proposal](rfc/default-on-vllm-metal.md) and
+[MLX dispatch proposal](rfc/default-on-mlx.md) give separate costs,
+qualification tests and rollback steps. Both keep the current defaults.
+
 ## Open questions
 
 - Which checkpoint and engine versions should define the first supported set?

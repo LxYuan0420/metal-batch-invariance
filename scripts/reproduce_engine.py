@@ -10,12 +10,14 @@ from dataclasses import dataclass, replace
 from io import BytesIO
 from itertools import product
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from mbi.manifest import RunManifest
 from mbi.metrics import first_divergence, wilson_interval
 from mbi.microbench.paired import PairedLatency
+from mbi.perf_stats import paired_slowdown
 from mbi.store import read_run
 from mbi.sweep_report import markdown_label
 from mbi.types import Generation
@@ -344,6 +346,20 @@ def worker_history(root: Path) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def worker_costs(root: Path) -> list[str]:
+    """Keep the corpus total separate from paired repetitions of one batch."""
+    stock, _, fixed = worker_history(root)
+    measurements = read_json(root / "dispatch-policy-m2-max.json")["worker"]
+    off, on = measurements["stock_s"], measurements["fixed_s"]
+    cost = paired_slowdown(off, on)
+    return [
+        f"| {stock['pairs']} requests with different targets, total | {stock['seconds']:.2f} s "
+        f"| {fixed['seconds']:.2f} s | {fixed['time_vs_stock']:.3f}\u00d7 |",
+        f"| {cost.repeats} alternating pairs, median per arm | {median(off):.3f} s "
+        f"| {median(on):.3f} s | {cost.ratio:.3f}\u00d7 |",
+    ]
 
 
 def generation(root: Path) -> list[str]:
