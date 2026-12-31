@@ -95,6 +95,36 @@ def test_only_decode_prefix_uses_fixed_kernel(
     assert fixed.call_args.kwargs == {"max_context_len": 5, "scale": 0.125}
 
 
+@pytest.mark.parametrize("tail", [(), (3,)])
+def test_expanded_verify_uses_one_causal_length_per_token(
+    ops: ModuleType, monkeypatch: pytest.MonkeyPatch, tail: tuple[int, ...]
+) -> None:
+    args, options = _batch(1, 1, 1, *tail, decode=1)
+    args[6][:3] = 0  # All three queries address the same request's pages.
+    args[7][:3] = [3, 4, 5]
+    options.update(num_decode_tokens=3, max_decode_context_len=5)
+    context = SimpleNamespace(cu_seqlens=args[8].tolist())
+    module = SimpleNamespace(get_context=lambda: context)
+    monkeypatch.setitem(sys.modules, "vllm_metal.attention.context", module)
+    native = ops.paged_attention_primitive
+    with paged.paged_scope():
+        output = ops.paged_attention_primitive(*args, **options)
+        # A merged verification window followed by three one-token prefills
+        # has the same tensor shapes and window hint as the mixed case above.
+        merged, _ = _batch(3, 1, 1, 1, decode=1)
+        options["max_decode_context_len"] = 7
+        context.cu_seqlens = merged[8].tolist()
+        with pytest.raises(ValueError, match="invariant paged decode"):
+            ops.paged_attention_primitive(*merged, **options)
+    fixed: Any = paged.fixed_paged_decode
+    assert fixed.call_count == 1
+    assert native.call_count == len(tail)
+    np.testing.assert_array_equal(fixed.call_args.args[3], [[0], [0], [0]])
+    np.testing.assert_array_equal(fixed.call_args.args[4], [3, 4, 5])
+    np.testing.assert_array_equal(output[:3], 0)
+    np.testing.assert_array_equal(output[3:], 2)
+
+
 def test_other_contexts_remain_native_and_nested_failure_restores(ops: ModuleType) -> None:
     args, options = _batch(1, decode=1)
     native = ops.paged_attention_primitive

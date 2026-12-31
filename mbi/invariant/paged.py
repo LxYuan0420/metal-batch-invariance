@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
@@ -17,6 +18,16 @@ _ACTIVE = ContextVar("mbi_paged_decode", default=False)
 _SETUP = Lock()
 _REGISTRY = InvariantRegistry()
 _ROUTING_HINTS = {"gqa_disabled", "gqa_length_plan", "nax_split_hint", "nax_prefill_split_hint"}
+
+
+def _expanded_decode(count: int) -> bool:
+    # v0.34 sets the window hint to one even for merged verification with
+    # prefill. Read the active worker's host offsets without syncing MLX.
+    module = sys.modules.get("vllm_metal.attention.context")
+    ctx = module.get_context() if module is not None else None
+    offsets = ctx.cu_seqlens if ctx is not None else None
+    # Each segment is nonempty, so only unit segments end at their own count.
+    return offsets is not None and len(offsets) > count and offsets[count] == count
 
 
 def _decode(
@@ -42,10 +53,14 @@ def _decode(
     relative_bias: Any = None,
     **hints: Any,
 ) -> Any:
-    """Use the post-scatter cache and the leading ordinary decode rows only."""
-    count = num_decode_requests
-    if not 0 < count <= query.shape[0] or count != num_decode_tokens or window_seqlen_q != 1:
-        raise ValueError("invariant paged decode requires one token per decode request")
+    """Read the post-scatter cache up to each decode token's causal length."""
+    count = num_decode_tokens
+    if (
+        not 0 < num_decode_requests <= count <= query.shape[0]
+        or window_seqlen_q != 1
+        or (count != num_decode_requests and not _expanded_decode(count))
+    ):
+        raise ValueError("invariant paged decode requires one token per decode segment")
     if (
         softcap != 0
         or sliding_window != -1

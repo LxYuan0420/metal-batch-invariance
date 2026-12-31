@@ -119,6 +119,9 @@ EMBEDDED = {
             ops.mlx_dense,
         ),
     ),
+    "spec-decode-m2-max.md": (
+        Table("Method | Batch | Exact vs plain | Accepted / drafted", engine.spec_decode),
+    ),
 }
 REPORTS = {
     "row-ops-m2-max-mlx-0.32.4.md": studies.row_ops,

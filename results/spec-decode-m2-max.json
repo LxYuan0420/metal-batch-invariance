@@ -1,0 +1,622 @@
+{
+  "plain": {
+    "operations": [
+      "vllm_metal.paged_decode",
+      "vllm_metal.qmm_tile32"
+    ],
+    "cases": [
+      {
+        "batch": 1,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 1,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 0,
+        "drafted": 0
+      },
+      {
+        "batch": 8,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 0,
+        "drafted": 0
+      }
+    ]
+  },
+  "ngram": {
+    "operations": [
+      "vllm_metal.paged_decode",
+      "vllm_metal.qmm_tile32"
+    ],
+    "cases": [
+      {
+        "batch": 1,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 14,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 14,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 17,
+        "drafted": 17,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          2
+        ]
+      }
+    ]
+  },
+  "draft_model": {
+    "operations": [
+      "vllm_metal.paged_decode",
+      "vllm_metal.qmm_tile32"
+    ],
+    "cases": [
+      {
+        "batch": 1,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 16,
+        "drafted": 24,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 1,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 0,
+        "digest": "7f36b7f26618365dc57001c6deacd269190e647a42668f97e982f2a2fbc59e07",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 1,
+        "digest": "e74651202145067679495c09ba0eb3c86ee9d6fcd4668055f992488c5da1d941",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 2,
+        "digest": "dc630d4171b64e35b669e50feb6a97b100c72b04860a46ec57982835c8c88655",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 3,
+        "digest": "372b3341501341d425d41c0153cc483dc14e963998c4b14a808de53a53c9f3c9",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 4,
+        "digest": "1b030484893430ef3e64985806fb07df6d991191a7829083133138e0bb6ada1f",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 5,
+        "digest": "1271c21cfd75948b0a3c4ab7f6fa6cbd5e4d3ac3111df9413b8ac5347d845b88",
+        "accepted": 16,
+        "drafted": 24,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 6,
+        "digest": "a8ffa2d4489d44b11269ef3ab296b95e19baa155f29244c95bad6627207a6ea4",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      },
+      {
+        "batch": 8,
+        "index": 7,
+        "digest": "3f29fca2b870e3a201f4b3483c8e4bb85bb4aafc025eebc1c0d5db571712e4c5",
+        "accepted": 18,
+        "drafted": 18,
+        "drafts_per_step": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ]
+      }
+    ]
+  }
+}

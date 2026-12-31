@@ -44,6 +44,8 @@ also checks both detailed reports independently of the other studies.
   each of the [short prompts](../data/prompts.jsonl) and the
   [512-token prompts](worker-ablation/512.jsonl.gz). Both comparisons check
   the corpus digest in each run manifest before counting agreements.
+- [Speculative verification](spec-decode-m2-max.md) compares greedy output
+  with plain decoding using [token digests and accepted draft counts](spec-decode-m2-max.json).
 - [Staggered arrivals](staggered-m2-max.md) uses the
   [200 recorded worker traces](staggered-m2-max.jsonl.gz) for same-budget
   token agreement, prefill chunk counts and shared decode steps.

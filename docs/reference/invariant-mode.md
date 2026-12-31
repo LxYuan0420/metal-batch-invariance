@@ -47,6 +47,13 @@ head widths of 64 or 128. Mixed batches keep the native prefill rows and
 compute the decode rows twice. RMSNorm, the sampler and prefill attention
 stay native. Token equality still needs a comparison with solo generation.
 
+Speculative verification can use the fixed worker when each query token
+has a separate causal length. Keep `VLLM_METAL_SPEC_VERIFY_WINDOW=0`.
+The worker rejects merged multi-token windows. Use the
+[greedy comparison](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/spec-decode-m2-max.md)
+for n-gram and draft-model decoding. Standard runs request logprobs,
+which disable drafting on this Metal backend.
+
 At startup, look for one line per confirmed operation on stderr, such as
 `Enabled vllm_metal.qmm_tile32` and `Enabled vllm_metal.paged_decode`.
 The run records these names in `invariant.swapped_ops`. Workers must agree.

@@ -350,3 +350,45 @@ def readout(root: Path) -> list[str]:
         "32-row tiles": ("tile32", "padded"),
     }
     return [f"| {name} | {trials[key]['vs_stock_solo_words']:,} |" for name, key in cases.items()]
+
+
+def spec_decode(root: Path) -> list[str]:
+    """Compare each verified speculative output with plain decode at the same batch size."""
+    return speculative_rows(read_json(root / "spec-decode-m2-max.json"))
+
+
+def speculative_rows(runs: dict[str, Any]) -> list[str]:
+    """Match active draft probes to the same requests in a plain worker."""
+    probes = range(8)
+    batches = (1, len(probes))
+    expected = {(batch, index) for batch in batches for index in probes}
+    operations = ["vllm_metal.paged_decode", "vllm_metal.qmm_tile32"]
+
+    def cases(method: str) -> dict[tuple[int, int], dict[str, Any]]:
+        run = runs[method]
+        if sorted(run["operations"]) != operations:
+            raise ValueError(f"missing invariant worker bindings for {method}")
+        records = run["cases"]
+        by_key = {(r["batch"], r["index"]): r for r in records}
+        if by_key.keys() != expected or len(records) != len(expected):
+            raise ValueError(f"incomplete or duplicate speculative decode cases for {method}")
+        for record in records:
+            accepted, drafted = record["accepted"], record["drafted"]
+            valid = accepted == drafted == 0 if method == "plain" else 0 < accepted <= drafted
+            if not valid:
+                raise ValueError(f"invalid draft counts for {method}")
+            if len(bytes.fromhex(record["digest"])) != hashlib.sha256().digest_size:
+                raise ValueError(f"invalid output digest for {method}")
+        return by_key
+
+    plain = cases("plain")
+    rows = []
+    for method in ("ngram", "draft_model"):
+        candidate = cases(method)
+        for batch in batches:
+            group = [candidate[batch, i] for i in probes]
+            exact = sum(r["digest"] == plain[batch, r["index"]]["digest"] for r in group)
+            accepted = sum(r["accepted"] for r in group)
+            drafted = sum(r["drafted"] for r in group)
+            rows.append(f"| {method} | {batch} | {exact}/{len(group)} | {accepted}/{drafted} |")
+    return rows

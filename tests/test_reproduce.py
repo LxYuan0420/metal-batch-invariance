@@ -108,15 +108,20 @@ def test_mislabeled_columns_fail_even_when_numbers_match(snapshot: Path) -> None
         embedded(snapshot, path, EMBEDDED[name])
 
 
+def _replace_source(source: Path, payload: object) -> None:
+    """Re-pin the test input to exercise validation after the digest check."""
+    source.write_text(json.dumps(payload))
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    (source.parent / "sources.sha256").write_text(f"{digest}  results/{source.name}\n")
+
+
 def test_kv_reuse_rejects_inexact_hits_and_missing_probes(snapshot: Path) -> None:
     source = snapshot / "kv-reuse-m2-max.json"
     report = json.loads(source.read_bytes())
     cases = report["runs"][0]["cells"][1]["comparisons"]
 
     def check(error: str) -> None:
-        source.write_text(json.dumps(report))
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        (snapshot / "sources.sha256").write_text(f"{digest}  results/{source.name}\n")
+        _replace_source(source, report)
         with pytest.raises(ValueError, match=error):
             kv_reuse(snapshot)
 
@@ -124,3 +129,27 @@ def test_kv_reuse_rejects_inexact_hits_and_missing_probes(snapshot: Path) -> Non
     check("cache hit length")
     cases.pop(0)
     check("five probes")
+
+
+@pytest.mark.parametrize(
+    ("method", "field", "value", "error"),
+    [
+        ("plain", "drafted", 1, "invalid draft counts"),
+        ("ngram", "accepted", 0, "invalid draft counts"),
+        ("draft_model", "drafted", 0, "invalid draft counts"),
+        ("draft_model", "index", 8, "incomplete or duplicate"),
+        ("ngram", "operations", [], "missing invariant"),
+    ],
+)
+def test_spec_decode_rejects_invalid_evidence(
+    snapshot: Path, method: str, field: str, value: object, error: str
+) -> None:
+    source = snapshot / "spec-decode-m2-max.json"
+    runs = result_sources.read_json(source)
+    run = runs[method]
+    target = run if field == "operations" else run["cases"][0]
+    target[field] = value
+    _replace_source(source, runs)
+    name = "spec-decode-m2-max.md"
+    with pytest.raises(ValueError, match=error):
+        embedded(snapshot, snapshot / name, EMBEDDED[name])

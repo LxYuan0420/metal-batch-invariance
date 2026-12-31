@@ -67,6 +67,33 @@ def _decode(
     return output
 
 
+def test_verification_rows_share_pages_but_keep_causal_lengths(mx: Any) -> None:
+    """Successive accepted tokens cross the 512-token reduction boundary."""
+    lengths = _LENGTHS[:3]
+    dim, block = 128, 16
+    query, key, value, tables = make_inputs(
+        len(lengths), int(lengths[-1]), block, Geometry(4, 2, dim), SEED
+    )
+    tables[:] = tables[0]
+    queries, keys, values = (mx.array(x, dtype=mx.bfloat16) for x in (query, key, value))
+
+    def words(rows: slice) -> np.ndarray:
+        output = _decode(
+            mx,
+            queries[rows],
+            keys,
+            values,
+            tables[rows],
+            lengths[rows],
+            bound=int(lengths[rows][-1]),
+            scale=dim**-0.5,
+        )
+        return np.asarray(output_bits(mx, output))
+
+    solo = np.concatenate([words(slice(i, i + 1)) for i in range(len(lengths))])
+    np.testing.assert_array_equal(words(slice(None)), solo)
+
+
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
 def test_decode_reads_interleaved_cache_views(mx: Any, dtype: str) -> None:
     block, dim = 16, 128
