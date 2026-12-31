@@ -56,6 +56,27 @@ def _timings(samples: dict[str, list[float]]) -> PairedLatency:
     return PairedLatency(tuple(samples["stock_ms"]), tuple(samples["fixed_ms"]))
 
 
+def dispatch_costs(root: Path) -> list[str]:
+    """Recompute each on/off ratio from paired timings, including training steps."""
+    training = read_json(root / "dispatch-policy-m2-max.json")
+    rows = []
+    for kind in ("dense", "qmm"):
+        source = read_json(root / f"mlx-invariant-{kind}-m2-max-7666ea5.json.gz")
+        forward = {
+            str(row["m"]): row
+            for row in source["rows"]
+            if row["k"] == row["n"] == 4096
+            and row["dtype"] == "float16"
+            and (row["bits"], row["group"]) in ((None, None), (4, 64))
+        }
+        label = "Dense" if kind == "dense" else "Q4"
+        step = "Dense SGD" if kind == "dense" else "Rank-16 adapter SGD through frozen Q4"
+        for name, samples in ((f"{label} forward", forward), (step, training[kind]["steps"])):
+            ratios = [_timings(samples[str(m)]).median_ratio for m in sorted(_TIMED_ROWS)]
+            rows.append(f"| {name} | " + " | ".join(f"{r:.2f}\u00d7" for r in ratios) + " |")
+    return rows
+
+
 def _cost_cells(root: Path) -> list[CostCell]:
     """Recompute predictions from the original paired timings and layer call counts."""
     study = read_json(root / "projection-cost-m2-max-mlx-0.32.5.json.gz")

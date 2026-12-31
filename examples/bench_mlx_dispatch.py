@@ -95,8 +95,9 @@ def _series(
         yield row
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def dispatch_setup(description: str | None) -> tuple[argparse.Namespace, Any, dict[str, Any]]:
+    """Check the requested dispatch build and record its timing environment."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("kind", choices=FLAGS)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -120,6 +121,12 @@ def main() -> None:
         flag=flag,
         repeats=REPEATS,
     )
+    return args, mx, runtime
+
+
+def main() -> None:
+    args, mx, runtime = dispatch_setup(__doc__)
+    flag = FLAGS[args.kind]
     quant = args.kind == "qmm"
     formats = list(product((4, 8), (32, 64, 128))) if quant else [(None, None)]
     rows = []
