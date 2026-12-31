@@ -181,6 +181,25 @@ print(f"Both reports match across {len(cells)} cells.")
 PY
 ```
 
+## Verify the original measurements
+
+If you have the original measurement directory, run this offline from
+the repository root with Python 3.11 or newer.
+
+```bash
+python3 -m scripts.verify_baseline runs/baseline-177
+```
+
+The verifier checks the recorded SHA-256 digests for both published inputs.
+It also checks the original sweep index, 972 cell files, six prompt corpora
+and repeat-control file. The combined SHA-256 covers the concatenated
+binary file hashes in relative filename order. The verifier rebuilds the
+counts, first-divergence histograms, score gaps and repeat controls on CPU
+and compares both reports. It leaves the measurement directory untouched.
+
+The raw files include generated text and scores. Keep them local. A new run
+has different timestamps and timings, so it cannot pass this exact-file check.
+
 ## Reproduce the measurement
 
 Run from the repository root on Apple Silicon. Create a separate environment and
