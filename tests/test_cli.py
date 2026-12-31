@@ -335,12 +335,33 @@ def test_compare_discloses_unmatched_batches(
     assert "Only solo" in warning
     assert warning in capsys.readouterr().err
     assert warning in report.read_text()
+    assert main([*args, "--require-identical"]) == 3
+    assert "Matched 2/4 selected rows" in capsys.readouterr().err
 
     assert main([*args, "--against-solo"]) == 0
     result = json.loads(output.read_bytes())
     assert result["summary"]["n_candidates"] == result["summary"]["n_pairs"] == 2
     assert result["summary"]["n_identical"] == 0
     assert not capsys.readouterr().err
+    assert main([*args, "--against-solo", "--require-identical"]) == 3
+    assert "Different answers in 2/2" in capsys.readouterr().err
+    assert main(["compare", str(reference), str(reference), *args[3:], "--require-identical"]) == 0
+
+
+def test_require_identical_keeps_reports_and_ignores_score_only_drift(tmp_path: Path) -> None:
+    run, report, output = tmp_path / "run.jsonl", tmp_path / "report.md", tmp_path / "report.json"
+    args = ["--require-identical", "--report", str(report), "--json", str(output)]
+    options = ["run", "--limit", "2", "--slots", "0", "--diverge-at", "0", "--out", str(run)]
+    assert main([*options, "--batch-sizes", "1,8"]) == 0
+    assert main(["report", str(run), *args]) == 3
+    assert "Identical: 0/2" in report.read_text()
+    assert json.loads(output.read_bytes())["summary"]["n_identical"] == 0
+    assert main([*options, "--batch-sizes", "1"]) == 0
+    assert main(["report", str(run), *args]) == 3
+    assert "no comparison pairs" in report.read_text()
+    smoke = Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl"
+    assert main(["report", str(smoke), *args]) == 0
+    assert json.loads(output.read_bytes())["summary"]["max_abs_logprob"] > 0
 
 
 def test_compare_warns_on_different_inputs_without_dropping_pairs(
