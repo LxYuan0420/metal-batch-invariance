@@ -22,9 +22,19 @@ _PAGE, _TOKENS = 16, 8
 _SEED = 8007  # The upstream Qwen4 integration fixture's initialization.
 # FP16 cases selected for a greedy change and an expert change on the M2 Max.
 _FP16_SEEDS = (8092, 8115)
+_CHUNKED_SEEDS = (8145, 8227)
 _SPARSE_TOP_K = 2  # Exercise expert selection as well as the all-experts fixture.
-# Fixed vocabulary ranges. The neighbor joins the target's first decode step.
-_PROMPTS = {"target": (0, range(5, 5 + _PROMPT)), "neighbor": (1, range(66, 66 + _NEIGHBOR))}
+_PROMPTS = {"target": range(5, 5 + _PROMPT), "neighbor": range(66, 66 + _NEIGHBOR)}
+
+
+def _prefill(chunked: bool) -> tuple[range, dict[str, tuple[int, range]]]:
+    """Return the cached prefix and each prompt's arrival step and remaining input."""
+    target = _PROMPTS["target"]
+    prefix = target[:_BUDGET] if chunked else target[:0]
+    return prefix, {
+        "target": (0, target[len(prefix) :]),
+        "neighbor": (0 if chunked else 1, _PROMPTS["neighbor"]),
+    }
 
 
 def _per_request(mx: Any, operation: Callable[[Any], Any], x: Any, offsets: Sequence[int]) -> Any:
@@ -120,8 +130,9 @@ def _generate(
     fp16: bool,
     *,
     solo: str | None,
-    planned: bool,
+    chunked: bool,
     isolated: bool,
+    attention: Callable[..., Any] | None = None,
     replay: dict[str, _Trace] | None = None,
 ) -> dict[str, _Trace]:
     """Use fresh pages, identical weights and the same solo prefix in every arm."""
@@ -165,12 +176,13 @@ def _generate(
     runtime.patch_model(model)
     calls = 0
 
-    def attend(*args: Any, **kwargs: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        return request_attention(*args, **kwargs)
+    if attention is not None:
 
-    if planned:
+        def attend(*args: Any, **kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            return attention(*args, **kwargs)
+
         for layer in model.model.layers:
             if not layer.is_linear:
                 layer.self_attn.attend = attend
@@ -186,15 +198,20 @@ def _generate(
     active: list[str] = []
     segments: list[list[int]] = []
     logits: dict[str, list[np.ndarray]] = {}
-    experts: dict[str, list[np.ndarray]] = {}
+    experts: dict[str, list[np.ndarray]] = {name: [] for name in _PROMPTS}
+    prefix, prompts = _prefill(chunked)
+    cache_prefix = bool(prefix) and solo != "neighbor"
+    if cache_prefix:
+        # Include the prefix in routing history, but only predict at the end of the prompt.
+        steps.run(("target",), [list(prefix)], 0)
+        experts["target"] = _expert_sets(calls_by_layer, [len(prefix)], args.num_experts_per_tok)
     for step in range(_TOKENS):
         decode = len(active)
-        for name, (arrival, tokens) in _PROMPTS.items():
+        for name, (arrival, tokens) in prompts.items():
             if step == arrival and solo in (None, name):
                 active.append(name)
                 segments.append(list(tokens))
                 logits[name] = []
-                experts[name] = []
         if not active:
             continue
         outputs = steps.run(tuple(active), segments, decode)
@@ -209,8 +226,8 @@ def _generate(
             segments.append([_next_input(row, baseline, len(logits[name]))])
             logits[name].append(row)
             experts[name].append(ids)
-    expected_steps = _TOKENS if solo is None else _TOKENS - _PROMPTS[solo][0]
-    if planned and calls != len(plan.layers.attention_indices) * expected_steps:
+    expected_steps = _TOKENS + cache_prefix - (prompts[solo][0] if solo else 0)
+    if attention is not None and calls != len(plan.layers.attention_indices) * expected_steps:
         raise RuntimeError(f"Unexpected QSA dispatch count {calls}")
     return {
         name: _Trace(np.stack(rows), np.concatenate(experts[name])) for name, rows in logits.items()
@@ -245,6 +262,8 @@ def main() -> None:
         _check(fixture, type(template), args, _SEED, fp16=False)
     for seed in _FP16_SEEDS:
         _check(fixture, type(template), sparse, seed, fp16=True)
+    for seed in _CHUNKED_SEEDS:
+        _check(fixture, type(template), sparse, seed, fp16=True, chunked=True)
 
 
 def _route_diff(solo: np.ndarray, batch: np.ndarray) -> tuple[int, str]:
@@ -260,18 +279,32 @@ def _route_diff(solo: np.ndarray, batch: np.ndarray) -> tuple[int, str]:
     )
 
 
-def _check(fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool) -> None:
+def _single_split_control(
+    attention: Callable[..., Any], *inputs: Any, host_query_ends: np.ndarray, **options: Any
+) -> Any:
+    """Change only the final target chunk in an otherwise native solo run."""
+    if len(host_query_ends) == _PROMPT - _BUDGET:
+        options["num_splits"] = 1
+    return attention(*inputs, host_query_ends=host_query_ends, **options)
+
+
+def _check(
+    fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool, chunked: bool = False
+) -> None:
     """Compare both packed requests to their own stock solo runs."""
     print(
         f"{'FP16' if fp16 else 'FP32'} seed {seed}, "
-        f"experts {args.num_experts_per_tok}/{args.num_experts}"
+        f"experts {args.num_experts_per_tok}/{args.num_experts}, "
+        f"{'chunked prefill' if chunked else 'mixed decode'}"
     )
-    generate = partial(_generate, fixture, partial(model_type, args), seed, fp16)
+    generate = partial(_generate, fixture, partial(model_type, args), seed, fp16, chunked=chunked)
     references = {}
     for name in _PROMPTS:
-        stock = generate(solo=name, planned=False, isolated=False)[name]
+        stock = generate(solo=name, isolated=False)[name]
         references[name] = stock
-        checked = generate(solo=name, planned=True, isolated=True, replay=references)[name]
+        checked = generate(
+            solo=name, attention=request_attention, isolated=True, replay=references
+        )[name]
         if _agreement(stock.logits, checked.logits)[1] != stock.logits.size or not np.array_equal(
             stock.experts, checked.experts
         ):
@@ -280,13 +313,13 @@ def _check(fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool) 
     print("QSA      Projections   Request    Exact tokens   Exact logits   Changed expert sets")
     failed = []
     for isolated in (False, True):
-        for planned in (False, True):
-            batch = generate(solo=None, planned=planned, isolated=isolated, replay=references)
+        for callback in (None, request_attention):
+            batch = generate(solo=None, attention=callback, isolated=isolated, replay=references)
             for name, solo in references.items():
                 other = batch[name]
                 tokens, words = _agreement(solo.logits, other.logits)
                 changed, first = _route_diff(solo.experts, other.experts)
-                attention = "planned" if planned else "native"
+                attention = "planned" if callback is not None else "native"
                 projections = "per request" if isolated else "packed"
                 print(
                     f"{attention:8} {projections:13} {name:10} "
@@ -299,8 +332,20 @@ def _check(fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool) 
                     left, right = solo.logits.argmax(-1), other.logits.argmax(-1)
                     i = np.flatnonzero(left != right)[0]
                     print(f"  First changed prediction at step {i}: {left[i]} -> {right[i]}")
-                if planned and isolated and (words != solo.logits.size or changed):
+                if callback is not None and isolated and (words != solo.logits.size or changed):
                     failed.append(name)
+            if chunked and isolated and callback is None:
+                one_split = partial(_single_split_control, fixture.paged_qsa_attention)
+                forced = generate(
+                    solo="target", attention=one_split, isolated=False, replay=references
+                )["target"]
+                packed = batch["target"]
+                _, words = _agreement(forced.logits, packed.logits)
+                changed, _ = _route_diff(forced.experts, packed.experts)
+                print(
+                    f"  One-split solo vs native QSA at fixed projection widths: "
+                    f"{words}/{packed.logits.size} target logits, {changed} changed sets"
+                )
     if failed:
         raise SystemExit(
             f"Combined configuration changed logits or experts for {', '.join(failed)}"

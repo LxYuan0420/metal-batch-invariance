@@ -43,13 +43,22 @@ SEED = 2049
 SCALE = WIDTH**-0.5
 # Request zero is the target. Both requests use disjoint, nonsequential pages.
 TABLES = np.array([[4, 0, 3], [1, 5, 2]], dtype=np.int32)
-# Each neighbor is a row from request one. Consecutive ends form a prefill chunk.
+
+
+def _chunk(request: int, length: int, end: int) -> tuple[tuple[int, int], ...]:
+    """Pack consecutive (request, visible tokens) rows for one prefill."""
+    return tuple((request, pos) for pos in range(end - length + 1, end + 1))
+
+
+_TARGET = (0, END)
+_LONG = (1, END)
 CASES = {
-    "solo": (0, ()),
-    "short_neighbor": (0, (32,)),
-    "long_neighbor": (0, (END,)),
-    "long_neighbor_first": (1, (END,)),
-    "mixed": (0, tuple(range(END - 30, END + 1))),
+    "solo": (_TARGET,),
+    "short_neighbor": (_TARGET, (1, 32)),
+    "long_neighbor": (_TARGET, _LONG),
+    "long_neighbor_first": (_LONG, _TARGET),
+    "mixed": (_TARGET, *_chunk(1, 31, END)),
+    "chunked": _chunk(0, 16, END) + _chunk(1, 95, 95),
 }
 
 
@@ -218,7 +227,9 @@ def _measure(
 ) -> list[dict[str, Any]]:
     """Measure the same rounded query, selected tokens and KV pages in every layout."""
     rng = np.random.default_rng(SEED)
-    queries = mx.array(rng.standard_normal((32, HEADS, WIDTH), dtype=np.float32), dtype)
+    # Keep the original mixed layout and both caches on their archived RNG stream.
+    original = len(CASES["mixed"])
+    queries = rng.standard_normal((original, HEADS, WIDTH), dtype=np.float32)
     tables = mx.array(TABLES)
 
     def cache() -> tuple[Any, np.ndarray]:
@@ -228,6 +239,9 @@ def _measure(
 
     keys, target_keys = cache()
     values, target_values = cache()
+    extra = max(map(len, CASES.values())) - original
+    more = rng.standard_normal((extra, HEADS, WIDTH), dtype=np.float32)
+    queries = mx.array(np.concatenate((queries, more)), dtype)
     oracle = reference_row(
         np.asarray(queries[0].astype(mx.float32)),
         target_keys,
@@ -239,10 +253,9 @@ def _measure(
 
     solo = None
     measurements = []
-    for name, (slot, neighbors) in CASES.items():
-        ends = np.insert(np.asarray(neighbors, dtype=np.int32), slot, END)
-        requests = np.ones(len(ends), dtype=np.int32)
-        requests[slot] = 0
+    for name, rows in CASES.items():
+        slot = rows.index(_TARGET)
+        requests, ends = np.asarray(rows, dtype=np.int32).T.copy()
         order = np.insert(np.arange(1, len(ends), dtype=np.int32), slot, 0)
         batch = queries[mx.array(order)]
         selected = mx.array(np.stack([_groups(int(end)) for end in ends]))
@@ -295,8 +308,8 @@ def _measure(
         segmented_result = _planned(mx, layout, native_solo, timing_pairs)
         # For decode-only layouts row replay already is request replay.
         request = None
-        if len(neighbors) > 1:
-            # Request zero is the single decode row. Preserve the other request as a chunk.
+        if len(ends) > len(TABLES):
+            # Preserve both prefill chunks, including the target's preceding rows.
             offsets = (0, *(np.flatnonzero(np.diff(requests)) + 1).tolist(), len(ends))
             isolated_requests = np.concatenate(
                 [
@@ -392,7 +405,7 @@ def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> in
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")
     print(f"Rows matching native replay ({report['split_override']} split control)")
-    header = f"{'dtype':10} {'case':22} {'native':>8} {'planned':>8}"
+    header = f"{'dtype':10} {'case':22} {'native':>9} {'planned':>9}"
     if timing_pairs:
         header += "   time ratio   native/planned peak MiB"
     print(header)
@@ -403,7 +416,7 @@ def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> in
             planned = control["exact_rows"]
             native_drift += count - native
             planned_drift += count - planned
-            line = f"{dtype:10} {label:22} {native:5}/{count:<2} {planned:5}/{count:<2}"
+            line = f"{dtype:10} {label:22} {native:5}/{count:<3} {planned:5}/{count:<3}"
             if timing_pairs:
                 ratio = PairedLatency(**control["timing"]).median_ratio
                 stock = control["native_peak_bytes"] / (1 << 20)
