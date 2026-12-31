@@ -62,8 +62,6 @@ replays. Peak MiB measures extra MLX allocation above resident inputs per
 warm call. The JSON includes a separate direct-write control measured
 against its own direct-write baseline.
 
-## Try the per-request planner in a model
-
 The original launcher has no split override. On that version the command
 prints `diagnostic` and temporarily intercepts the selector in its own
 process. Keep the diagnostic out of serving processes. Its timings include
@@ -89,6 +87,30 @@ The model example uses private test helpers. The tested stack was vLLM
 `0.36.0+cpu`, PyTorch `2.14.0`, MLX `0.32.5`, MLX-LM `0.32.3.dev12+g4cfc64784`
 and MLX-VLM `0.8.5`. Use that checkout's environment for the example.
 Older vLLM builds can fail on `KVCacheGroup` (0.34) or `state_alignment` (0.35).
+
+### Compare the two native launchers
+
+Run the same `--native` command with `METAL` pointing to the parent
+revision `c897ddaf`, then to `e9015f6c`. Compare **native packed** rows
+with each revision's own solo results. Keep the dependencies fixed.
+
+On the M2 Max, both revisions changed one of eight generated answers
+across the four FP16 seeds. The affected request changed. The table
+counts matching generated positions for token changes and compares
+expert sets under the same solo inputs.
+
+| Seed and observation | Parent | Split-KV |
+| --- | --- | --- |
+| 8092, target generation | 8/8 | 5/8, first difference at step 5 |
+| 8115, neighbor input 100, layer 6 | [0, 7] → [0, 1] | Same change |
+| 8145, target generation | 0/8 | 8/8 |
+| 8227, target input 273, layer 7 | [6, 7] unchanged | [6, 7] → [1, 6] |
+
+Seeded parameter bytes matched across revisions. All 62 solo token
+IDs and 12,176 solo expert sets matched, though each of the eight solo
+logit arrays changed. Holding projections at solo widths reversed the
+8145 result to 8/8 on the parent and 0/8 with Split-KV. The controls
+below separate the split decision from the other changes in that revision.
 
 ## Check the planned splits
 
