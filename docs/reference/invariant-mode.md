@@ -78,7 +78,6 @@ Start with a short smoke test on a Mac.
 ```bash
 uv run --extra metal mbi ablate --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
   --ops all --batch-size 32 --slot 31 --limit 2 --max-tokens 8 --out runs/ablate
-cat runs/ablate/ablation.md
 uv run --extra metal mbi replay runs/ablate/qmm.jsonl --out runs/replayed.jsonl
 ```
 
@@ -88,7 +87,7 @@ run per subset. A replay of a moved directory can find the same prompts by
 their SHA-256 digest.
 
 The experiment uses the stock greedy sampler throughout. Unset
-`VLLM_BATCH_INVARIANT` before running it. Swaps apply only to the loaded
+`VLLM_BATCH_INVARIANT` before running it. Projection swaps apply to the loaded
 model and include the vocabulary projection when embeddings are tied.
 Input lookups stay unchanged.
 
@@ -97,34 +96,65 @@ Input lookups stay unchanged.
   the projection, which can round differently from a fused bias.
 - `all` discovers the projection types on the checkpoint. Request
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
-  has no dense projection to replace. RMSNorm, softmax and attention stay
-  stock. Paged decode belongs to the engine backend.
+  has no dense projection to replace. The default keeps attention native.
+- `solo_qmm` and `unpad` are explicit MLX-LM experiments for dense Qwen3.5.
+  Choose either `qmm` or `solo_qmm` for quantized projections.
 
 ### Trace a Qwen3.5 mismatch
 
-The MLX-LM experiment covers GDN and full attention projections, the MLPs
-and the tied readout. The recurrent update stays native. Hybrid models
-remain unsupported in the invariant vLLM-Metal worker.
+To check whether a batch preserves the original solo answers, run the
+following from this repository on an Apple Silicon Mac. This prints a table
+and saves all four runs. Add `--limit 4` for a quick check.
 
 ```sh
-MODEL=mlx-community/Qwen3.5-0.8B-4bit
-uv run --extra metal mbi ablate --model "$MODEL" --ops qmm --batch-size 8 \
-  --slot 0 --limit 16 --max-tokens 16 --out runs/qwen35
-uv run --extra metal python -m examples.qwen35_padding --model "$MODEL"
+uv run --frozen --extra metal mbi ablate --model mlx-community/Qwen3.5-0.8B-4bit \
+  --ops solo_qmm,unpad --batch-size 8 --slot 0 --max-tokens 16 --out runs/qwen35
 ```
 
-On M2 Max with MLX 0.32.5, MLX-LM 0.32.2 and checkpoint `da28692`, stock
-matched 14 of 16 solo token sequences. Fixing all 187 quantized projections
-matched 15 of 16 against its own solo run. The solo answer changed for
-`p003`. The remaining mismatch was `p002`.
+On an M2 Max with MLX 0.32.5, MLX-LM 0.32.2 and checkpoint `da28692`,
+each target generated 16 tokens. The first two columns compare each run
+with its own solo output. The last checks whether changing the algorithm
+changed the original solo answer.
 
-The second command isolates the first decode call at layer 19 (zero-based)
-on `p002` with the same fixed projections. It checks that the query and
-all 17 valid keys and values match solo. One BF16 attention value changed
-with 87 masked entries, even when the padded row ran alone. Removing only
-that padding for this call restored the third token and all 16 chosen
-scores. The probe temporarily intercepts MLX-LM attention in its own
-process. This result applies to one prompt and checkpoint.
+| Intervention | Same tokens | Same tokens + scores | Solo tokens vs stock |
+| --- | ---: | ---: | ---: |
+| Stock | 81/100 | 12/100 | 100/100 |
+| `solo_qmm` | 97/100 | 60/100 | 100/100 |
+| `unpad` | 81/100 | 13/100 | 100/100 |
+| Both | 100/100 | 100/100 | 100/100 |
+
+Two details explain the choice of operations.
+
+- **Projection width.** During prefill, `solo_qmm` projects each prompt at
+  its valid length. During decode it broadcasts the packed weights as
+  views, so MLX sees one row per matrix while computing all requests
+  together. This includes the vocabulary readout. The earlier 16-row
+  `qmm` schedule with `unpad` also matched 100/100 within its own run,
+  but changed 20 solo answers relative to stock.
+- **Attention padding.** MLX-LM pads prompt chunks on the right, then
+  moves the padding to the left for decoding. `unpad` calls native full
+  attention on each valid span and restores the padded shape before
+  the output projection. The recurrent update stays native.
+
+These are offline results on one checkpoint. In nine warm alternating
+pairs for prompt `p002` at slot 0 of eight, the median synchronized call
+took 288.5 ms on stock and 331.5 ms with both changes. Median peak MLX
+allocation including the model fell from 1,625.5 to 987.5 MiB. Use a separate
+CLI process because `unpad` temporarily intercepts MLX-LM's Qwen attention
+function. Hybrid models remain unsupported in the invariant vLLM-Metal
+worker.
+
+To verify the saved batch or isolate the original padding difference,
+use the commands below. The second command holds projections fixed with
+`qmm` and checks the first decode call at layer 19 on `p002`. The query
+and all 17 valid keys and values matched solo. One BF16 attention value
+changed with 87 masked entries, even when the padded row ran alone.
+Removing only that padding restored the third token and all 16 scores.
+
+```sh
+uv run --frozen --extra metal mbi replay runs/qwen35/solo_qmm-unpad.jsonl --out runs/replayed.jsonl
+uv run --frozen --extra metal python -m examples.qwen35_padding
+```
 
 ### Isolate worker replacements
 
@@ -135,7 +165,6 @@ prompts to measure projections and paged decode separately.
 unset VLLM_BATCH_INVARIANT
 mbi ablate --backend vllm-metal --model "$MODEL" --ops all \
   --batch-size 32 --slot 0 --max-tokens 64 --out runs/worker-ablation
-cat runs/worker-ablation/ablation.md
 mbi replay runs/worker-ablation/paged_decode.jsonl --out runs/decode-only.jsonl
 ```
 
@@ -159,7 +188,9 @@ combined worker matched every recorded chosen-token logprob.
 ### Read the report
 
 Each row compares its own single-prompt output against the chosen batch
-slot. A sufficient subset preserves every measured token sequence. The
+slot. **Same tokens + scores** requires matching token IDs and every chosen
+logprob. **Solo tokens vs stock** counts unchanged single-prompt answers.
+A sufficient subset preserves every measured token sequence. The
 report lists all such subsets that have no smaller passing subset within
 them. If stock already passes, the experiment shows no need for a swap
 on that workload. Check the separate comparison to stock at B=1, output

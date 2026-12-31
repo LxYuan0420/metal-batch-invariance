@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Test whether dense Qwen3.5 preserves solo answers with `mbi ablate --ops solo_qmm,unpad`. The report prints in the terminal and replaces the rate column with a count of prompts matching both tokens and scores.
+
 - Use `mbi run --report PATH` to save a Markdown comparison alongside the raw run. Reports protect the input files and show `n/a` when there are no pairs. In report JSON, `summary.pct_identical` is then `null`.
 
 - Run `mbi qsa` without a checkpoint. Compare packed requests and individual rows with native replay, including launch time and peak MLX allocation.

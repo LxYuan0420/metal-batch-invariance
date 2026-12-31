@@ -95,10 +95,9 @@ def ablate(
                 measure(worker, arm)
     elif backend == "mlx-lm":
         with closing(MlxLmBackend(model)) as mlx:
-            plan = mlx.projections()
-            operators = plan.select(requested)
+            operators = mlx.select_ops(requested)
             for arm in subsets(operators):
-                with plan.use(arm):
+                with mlx.use_ops(arm):
                     measure(mlx, arm)
     else:
         raise ValueError(f"unsupported ablation backend {backend!r}")

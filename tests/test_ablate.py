@@ -18,8 +18,10 @@ from mbi.store import read_run
     ("backend", "ops", "reason"),
     [
         ("mlx-lm", "qmm,missing", "unknown operator 'missing'"),
+        ("vllm-metal", "unpad", "no VLLM-METAL"),
         ("vllm-metal", "paged_decode,missing", "unknown operator 'missing'"),
         ("mlx-lm", "qmm,qmm", "duplicate"),
+        ("mlx-lm", "qmm,solo_qmm", "choose one projection"),
         ("mlx-lm", "softmax", "no MLX-LM"),
     ],
 )
@@ -35,6 +37,7 @@ def test_invalid_ablation_request_fails_before_model_load(
 def test_projection_order_is_canonical() -> None:
     assert parse_ops("qmm, matmul") == ("matmul", "qmm")
     assert parse_ops("all") == ()
+    assert parse_ops("unpad,qmm") == ("qmm", "unpad")
 
 
 @pytest.mark.parametrize(
@@ -92,6 +95,8 @@ def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
         "--slot",
         "2",
     ]
+    assert main([*args, "--ops", "unpad"]) == 2
+    assert not out.exists()
     assert main(args) == 0
     assert "stock (all operators off)" in (out / "ablation.md").read_text()
     stock, _ = read_run(out / "stock.jsonl")

@@ -68,6 +68,26 @@ def test_detect_version_drift_reports_each_changed_package() -> None:
     assert "vllm-metal: recorded not installed -> installed 0.34.0@deadbeef" in message
 
 
+def test_replay_refuses_contradictory_projection_schedules(tmp_path: Path) -> None:
+    manifest, records = read_run(V1_1)
+    conflicting = InvariantManifest(True, ("mlx_lm.qmm", "mlx_lm.solo_qmm"))
+    run, output = tmp_path / "run.jsonl", tmp_path / "out.jsonl"
+    write_run(
+        run,
+        replace(
+            manifest,
+            schema_version=SCHEMA_VERSION,
+            backend="mlx-lm",
+            fake=None,
+            invariant=conflicting,
+        ),
+        records,
+    )
+    with pytest.raises(ValueError, match="choose one projection"):
+        replay_run(run, out=output, installed=dict(manifest.packages))
+    assert not output.exists()
+
+
 @pytest.mark.parametrize("fixture", [V1_0, V1_1])
 def test_replay_golden_fixtures_reproduces_identical_token_ids(
     fixture: Path, tmp_path: Path

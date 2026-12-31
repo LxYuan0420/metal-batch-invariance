@@ -12,11 +12,12 @@ from mbi.kernels.metal_ops import locked_matmul
 from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_affine_format
 
 PROJECTIONS = ("matmul", "qmm")
+MLX_ABLATIONS = (*PROJECTIONS, "solo_qmm", "unpad")
 _SUPPORTED_MODELS = {"mlx_lm.models.llama", "mlx_lm.models.qwen2", "mlx_lm.models.qwen3"}
 
 
 def parse_ops(spec: str, *, backend: str = "mlx-lm") -> tuple[str, ...]:
-    """An empty tuple requests every applicable swap on the loaded model."""
+    """An empty tuple requests the backend defaults on the loaded model."""
     if spec == "all":
         return ()
     return validate_ops(tuple(name.strip() for name in spec.split(",")), backend=backend)
@@ -24,13 +25,17 @@ def parse_ops(spec: str, *, backend: str = "mlx-lm") -> tuple[str, ...]:
 
 def validate_ops(names: tuple[str, ...], *, backend: str) -> tuple[str, ...]:
     """Canonicalize the named swaps supplied by the CLI or reported by the worker."""
+    allowed = MLX_ABLATIONS if backend == "mlx-lm" else (*PROJECTIONS, "paged_decode")
     for name in names:
-        if name not in invariant.KNOWN_OPS:
+        if name in allowed:
+            continue
+        if name not in invariant.KNOWN_OPS and name not in MLX_ABLATIONS:
             raise ValueError(f"unknown operator {name!r}")
-        if name not in PROJECTIONS and not (backend == "vllm-metal" and name == "paged_decode"):
-            raise ValueError(f"{name} has no {backend.upper()} replacement")
+        raise ValueError(f"{name} has no {backend.upper()} replacement")
     if len(set(names)) != len(names):
         raise ValueError("duplicate operators in selection")
+    if "qmm" in names and "solo_qmm" in names:
+        raise ValueError("choose one projection schedule: qmm or solo_qmm")
     return tuple(sorted(names))
 
 
@@ -58,7 +63,8 @@ class ProjectionPlan:
     """Keep the original MLX leaves for the lifetime of a single, serial experiment."""
 
     def __init__(self, model: Any) -> None:
-        if type(model).__module__ == "mlx_lm.models.qwen3_5":
+        self.is_qwen35 = type(model).__module__ == "mlx_lm.models.qwen3_5"
+        if self.is_qwen35:
             # The text model owns both the GDN blocks and the tied vocabulary readout.
             model = model.language_model
             if model.args.num_experts:
@@ -112,11 +118,12 @@ class ProjectionPlan:
         names: tuple[str, ...],
         *,
         observe: Callable[[Any, str, Any], None] | None = None,
+        qmm_override: Callable[[Any, Any], Any] | None = None,
     ) -> Generator[None]:
         """Swap only projection calls, leaving input embedding lookup unchanged."""
         if invariant.is_enabled():
             raise ValueError("projection ablation requires stock sampling and no active swaps")
-        with self.bind(names, observe=observe):
+        with self.bind(names, observe=observe, qmm_override=qmm_override):
             yield
 
     @contextmanager
@@ -126,6 +133,7 @@ class ProjectionPlan:
         *,
         qmm_tile_rows: TileRows = DEFAULT_TILE_ROWS,
         observe: Callable[[Any, str, Any], None] | None = None,
+        qmm_override: Callable[[Any, Any], Any] | None = None,
     ) -> Generator[None, None, None]:
         """Bind one loaded model in a worker or an isolated projection experiment."""
         if self.active:
@@ -155,6 +163,8 @@ class ProjectionPlan:
                 called.add(key)
                 if observe is not None:
                     observe(self.original, ops[key], x)
+                if qmm_override is not None and ops[key] == "qmm":
+                    return qmm_override(self.original, x)
                 return project(self.original, ops[key], x, qmm_tile_rows=qmm_tile_rows)
 
         targets = [entry for entry in self._bindings if ops[id(entry[2])] in names]

@@ -25,9 +25,9 @@ def test_all_minimal_sets_include_incomparable_sizes_and_show_solo_drift() -> No
     runs[("rms_norm", "softmax")] = runs[ops] = _records()
     text = render_ablation(ops, runs)
     assert "B=4 at slot 2" in text
-    assert "| off | off | off | 1/2 | 50.0% | 2/2 |" in text
-    assert "| on | off | off | 2/2 | 100.0% | 1/2 |" in text
-    assert "| on | on | off | 1/2 | 50.0% | 2/2 |" in text
+    assert "| off | off | off | 1/2 | 1/2 | 2/2 |" in text
+    assert "| on | off | off | 2/2 | 2/2 | 1/2 |" in text
+    assert "| on | on | off | 1/2 | 1/2 | 2/2 |" in text
     assert text.endswith("\n- qmm\n- rms_norm, softmax\n")
 
 
@@ -36,7 +36,7 @@ def test_matching_tokens_can_still_have_logprob_drift() -> None:
     changed = replace(rows[1].completion, chosen_logprobs=(-0.25, -0.5))
     arm = (*rows[2:], replace(rows[1], completion=changed), rows[0])
     text = render_ablation(("qmm",), {(): rows, ("qmm",): arm})
-    assert "| on | 2/2 | 100.0% | 2/2 | 0.25 / 0.5 | 2.0 / 2.0 |" in text
+    assert "| on | 2/2 | 1/2 | 2/2 | 0.25 / 0.5 | 2.0 / 2.0 |" in text
     assert "Small sample (2 prompts)" in text
 
 

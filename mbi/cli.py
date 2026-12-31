@@ -93,7 +93,10 @@ def _parser() -> argparse.ArgumentParser:
     experiment.add_argument(
         "--ops",
         default="all",
-        help="all or a subset of qmm, matmul and paged_decode (vllm-metal only)",
+        help=(
+            "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal) "
+            "or solo_qmm,unpad (dense Qwen3.5 MLX-LM, explicit only)"
+        ),
     )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
     experiment.add_argument("--batch-size", type=int, default=32)
@@ -196,6 +199,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             limit=args.limit,
             out=args.out,
         )
+        print(report.read_text(encoding="utf-8"))
         print(f"wrote ablation report to {report}")
         return 0
     if command == "replay":

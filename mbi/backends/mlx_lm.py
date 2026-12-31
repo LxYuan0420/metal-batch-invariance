@@ -12,12 +12,13 @@ import importlib
 import importlib.util
 import math
 from collections.abc import Callable, Generator, Sequence
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from typing import Any, Protocol, cast
 
 from mbi import invariant
 from mbi.backends import mlx_sampling
 from mbi.backends.base import batch_size
+from mbi.backends.mlx_unpad import SoloQMM, unpadded_attention
 from mbi.invariant.ops import ProjectionPlan
 from mbi.manifest import InvariantManifest
 from mbi.types import Completion, Sampling
@@ -43,13 +44,24 @@ class MlxLmBackend:
         self._model: object | None = None
         self._tokenizer: object | None = None
         self._projections: ProjectionPlan | None = None
+        self._arm: tuple[str, ...] = ()
+        self._solo_qmm: SoloQMM | None = None
         self._sampling_binding = mlx_sampling.bind(self)
+
+    @contextmanager
+    def _generation(self, encoded: list[list[int]]) -> Generator[None]:
+        """Apply the same model-local plan to timed and recorded batches."""
+        if self._solo_qmm is not None:
+            self._solo_qmm.prepare(encoded)
+        with unpadded_attention(encoded) if "unpad" in self._arm else nullcontext():
+            yield
+        if self._projections is not None:
+            self._projections.check_generation()
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         model, tokenizer, encoded = self.generation_inputs(prompts)
-        response = _batch_generate(model, tokenizer, encoded, sampling)
-        if self._projections is not None:
-            self._projections.check_generation()
+        with self._generation(encoded):
+            response = _batch_generate(model, tokenizer, encoded, sampling)
         return completions_from_batch(
             getattr(response, "token_ids", None),
             getattr(response, "logprobs", None),
@@ -64,7 +76,10 @@ class MlxLmBackend:
         ids: list[list[int]] = [[] for _ in encoded]
         scores: list[list[float]] = [[] for _ in encoded]
         first_token_pending = True
-        with closing(generation_steps(model, tokenizer, encoded, sampling)) as steps:
+        with (
+            self._generation(encoded),
+            closing(generation_steps(model, tokenizer, encoded, sampling)) as steps,
+        ):
             for row, token, logprobs in steps:
                 if first_token_pending:
                     on_first_token()
@@ -102,9 +117,40 @@ class MlxLmBackend:
             self._projections = ProjectionPlan(self._loaded()[0])
         return self._projections
 
+    def _projection_ops(self, names: tuple[str, ...]) -> tuple[str, ...]:
+        if ("unpad" in names or "solo_qmm" in names) and not self.projections().is_qwen35:
+            raise ValueError("unpad and solo_qmm require a dense MLX-LM Qwen3.5 checkpoint")
+        return tuple("qmm" if name == "solo_qmm" else name for name in names if name != "unpad")
+
+    def select_ops(self, requested: tuple[str, ...]) -> tuple[str, ...]:
+        """Keep attention opt-in. The default discovers only projections."""
+        plan = self.projections()
+        projections = self._projection_ops(requested)
+        if not requested:
+            return plan.select(())
+        if projections:
+            plan.select(projections)
+        return requested
+
+    @contextmanager
+    def use_ops(self, names: tuple[str, ...]) -> Generator[None]:
+        """Activate a single offline ablation arm for measurement or replay."""
+        if self._arm:
+            raise ValueError("an MLX-LM ablation is already active")
+        plan = self.projections()
+        projections = self._projection_ops(names)
+        solo = SoloQMM() if "solo_qmm" in names else None
+        with plan.use(projections, qmm_override=solo):
+            self._arm, self._solo_qmm = names, solo
+            try:
+                yield
+            finally:
+                self._arm, self._solo_qmm = (), None
+
     def invariant_manifest(self) -> InvariantManifest:
-        if self._projections is not None and self._projections.active:
-            return InvariantManifest(True, tuple(f"mlx_lm.{op}" for op in self._projections.active))
+        active = self._arm or (self._projections.active if self._projections is not None else ())
+        if active:
+            return InvariantManifest(True, tuple(f"mlx_lm.{op}" for op in active))
         return InvariantManifest(*invariant.snapshot())
 
     def close(self) -> None:

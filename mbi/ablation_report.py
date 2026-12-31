@@ -37,9 +37,9 @@ def render_ablation(
 
     headings = [
         *operators,
-        "Identical sequences",
-        "Rate",
-        "B=1 identical to stock",
+        "Same tokens",
+        "Same tokens + scores",
+        "Solo tokens vs stock",
         "Max logprob gap (first / all)",
         f"Mean tokens (B=1 / B={batch})",
     ]
@@ -49,7 +49,7 @@ def render_ablation(
         f"Each subset compares its own B=1 token IDs with B={batch} at slot {slot}. "
         "The all-off row is stock. Counts refer to whole completions.",
         "",
-        "Gaps compare chosen logprobs at shared positions, including after a token changes.",
+        "Scores are chosen logprobs. Gaps include shared positions after a token changes.",
         "",
         "| " + " | ".join(headings) + " |",
         "| " + " | ".join("---" for _ in headings) + " |",
@@ -74,13 +74,14 @@ def render_ablation(
             [first[p.prompt_id, 1] for p in pairs], [first[p.prompt_id, batch] for p in pairs]
         )
         if None in first.values() or gap is None or cell.max_abs_logprob is None:
-            raise ValueError("projection measurements require chosen logprobs")
+            raise ValueError("ablation measurements require chosen logprobs")
         solo = tuple(r for r in records if r.batch_size == 1)
         stock_matches = sum(pair.identical for pair in compare_runs(stock, solo))
+        exact = sum(p.identical and p.max_abs_logprob == 0 for p in pairs)
         fields = [
             *("on" if op in subset else "off" for op in operators),
             f"{cell.n_identical}/{cell.n_pairs}",
-            f"{cell.pct_identical:.1f}%",
+            f"{exact}/{cell.n_pairs}",
             f"{stock_matches}/{cell.n_pairs}",
             f"{gap:.4g} / {cell.max_abs_logprob:.4g}",
             f"{mean(p.output_tokens_ref for p in pairs):.1f} / "
@@ -93,7 +94,7 @@ def render_ablation(
 
     if cell.small_sample:
         lines.extend(["", f"Small sample ({len(stock)} prompts). Interpret the rates with care."])
-    lines.extend(["", "## Inclusion-minimal sufficient sets on these prompts", ""])
+    lines.extend(["", "## Minimal sets that matched all token sequences", ""])
     if minimal:
         lines.extend("- " + (", ".join(s) if s else "stock (all operators off)") for s in minimal)
     else:
