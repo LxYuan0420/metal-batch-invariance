@@ -1,0 +1,49 @@
+# Compare two Macs
+
+From the repository root on Apple Silicon, capture four operators and
+compare their output bits with the [M2 Max reference](m2-max.json).
+No model weights or server are needed.
+
+```sh
+uv run --frozen --extra metal python -m examples.chip_matrix --out runs/chip.json
+uv run --frozen python -m examples.chip_matrix --compare results/chip-matrix/m2-max.json runs/chip.json
+```
+
+The second command runs on CPU. Pass any two captures in place of the
+paths above. The first four verdicts compare the two machines on the same
+input, first solo and then at each slot. The last two counts sum changed
+words across the three placements against each machine's own solo result.
+A difference is a measurement. A missing placement or different input
+digest stops the comparison.
+
+## Measured outputs
+
+| Chip | macOS | MLX | Operator | Words per row | Changed at first / middle / last | Solo vs M2 Max | Batched vs M2 Max |
+| --- | --- | --- | --- | ---: | ---: | --- | --- |
+| Apple M2 Max | 27.2.1 | 0.32.5 | `dense.stock` | 896 | 3 / 3 / 3 | reference | reference |
+| Apple M2 Max | 27.2.1 | 0.32.5 | `dense.locked` | 896 | 0 / 0 / 0 | reference | reference |
+| Apple M2 Max | 27.2.1 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | reference | reference |
+| Apple M2 Max | 27.2.1 | 0.32.5 | `paged_decode.fixed` | 512 | 0 / 0 / 0 | reference | reference |
+
+One word is one FP16 output. Each row uses its own operator as the solo
+reference. The last column counts batched placements matching the M2 Max
+at the same slot. `make check-results` verifies the file checksum and
+recomputes the table from the recorded counts and digests.
+
+The dense case multiplies a 32 × 896 activation by a transposed 896 × 896
+weight (seed 262). The final input row moves to slots 0, 16 and 31.
+The decode case uses four queries, 513 tokens each, four query heads,
+two KV heads, head dimension 128 and 16-token pages (seed 182). The
+final query moves to slots 0, 2 and 3 with its own page table.
+
+## More hardware needed
+
+Please contribute captures from M1, M3, M4 and M5 Macs. Include
+`runs/chip.json` and the repository commit in a PR. Inspect the file
+first. It contains the chip, OS, runtime versions, shapes, word counts
+and SHA-256 digests. The existing Metal CI job also saves `chip.json`
+in its `metal-results` artifact. Identify virtual devices separately.
+
+These probes cover individual operators. Full-model comparisons still
+need matching checkpoints, prompts, sampling and engine settings.
+[Why the distinction matters](../../docs/explanation/reduction-order.md#compare-two-macs)

@@ -9,10 +9,12 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from examples.chip_matrix import probes
 from mbi.metrics import first_divergence, logprob_gaps
 from mbi.microbench.paired import PairedLatency
 from mbi.microbench.qmm_dispatch import vector_limit
 from mbi.microbench.runtime import MlxRuntime
+from mbi.sweep_report import markdown_label
 from scripts.result_sources import read_json
 
 _ABLATION_BATCH = 32
@@ -20,6 +22,28 @@ _FIXED_PREFILL = "prefill-fixed-m2-max-mlx-0.32.5.json.gz"
 _NS_PER_MS = 1_000_000
 _NS_PER_SECOND = 1_000_000_000
 _US_PER_MS = 1_000
+
+
+def chip_matrix(root: Path) -> list[str]:
+    """Separate agreement with a fixed reference from agreement within a device."""
+    folder = root / "chip-matrix"
+    baseline = folder / "m2-max.json"
+    reference = probes(read_json(baseline))
+    lines = []
+    for path in sorted(folder.glob("*.json")):
+        data = read_json(path)
+        chip = markdown_label(data["chip"])
+        for op, probe in probes(data).items():
+            solo, *batch = probe.matches(reference[op])
+            changes = " / ".join(map(str, probe.changed))
+            against = f"{'same' if solo else 'changed'} | {sum(batch)}/{len(batch)}"
+            if path == baseline:
+                against = "reference | reference"
+            lines.append(
+                f"| {chip} | {data['macos_version']} | {data['runtime']['mlx_version']} "
+                f"| `{op}` | {probe.words} | {changes} | {against} |"
+            )
+    return lines
 
 
 def projection_ablation(root: Path) -> list[str]:

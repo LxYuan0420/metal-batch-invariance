@@ -75,6 +75,8 @@ jobs:
         run: uv run pytest -m metal --junitxml=results/metal-tests.xml
       - name: Run operator benchmark
         run: uv run python -m mbi bench --quick --out results/ci-bench.json
+      - name: Record solo and batched output digests
+        run: uv run python -m examples.chip_matrix --out results/chip.json
       - name: Summarize bitwise equality
         run: |
           uv run python - <<'PYTHON'
@@ -100,5 +102,6 @@ jobs:
           name: metal-results
           path: |
             results/ci-bench.json
+            results/chip.json
             results/metal-tests.xml
           if-no-files-found: error
