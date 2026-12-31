@@ -17,11 +17,12 @@ isolation. **Native** uses the engine's batch schedule. **Planned** keeps the
 split count the engine would choose for the isolated input. A changed row can
 still be within the usual numerical tolerance.
 
-The mixed case packs one decode token with a 31-token prefill. The two lines
-answer different questions.
+The **mixed** case packs one decode token with a 31-token prefill. The
+**chunked** case pairs the last 16 tokens of a 2,305-token prompt with
+a new 95-token prompt. Both cases print two lines.
 
-- **Requests** keeps all 31 prefill tokens together when running the second
-  request alone. Use this comparison for a serving workload.
+- **Requests** keeps each request's prefill rows together when running it
+  alone. Use this comparison for a serving workload.
 - **Single rows** runs each query alone. Use this comparison to isolate
   scheduling effects inside the attention operator.
 
@@ -37,12 +38,19 @@ When a replay differs, the command names the first changed row for each
 schedule. For example, `native row 1 (2 words)` means two output values
 changed in the second query. Row numbers start at zero.
 
+On an M2 Max with MLX 0.32.5, native QSA used one split for the packed
+chunked case. In isolation the two chunks used four and one respectively.
+All 16 target rows changed while the 95 neighbor rows matched. Planning
+by request restored all 111 rows in both FP16 and BF16. This check uses
+the installed launcher and needs no patch.
+
 In the JSON, `native_changed_words_by_row` and
 `segmented.changed_words_by_row` compare every query with its single-row
 replay. For a packed prefill, use `by_request.native_changed_words_by_row`
 and `by_request.changed_words_by_row` to keep each request intact.
 `direct.changed_words_by_row` uses the direct-write reference. The fields
-`changed_words` and `first_difference` describe only the target at `slot`.
+`changed_words` and `first_difference` describe only the target at `slot`,
+the final target row (15 in the chunked case).
 
 Equal counts can hide different rows. On an M2 Max with MLX 0.32.5,
 native BF16 matched 2 of 32 mixed queries in both comparisons. Rows 9
@@ -140,3 +148,28 @@ blocks per request restored all logits and expert sets in both FP16 cases,
 with either attention plan. Matching sets leave the routing weights and
 reduction order unchecked. These are small synthetic regressions. They
 cannot estimate the frequency of either failure in trained checkpoints.
+
+### Isolate a change in the attention split
+
+The last two FP16 cases prefill the first 256 target tokens alone. The
+final 16 arrive with the 95-token neighbor. Both requests now make eight
+predictions. The cached prefix contributes to the expert trace only.
+
+On the M2 Max, QSA used four KV splits for those 16 tokens alone and one
+when packed. Keeping projections and expert blocks at their solo widths
+exposed two different effects.
+
+| Seed | Native QSA with per-request projections | Exact target logits | Changed target expert sets |
+| --- | --- | --- | --- |
+| 8145 | First prediction changed from token 309 to 201 | 2,147/4,096 | 0/2,232 |
+| 8227 | All predictions matched. Input 273 at layer 7 selected [1, 6] instead of [6, 7]. | 1,965/4,096 | 1/2,232 |
+
+For seed 8145, token 201 rose from 0.5283203125 to 0.52880859375, tying
+token 309. The lower ID won. Packed projections masked this token change.
+For seed 8227 the expert change also occurred with packed projections.
+
+The one-split control runs the target alone and changes only the final
+prefill chunk to one split. It reproduced every target logit and expert
+set in the table's two packed runs. Keeping the solo split count and
+per-request projection widths restored all 8,192 logits and 3,048 expert
+sets across both requests in each case.

@@ -127,7 +127,7 @@ def test_replay_tracks_request_pages_and_row_schedules(explicit: bool) -> None:
 
         @staticmethod
         def _select_splits(ends: tuple[int, ...], **geometry: int) -> int:
-            return 2 if len(ends) <= 2 and max(ends) == probe.END else 1
+            return 2 if len(ends) <= 16 and max(ends) == probe.END else 1
 
         def paged_qsa_attention(
             self,
@@ -164,6 +164,13 @@ def test_replay_tracks_request_pages_and_row_schedules(explicit: bool) -> None:
     assert short["native_changed_words_by_row"] == [0, 1]
     assert short["neighbor_changed_with_target_splits"] == 1
     assert short["native_exact_rows"] == 1
+    chunked = by_case["chunked"]
+    assert chunked["slot"] == 15
+    request = chunked["by_request"]
+    assert request["offsets"] == (0, 16, 111)
+    assert request["row_splits"] == (2,) * 16 + (1,) * 95
+    assert request["native_changed_words_by_row"] == [1] * 16 + [0] * 95
+    assert request["exact_rows"] == 111
     for row in rows:
         for schedule in ("direct", "segmented"):
             assert row[schedule]["exact_rows"] == row["rows"]
@@ -192,9 +199,10 @@ def test_qsa_matches_fp64_and_replays_with_solo_splits() -> None:
         rows = {row["case"]: row for row in results[dtype]}
         assert rows.keys() == probe.CASES.keys()
         assert rows["solo"]["changed_words"] == 0
-        request = rows["mixed"]["by_request"]
-        assert request["offsets"] == (0, 1, 32)
-        assert request["exact_rows"] == rows["mixed"]["rows"]
+        for case, offsets in (("mixed", (0, 1, 32)), ("chunked", (0, 16, 111))):
+            request = rows[case]["by_request"]
+            assert request["offsets"] == offsets
+            assert request["exact_rows"] == rows[case]["rows"]
         for row in rows.values():
             assert row["max_abs_vs_fp64"] <= atol
             assert row["direct"]["max_abs_vs_fp64"] <= atol

@@ -7,9 +7,29 @@ from examples.qsa_model import (
     _expert_sets,
     _next_input,
     _per_request,
+    _prefill,
     _route_diff,
+    _single_split_control,
     _Trace,
 )
+
+
+def test_chunked_prefill_preserves_tokens_and_only_forces_the_final_chunk() -> None:
+    empty, mixed = _prefill(False)
+    prefix, chunks = _prefill(True)
+    assert not empty and len(prefix) == 256
+    assert mixed["target"][0] == chunks["target"][0] == 0
+    assert list(prefix) + list(chunks["target"][1]) == list(mixed["target"][1])
+    assert mixed["neighbor"][0] == 1
+    assert chunks["neighbor"] == (0, mixed["neighbor"][1])
+
+    def splits(ends: range) -> int | None:
+        kwargs = _single_split_control(dict, host_query_ends=np.array(ends))
+        return kwargs.get("num_splits")
+
+    assert splits(range(1, 257)) is None
+    assert splits(range(257, 273)) == 1
+    assert splits(range(273, 274)) is None
 
 
 def test_projection_calls_keep_the_request_width() -> None:
