@@ -63,9 +63,9 @@ def test_ablation_refuses_active_sampling(
     assert "stock sampling" in capsys.readouterr().err
 
 
-@pytest.mark.metal
-def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
-    """Load a real affine checkpoint and replay the arm with the original sampler."""
+@pytest.fixture
+def quantized_llama(tmp_path: Path, tiny_llama: Path) -> Path:
+    """Save the tied model with affine 4-bit weights."""
     nn = importlib.import_module("mlx.nn")
     mlx_lm = importlib.import_module("mlx_lm")
     utils = importlib.import_module("mlx_lm.utils")
@@ -78,12 +78,18 @@ def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
     nn.quantize(model, **config["quantization"])
     config_file.write_text(json.dumps(config))
     utils.save_model(checkpoint, model)
+    return checkpoint
+
+
+@pytest.mark.metal
+def test_qmm_matrix_and_replay(tmp_path: Path, quantized_llama: Path) -> None:
+    """Load a real affine checkpoint and replay the arm with the original sampler."""
     original = mlx_sampling.batch_options
     out = tmp_path / "matrix"
     args = [
         "ablate",
         "--model",
-        str(checkpoint),
+        str(quantized_llama),
         "--out",
         str(out),
         "--limit",
@@ -95,8 +101,6 @@ def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
         "--slot",
         "2",
     ]
-    assert main([*args, "--ops", "unpad"]) == 2
-    assert not out.exists()
     assert main(args) == 0
     assert "stock (all operators off)" in (out / "ablation.md").read_text()
     stock, _ = read_run(out / "stock.jsonl")
@@ -111,3 +115,37 @@ def test_qmm_matrix_and_replay(tmp_path: Path, tiny_llama: Path) -> None:
     assert [r.completion for r in rows] == [r.completion for r in replayed]
     assert mlx_sampling.batch_options is original
     assert not invariant.is_enabled()
+
+
+@pytest.mark.metal
+def test_direct_solo_run_and_replay(quantized_llama: Path, tmp_path: Path) -> None:
+    """Verify the full-attention Llama route at two batch slots."""
+    out = tmp_path / "run.jsonl"
+    args = [
+        "run",
+        "--backend",
+        "mlx-lm",
+        "--model",
+        str(quantized_llama),
+        "--ops",
+        "solo_qmm,unpad",
+        "--batch-sizes",
+        "1,3",
+        "--slots",
+        "0,last",
+        "--max-tokens",
+        "2",
+        "--limit",
+        "2",
+        "--out",
+        str(out),
+    ]
+    assert main(args) == 0
+    original, rows = read_run(out)
+    assert original.invariant.swapped_ops == ("mlx_lm.solo_qmm", "mlx_lm.unpad")
+    solo = {r.prompt_id: r.completion for r in rows if r.batch_size == 1}
+    assert {r.slot for r in rows if r.batch_size == 3} == {0, 2}
+    assert all(r.completion == solo[r.prompt_id] for r in rows)
+    replay = tmp_path / "replay.jsonl"
+    assert main(["replay", str(out), "--out", str(replay)]) == 0
+    assert [r.completion for r in rows] == [r.completion for r in read_run(replay)[1]]

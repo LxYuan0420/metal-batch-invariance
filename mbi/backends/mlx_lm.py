@@ -53,7 +53,11 @@ class MlxLmBackend:
         """Apply the same model-local plan to timed and recorded batches."""
         if self._solo_qmm is not None:
             self._solo_qmm.prepare(encoded)
-        with unpadded_attention(encoded) if "unpad" in self._arm else nullcontext():
+        with (
+            unpadded_attention(encoded, self.projections().attention_module)
+            if "unpad" in self._arm
+            else nullcontext()
+        ):
             yield
         if self._projections is not None:
             self._projections.check_generation()
@@ -118,8 +122,13 @@ class MlxLmBackend:
         return self._projections
 
     def _projection_ops(self, names: tuple[str, ...]) -> tuple[str, ...]:
-        if ("unpad" in names or "solo_qmm" in names) and not self.projections().is_qwen35:
-            raise ValueError("unpad and solo_qmm require a dense MLX-LM Qwen3.5 checkpoint")
+        # Llama's rotating caches can drop keys before attention sees the prompt.
+        if (
+            "unpad" in names
+            and self.projections().attention_module == "mlx_lm.models.llama"
+            and "sliding_attention" in cast(Any, self._loaded()[0]).args.layer_types
+        ):
+            raise ValueError("unpad requires full attention without a sliding window")
         return tuple("qmm" if name == "solo_qmm" else name for name in names if name != "unpad")
 
     def select_ops(self, requested: tuple[str, ...]) -> tuple[str, ...]:
@@ -134,7 +143,7 @@ class MlxLmBackend:
 
     @contextmanager
     def use_ops(self, names: tuple[str, ...]) -> Generator[None]:
-        """Activate a single offline ablation arm for measurement or replay."""
+        """Activate one offline operator selection for measurement or replay."""
         if self._arm:
             raise ValueError("an MLX-LM ablation is already active")
         plan = self.projections()

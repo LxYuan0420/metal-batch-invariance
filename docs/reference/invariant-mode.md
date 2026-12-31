@@ -97,8 +97,37 @@ Input lookups stay unchanged.
 - `all` discovers the projection types on the checkpoint. Request
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
   has no dense projection to replace. The default keeps attention native.
-- `solo_qmm` and `unpad` are explicit MLX-LM experiments for dense Qwen3.5.
-  Choose either `qmm` or `solo_qmm` for quantized projections.
+- `solo_qmm` and `unpad` are explicit MLX-LM experiments on Qwen2, Qwen3,
+  dense Qwen3.5 and Llama. Choose either `qmm` or `solo_qmm` for affine
+  quantized projections. Both require 4-bit or 8-bit affine weights, group
+  sizes of 32, 64 or 128, and FP16 or BF16 scales.
+  `unpad` needs a full attention cache. It rejects
+  Llama layers with a sliding window.
+
+### Run one configuration
+
+Add `--ops solo_qmm,unpad` to an MLX-LM run to apply just that combination.
+Omit `--ops` for stock. Both the saved run and the Markdown report record
+the selected operations. `mbi replay` recovers them from the saved run.
+
+```sh
+uv run --frozen --extra metal mbi run --backend mlx-lm \
+  --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --ops solo_qmm,unpad \
+  --batch-sizes 1,8 --slots 0 --limit 2 --max-tokens 16 \
+  --out runs/solo.jsonl --report runs/solo.md
+```
+
+The table compares each prompt alone and in a batch under the same
+configuration. Use `mbi ablate` to check whether the configuration also
+preserves the original solo answer.
+
+On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a
+separate stock solo run for all 16 tested prompts per checkpoint at slot 0
+of eight. The check compared both token IDs and chosen scores for up to 16
+generated tokens. The local MLX community checkpoints were Qwen2.5-0.5B
+Instruct 4-bit (`a5339a4`) and 8-bit (`6474d4c`), Llama-3.2-1B Instruct 4-bit
+(`0823137`), Qwen3-4B Instruct 2507 4-bit (`50d4277`) and Qwen3.5-0.8B
+4-bit (`da28692`).
 
 ### Trace a Qwen3.5 mismatch
 
@@ -140,7 +169,7 @@ These are offline results on one checkpoint. In nine warm alternating
 pairs for prompt `p002` at slot 0 of eight, the median synchronized call
 took 288.5 ms on stock and 331.5 ms with both changes. Median peak MLX
 allocation including the model fell from 1,625.5 to 987.5 MiB. Use a separate
-CLI process because `unpad` temporarily intercepts MLX-LM's Qwen attention
+CLI process because `unpad` temporarily intercepts the model's full attention
 function. Hybrid models remain unsupported in the invariant vLLM-Metal
 worker.
 

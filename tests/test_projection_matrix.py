@@ -96,6 +96,40 @@ def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
     assert model.layers == originals
     assert (out / "ablation.md").read_text().endswith("- matmul\n")
     assert main(args) == 2
+    direct = tmp_path / "direct.jsonl"
+    report = tmp_path / "report.md"
+    cmd = [
+        "run",
+        "--backend",
+        "mlx-lm",
+        "--model",
+        "test",
+        "--ops",
+        "matmul",
+        "--out",
+        str(direct),
+        "--report",
+        str(report),
+        "--limit",
+        "2",
+        "--batch-sizes",
+        "1,32",
+        "--slots",
+        "0",
+    ]
+    with monkeypatch.context() as change:
+        change.setattr(
+            model.args, "layer_types", ["full_attention", "sliding_attention"], raising=False
+        )
+        assert main([*cmd, "--ops", "unpad"]) == 2
+        assert not direct.exists()
+    assert main(cmd) == 0
+    assert model.layers == originals
+    assert "Operations: mlx_lm.matmul" in report.read_text()
+    assert read_run(direct)[0].invariant.swapped_ops == ("mlx_lm.matmul",)
+    assert main(["compare", str(out / "stock.jsonl"), str(direct), "--report", str(report)]) == 0
+    assert "Reference operations: stock" in report.read_text()
+    assert "Candidate operations: mlx_lm.matmul" in report.read_text()
     assert main(["replay", str(out / "matmul.jsonl"), "--out", str(tmp_path / "again")]) == 0
     active, rows = read_run(tmp_path / "again")
     assert active.invariant.swapped_ops == ("mlx_lm.matmul",)

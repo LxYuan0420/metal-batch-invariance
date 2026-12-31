@@ -63,13 +63,15 @@ class ProjectionPlan:
     """Keep the original MLX leaves for the lifetime of a single, serial experiment."""
 
     def __init__(self, model: Any) -> None:
-        self.is_qwen35 = type(model).__module__ == "mlx_lm.models.qwen3_5"
-        if self.is_qwen35:
+        self.attention_module = type(model).__module__
+        if self.attention_module == "mlx_lm.models.qwen3_5":
+            # Full-attention layers reuse Qwen3NextAttention from its own module.
+            self.attention_module = "mlx_lm.models.qwen3_next"
             # The text model owns both the GDN blocks and the tied vocabulary readout.
             model = model.language_model
             if model.args.num_experts:
                 raise ValueError("projection ablation does not cover Qwen3.5 routed experts")
-        elif type(model).__module__ not in _SUPPORTED_MODELS:
+        elif self.attention_module not in _SUPPORTED_MODELS:
             raise ValueError(
                 "projection ablation supports MLX-LM Llama, Qwen2, Qwen3 and dense Qwen3.5"
             )

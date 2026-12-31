@@ -13,6 +13,7 @@ from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
 from mbi import invariant
 from mbi.ablate import ablate
@@ -22,6 +23,7 @@ from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import assemble_batch, parse_batch_sizes
 from mbi.bisect import FakeLayerSource, LayerActivation, compare_ops, first_diverging_layer
 from mbi.hooks import capture_mlx_prefill
+from mbi.invariant.ops import parse_ops
 from mbi.manifest import RunManifest, apple_chip, installed_packages
 from mbi.metrics import (
     PairMetric,
@@ -86,6 +88,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--diverge-at", type=int, default=None)
     run.add_argument("--out", type=Path, required=True)
+    run.add_argument(
+        "--ops",
+        help="MLX-LM only. Try solo_qmm,unpad to preserve solo results in a batch.",
+    )
     run.add_argument("--report", type=Path, help="also compare against batch size 1 in Markdown")
     experiment = sub.add_parser("ablate", help="compare subsets of invariant operators")
     experiment.add_argument("--backend", choices=("mlx-lm", "vllm-metal"), default="mlx-lm")
@@ -95,7 +101,7 @@ def _parser() -> argparse.ArgumentParser:
         default="all",
         help=(
             "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal) "
-            "or solo_qmm,unpad (dense Qwen3.5 MLX-LM, explicit only)"
+            "or solo_qmm,unpad (MLX-LM, explicit only)"
         ),
     )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
@@ -269,6 +275,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
             capacity = max(DEFAULT_MAX_NUM_SEQS, largest)
         elif largest > capacity:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
+    requested = None
+    if args.ops is not None:
+        if args.backend != "mlx-lm":
+            raise ValueError("run --ops requires --backend mlx-lm")
+        if invariant.is_enabled():
+            raise ValueError("run --ops requires stock sampling, unset VLLM_BATCH_INVARIANT")
+        requested = parse_ops(args.ops)
     backend = open_backend(
         args.backend,
         model=model,
@@ -277,7 +290,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         base_url=args.base_url,
         http_mode=args.http_mode,
     )
-    try:
+    with ExitStack() as stack:
+        stack.callback(backend.close)
+        if requested is not None:
+            mlx = cast(MlxLmBackend, backend)
+            stack.enter_context(mlx.use_ops(mlx.select_ops(requested)))
         manifest, records = run_to_path(
             backend,
             prompts_path=prompts,
@@ -290,8 +307,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
             limit=args.limit,
             repeat_control=args.repeat_control,
         )
-    finally:
-        backend.close()
     print(f"wrote {len(records)} generations to {out}")
     if args.report is not None:
         _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})

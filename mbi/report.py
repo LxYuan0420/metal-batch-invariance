@@ -85,6 +85,13 @@ def render_markdown(
     if manifest is not None:
         lines.append(f"- Backend: `{manifest.backend}`")
         lines.append(f"- Model: `{manifest.model}`")
+        if candidate_manifest is None:
+            if manifest.invariant.swapped_ops:
+                lines.append(f"- Operations: {', '.join(manifest.invariant.swapped_ops)}")
+        elif manifest.invariant.swapped_ops or candidate_manifest.invariant.swapped_ops:
+            for name, run in (("Reference", manifest), ("Candidate", candidate_manifest)):
+                operations = ", ".join(run.invariant.swapped_ops) or "stock"
+                lines.append(f"- {name} operations: {operations}")
         lines.append(f"- Prompts SHA-256: `{manifest.prompts_sha256}`")
         lines.append(f"- Machine: `{manifest.machine}`")
         if manifest.engine is not None:

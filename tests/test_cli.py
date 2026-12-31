@@ -97,6 +97,19 @@ def test_run_without_solo_explains_how_to_compare(
     assert "Identical: n/a" in report.read_text()
 
 
+def test_run_ops_rejects_incompatible_modes_before_loading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = tmp_path / "run.jsonl"
+    args = ["run", "--ops", "solo_qmm,unpad", "--out", str(run)]
+    assert main([*args, "--backend", "vllm-metal"]) == 2
+    assert "--backend mlx-lm" in capsys.readouterr().err
+    monkeypatch.setenv("VLLM_BATCH_INVARIANT", "1")
+    assert main([*args, "--backend", "mlx-lm"]) == 2
+    assert "unset VLLM_BATCH_INVARIANT" in capsys.readouterr().err
+    assert not run.exists()
+
+
 def test_bad_batch_size_is_a_usage_error(tmp_path: Path) -> None:
     prompts = tmp_path / "prompts.jsonl"
     prompts.write_text(dumps_prompts(build_prompts(2)), encoding="utf-8")

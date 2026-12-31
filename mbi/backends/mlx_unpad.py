@@ -1,4 +1,4 @@
-"""Replay Qwen3.5 projections and full attention at each prompt's solo width."""
+"""Replay dense MLX-LM projections and full attention at each prompt's solo width."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ _lock = Lock()
 
 
 class SoloQMM:
-    """Keep MLX's native affine projection schedule for each Qwen3.5 request."""
+    """Keep MLX's native affine projection schedule for each request."""
 
     def __init__(self) -> None:
         self._mx = import_module("mlx.core")
@@ -48,7 +48,7 @@ class SoloQMM:
             )
             return result + layer.bias if "bias" in layer else result
 
-        # Each dense Qwen3.5 projection runs once per prompt chunk. Preserve
+        # Each supported projection runs once per prompt chunk. Preserve
         # its original M, including a shorter last chunk, before repacking.
         offset = self._offsets.get(id(layer), 0)
         self._offsets[id(layer)] = offset + width
@@ -97,7 +97,7 @@ def _attend(
 
 
 @contextmanager
-def unpadded_attention(encoded: Sequence[Sequence[int]]) -> Generator[None]:
+def unpadded_attention(encoded: Sequence[Sequence[int]], module: str) -> Generator[None]:
     """Scope the SDPA intervention to a single synchronous batch_generate call."""
     lengths = [len(row) for row in encoded]
     width = max(lengths)
@@ -106,7 +106,7 @@ def unpadded_attention(encoded: Sequence[Sequence[int]]) -> Generator[None]:
         return
 
     mx = import_module("mlx.core")
-    attention: Any = import_module("mlx_lm.models.qwen3_next")
+    attention: Any = import_module(module)
     batch_cache = import_module("mlx_lm.models.cache").BatchKVCache
     owner = get_ident()
     left: list[int] = []
@@ -133,7 +133,7 @@ def unpadded_attention(encoded: Sequence[Sequence[int]]) -> Generator[None]:
         return _attend(mx, native, q, k, v, cache, scale, mask, padding, prefill=prefill)
 
     # MLX-LM 0.32.2 calls a module binding rather than a per-layer callback.
-    # Replace this hook when Qwen3NextAttention accepts an SDPA callable.
+    # Replace this hook when the attention modules accept an SDPA callable.
     if not _lock.acquire(blocking=False):
         raise RuntimeError("another unpadded attention experiment is active")
     try:
@@ -146,4 +146,4 @@ def unpadded_attention(encoded: Sequence[Sequence[int]]) -> Generator[None]:
     finally:
         _lock.release()
     if not left:
-        raise RuntimeError("unpad did not observe Qwen3.5 decode attention")
+        raise RuntimeError("unpad did not observe MLX-LM decode attention")

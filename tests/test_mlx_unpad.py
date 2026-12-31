@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 from mbi.backends import mlx_unpad
 
+_MODULE = "mlx_lm.models.qwen3_next"
+
 
 @pytest.fixture
 def attention(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
@@ -22,7 +24,7 @@ def attention(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     module = SimpleNamespace(scaled_dot_product_attention=attend)
     modules = {
         "mlx.core": np,
-        "mlx_lm.models.qwen3_next": module,
+        _MODULE: module,
         "mlx_lm.models.cache": SimpleNamespace(BatchKVCache=SimpleNamespace),
     }
     monkeypatch.setattr(mlx_unpad, "import_module", modules.__getitem__)
@@ -42,7 +44,7 @@ def test_chunked_prefill_followed_by_early_finish(attention: SimpleNamespace) ->
             :, 0, :, 0
         ]
 
-    with mlx_unpad.unpadded_attention([range(n) for n in lengths]):
+    with mlx_unpad.unpadded_attention([range(n) for n in lengths], _MODULE):
         output = call(3, 6, 2054)
         np.testing.assert_array_equal(output[0], [1024.5, 1024.5, 0, 0, 0, 0])
         np.testing.assert_array_equal(output[1], [1026.5] * 6)
@@ -56,14 +58,17 @@ def test_chunked_prefill_followed_by_early_finish(attention: SimpleNamespace) ->
 
 def test_interception_is_scoped_and_rejects_missing_decode(attention: SimpleNamespace) -> None:
     native = attention.scaled_dot_product_attention
-    with mlx_unpad.unpadded_attention([[1], [2]]):
+    with mlx_unpad.unpadded_attention([[1], [2]], _MODULE):
         assert attention.scaled_dot_product_attention is native
 
     batch = [[1, 2], [3, 4, 5]]
-    with pytest.raises(RuntimeError, match="did not observe"), mlx_unpad.unpadded_attention(batch):
+    with (
+        pytest.raises(RuntimeError, match="did not observe"),
+        mlx_unpad.unpadded_attention(batch, _MODULE),
+    ):
         with (
             pytest.raises(RuntimeError, match="experiment is active"),
-            mlx_unpad.unpadded_attention(batch),
+            mlx_unpad.unpadded_attention(batch, _MODULE),
         ):
             pytest.fail("nested swaps must not run")
         q = np.ones((1, 1, 1, 1))
@@ -73,6 +78,6 @@ def test_interception_is_scoped_and_rejects_missing_decode(attention: SimpleName
             )
             np.testing.assert_array_equal(result.result(), q)
     assert attention.scaled_dot_product_attention is native
-    with pytest.raises(InterruptedError), mlx_unpad.unpadded_attention(batch):
+    with pytest.raises(InterruptedError), mlx_unpad.unpadded_attention(batch, _MODULE):
         raise InterruptedError
     assert attention.scaled_dot_product_attention is native
