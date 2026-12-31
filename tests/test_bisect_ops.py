@@ -11,12 +11,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from mbi import cli, op_taps
-from mbi.bisect import compare_ops
+from mbi.bisect import GateComparison, compare_ops
 from mbi.op_taps import OpVector
 
 
-def _vector(name: str, value: float) -> OpVector:
-    return OpVector(name, "float32", struct.pack("=f", value), (value,))
+def _vector(name: str, value: float, ids: tuple[int, ...] = ()) -> OpVector:
+    return OpVector(name, "float32", struct.pack("=f", value), (value,), ids)
 
 
 def test_native_words_distinguish_signed_zero_and_numeric_drift() -> None:
@@ -33,6 +33,27 @@ def test_native_words_distinguish_signed_zero_and_numeric_drift() -> None:
             compare_ops(left, invalid)
     with pytest.raises(ValueError, match=r"non-finite.*norm"):
         compare_ops(left, (_vector("norm", float("inf")), *right[1:]))
+
+
+def test_gate_separates_expert_selection_from_permutation_and_weight_drift() -> None:
+    def gate(ids: tuple[int, int], weights: tuple[float, float]) -> OpVector:
+        return OpVector("mlp.gate", "float32", struct.pack("=ff", *weights), weights, ids)
+
+    solo = gate((4, 1), (0.75, 0.25))
+    changed, reordered, shifted = compare_ops(
+        (solo, solo, solo),
+        (
+            gate((4, 2), (0.75, 0.25)),
+            gate((1, 4), (0.25, 0.75)),
+            gate((4, 1), (0.5, 0.5)),
+        ),
+    )
+    assert isinstance(changed, GateComparison) and not changed.bitwise_equal
+    assert not changed.same_experts and changed.same_weights_by_expert is None
+    assert isinstance(reordered, GateComparison) and not reordered.bitwise_equal
+    assert reordered.same_experts and reordered.same_weights_by_expert
+    assert isinstance(shifted, GateComparison) and shifted.same_experts
+    assert shifted.same_weights_by_expert is False
 
 
 @pytest.fixture
@@ -96,13 +117,17 @@ def test_default_block_uses_the_selected_last_real_token(
     assert payload["batch_size"] == 2 and payload["slot"] == 1
 
 
+@pytest.mark.parametrize("routed", [False, True])
 def test_cli_writes_both_first_ops_and_ordered_plot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loaded_engine: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loaded_engine: None, routed: bool
 ) -> None:
     def trace(model: object, rows: list[list[int]], *, slot: int) -> tuple[OpVector, ...]:
         assert rows[slot] == [11, 1]
         grouped = len(rows) == 2
-        return (_vector("norm", -0.0 if grouped else 0.0), _vector("q", float(grouped)))
+        ops = (_vector("norm", -0.0 if grouped else 0.0), _vector("q", float(grouped)))
+        if routed:
+            return (*ops, _vector("mlp.gate", 1, ids=(int(grouped),)))
+        return ops
 
     monkeypatch.setattr(op_taps, "capture_mlx_ops", trace)
     out = tmp_path / "bisect.json"
@@ -130,7 +155,12 @@ def test_cli_writes_both_first_ops_and_ordered_plot(
     assert doc["first_bitwise_op"] == "norm" and doc["first_op_above_tol"] == "q"
     assert doc["probe_tokens"] == 2 and doc["batch_token_width"] == 3
     assert "chip" in doc and "version" in doc["packages"]["mlx"]
-    assert [row["name"] for row in doc["ops"]] == ["norm", "q"]
+    assert [row["name"] for row in doc["ops"][:2]] == ["norm", "q"]
+    if routed:
+        assert doc["first_expert_set_change"] == "mlp.gate"
+        assert doc["ops"][2]["solo_ids"] == [0] and doc["ops"][2]["batch_ids"] == [1]
+    else:
+        assert "first_expert_set_change" not in doc
     assert out.with_suffix(".png").read_bytes().startswith(bytes.fromhex("89504e47"))
 
 

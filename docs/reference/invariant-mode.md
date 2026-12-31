@@ -71,8 +71,9 @@ dispatch points and cleanup order.
 
 ## Compare projection replacements
 
-By default, `mbi ablate` uses MLX-LM. Run a stock control and every subset of the projection types present on a
-Llama, Qwen2 or Qwen3 checkpoint. Start with a short smoke test on a Mac.
+By default, `mbi ablate` uses MLX-LM. It compares stock with each subset of
+the projection types on Llama, Qwen2, Qwen3 and dense Qwen3.5 checkpoints.
+Start with a short smoke test on a Mac.
 
 ```bash
 uv run --extra metal mbi ablate --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
@@ -98,6 +99,32 @@ Input lookups stay unchanged.
   `--ops qmm,matmul` explicitly to require both. A fully quantized model
   has no dense projection to replace. RMSNorm, softmax and attention stay
   stock. Paged decode belongs to the engine backend.
+
+### Trace a Qwen3.5 mismatch
+
+The MLX-LM experiment covers GDN and full attention projections, the MLPs
+and the tied readout. The recurrent update stays native. Hybrid models
+remain unsupported in the invariant vLLM-Metal worker.
+
+```sh
+MODEL=mlx-community/Qwen3.5-0.8B-4bit
+uv run --extra metal mbi ablate --model "$MODEL" --ops qmm --batch-size 8 \
+  --slot 0 --limit 16 --max-tokens 16 --out runs/qwen35
+uv run --extra metal python -m examples.qwen35_padding --model "$MODEL"
+```
+
+On M2 Max with MLX 0.32.5, MLX-LM 0.32.2 and checkpoint `da28692`, stock
+matched 14 of 16 solo token sequences. Fixing all 187 quantized projections
+matched 15 of 16 against its own solo run. The solo answer changed for
+`p003`. The remaining mismatch was `p002`.
+
+The second command isolates the first decode call at layer 19 (zero-based)
+on `p002` with the same fixed projections. It checks that the query and
+all 17 valid keys and values match solo. One BF16 attention value changed
+with 87 masked entries, even when the padded row ran alone. Removing only
+that padding for this call restored the third token and all 16 chosen
+scores. The probe temporarily intercepts MLX-LM attention in its own
+process. This result applies to one prompt and checkpoint.
 
 ### Isolate worker replacements
 

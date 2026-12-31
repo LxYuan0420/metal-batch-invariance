@@ -20,6 +20,11 @@ Four Llama solo answers changed relative to stock. Keep a stock solo run
 if you need to detect this change. Strict mode rejected the tested Gemma 3,
 Qwen3.5 hybrid and GLM-4.7 Flash checkpoints.
 
+You can still use MLX-LM to [trace Qwen3.5 attention](invariant-mode.md#trace-a-qwen35-mismatch)
+or [compare GLM expert choices](../SPEC.md#layer-bisect). To test Qwen sparse
+attention without a checkpoint, use the [QSA check](../how-to/check-qsa.md)
+with a compatible vLLM-Metal checkout.
+
 ## Prefix reuse on vLLM-Metal
 
 Run `VLLM_BATCH_INVARIANT=1 mbi sweep configs/kv.toml --out runs/kv` in the
@@ -43,8 +48,7 @@ The invariant worker matched all 20 for these short prompts.
 ## HTTP completions
 
 ```sh
-mbi run --backend http --model local-model --base-url http://127.0.0.1:8000/v1 --batch-sizes 1,4 --limit 2 --out run.jsonl
-mbi report run.jsonl --report report.md
+mbi run --backend http --model local-model --base-url http://127.0.0.1:8000/v1 --batch-sizes 1,4 --limit 2 --out run.jsonl --report report.md
 mbi replay run.jsonl --base-url http://127.0.0.1:8000/v1 --out replay.jsonl
 ```
 

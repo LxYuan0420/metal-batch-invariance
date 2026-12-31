@@ -9,6 +9,7 @@ import pytest
 from mbi.invariant.ops import ProjectionPlan
 from mbi.kernels.metal_ops import locked_matmul
 from mbi.kernels.quantized import invariant_qmm
+from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 
 pytestmark = pytest.mark.metal
@@ -105,3 +106,40 @@ def test_model_local_projection_arms_and_exception_restoration(
 
     assert {path: id(module) for path, module in model.named_modules()} == originals
     np.testing.assert_array_equal(words(model(tokens)), stock_logits)
+
+
+def test_qwen35_ablation_visits_gdn_full_attention_and_tied_readout() -> None:
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    mx = importlib.import_module("mlx.core")
+    nn = importlib.import_module("mlx.nn")
+    qwen = pytest.importorskip("mlx_lm.models.qwen3_5")
+    config = dict(
+        vocab_size=64,
+        hidden_size=128,
+        intermediate_size=256,
+        num_hidden_layers=2,
+        full_attention_interval=2,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        linear_num_key_heads=1,
+        linear_num_value_heads=1,
+        linear_key_head_dim=128,
+        linear_value_head_dim=128,
+        tie_word_embeddings=True,
+    )
+    model = qwen.Model(qwen.ModelArgs("qwen3_5", config))
+    model.eval()
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(model, group_size=64, bits=4)
+    layers = (nn.QuantizedLinear, nn.QuantizedEmbedding)
+    leaves = {id(layer) for _, layer in model.named_modules() if isinstance(layer, layers)}
+    # Five GDN projections, four attention projections, two three-layer MLPs and the readout.
+    assert len(leaves) == 5 + 4 + 2 * 3 + 1
+    called: set[int] = set()
+    plan = ProjectionPlan(model)
+    with plan.use(("qmm",), observe=lambda layer, op, x: called.add(id(layer))):
+        mx.eval(model(mx.array([[1, 2], [3, 4]])))
+        plan.check_generation()
+    assert called == leaves

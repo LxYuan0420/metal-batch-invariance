@@ -298,9 +298,29 @@ row during causal prefill.
 For GLM-4 MoE Lite blocks with low-rank queries the trace covers the
 two query projections and their intermediate norm, the compressed KV
 projection and norm, and the input and output of the attention readout.
-It records the final MLP vector for both dense and routed blocks. A change
-there does not establish that the expert selection changed. Tracing a
-model does not enable invariant execution for it.
+It records the final MLP vector for both dense and routed blocks.
+
+To check whether batching changed the selected experts, set `MODEL` to
+a local GLM-4.7 Flash checkpoint and run:
+
+```bash
+mbi bisect --backend mlx-lm --model "$MODEL" --granularity op \
+  --batch-size 8 --prompt-index 0 --out runs/route.json
+```
+
+Each routed `mlp.gate` row lists `solo_ids` and `batch_ids` in the order
+used by the model. `first_expert_set_change` ignores reordering. When both
+runs chose the same experts, `same_weights_by_expert` compares their weights
+by ID. Otherwise it is null. The plot compares weights in output order.
+
+On M2 Max with MLX 0.32.5, MLX-LM 0.32.2 and `mlx-community/GLM-4.7-Flash-4bit`
+at `1454cff`, we replayed prompt indices 0, 1, 3, 6, 10 and 13 from the
+five-family experiment. Across 276 gates, 11 switched experts and 21 kept
+the same experts in a different order. For prompt 0 the first difference
+was a query projection in block 0. The first changed expert set came in
+block 20, where expert 14 replaced 27. These are final prompt token
+observations. They cannot explain a later token choice by themselves.
+Tracing a model does not enable invariant execution for it.
 
 The ordered JSON table records the activation dtype, exact byte equality and maximum absolute difference for each tap. `first_bitwise_op` can precede `first_op_above_tol`, for example when only the sign bit of zero changes. The sibling PNG plots the absolute difference along execution depth. The table identifies the earliest observed difference at a tap. Use the operator benchmarks to isolate a kernel. This command requires MLX-LM and matplotlib.
 

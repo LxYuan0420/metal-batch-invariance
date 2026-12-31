@@ -106,3 +106,10 @@ the branch, dependency changes and PR for each update.
 ## Results
 
 Generated JSON, Markdown, and plots go under `runs/` or `results/` and are gitignored. `results/README.md` is the template for numbers collected on a machine. Commit a result only when it is a small, reviewed fixture.
+
+## Community
+
+The [maintainers](.github/MAINTAINERS.md) review changes under the
+[project governance policy](.github/GOVERNANCE.md). See the
+[code of conduct](.github/CODE_OF_CONDUCT.md) for community standards
+and private reporting.
