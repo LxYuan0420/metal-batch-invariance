@@ -17,8 +17,21 @@ from scripts import reproduce_operators as ops
 from scripts import reproduce_studies as studies
 from scripts.result_sources import verify_source
 from scripts.result_tables import Table, embedded
+from scripts.study_figure import answer_figure
+
+_TOKEN_FLIP = Table("Worker | Solo ID | Batch 32 ID | Solo gap | Batch 32 gap", engine.token_flip)
+_WORKER_ARMS = Table(
+    "Corpus | Worker | Matching sequences | Matching chosen scores | "
+    "Matching top-five lists | Solo sequences matching stock",
+    engine.worker_ablation,
+)
+_GENERATION = Table(
+    "Schedule | Solo, 100 calls | Batch 32, 100 calls | Batch 32 / stock | Exact sequences",
+    engine.generation,
+)
 
 EMBEDDED = {
+    "../docs/research/worker-study.md": (_TOKEN_FLIP, _WORKER_ARMS, _GENERATION),
     "../docs/rfc/default-on-mlx.md": (
         Table("Workload | 1 row | 32 rows | 256 rows", studies.dispatch_costs),
     ),
@@ -58,13 +71,7 @@ EMBEDDED = {
             studies.teacher_forward,
         ),
     ),
-    "worker-ablation/README.md": (
-        Table(
-            "Corpus | Worker | Matching sequences | Matching chosen scores | "
-            "Matching top-five lists | Solo sequences matching stock",
-            engine.worker_ablation,
-        ),
-    ),
+    "worker-ablation/README.md": (_WORKER_ARMS,),
     "staggered-m2-max.md": (
         Table(
             "Token budget | Matching probes | Two probe chunks | Three probe chunks | "
@@ -122,10 +129,7 @@ EMBEDDED = {
         Table("What changed | Evidence | Scope", engine.evidence),
     ),
     "projection-schedules/README.md": (
-        Table(
-            "Schedule | Solo, 100 calls | Batch 32, 100 calls | Batch 32 / stock | Exact sequences",
-            engine.generation,
-        ),
+        _GENERATION,
         Table("Schedule | Batch 1 | Batch 2 | Batch 8 | Batch 32", engine.cached_decode),
         Table("Schedule | Different", engine.readout, engine.readout_header),
     ),
@@ -196,6 +200,7 @@ def history(root: Path) -> str:
 
 
 REPORTS = {
+    "../docs/research/answer-changes.svg": answer_figure,
     "history/m2-max.json": history,
     "../docs/tutorials/rl-on-a-mac.svg": studies.training_chart,
     "row-ops-m2-max-mlx-0.32.4.md": studies.row_ops,
@@ -219,7 +224,7 @@ def documents(root: Path) -> Iterator[tuple[Path, str]]:
     yield from reproduce_baseline.documents(root)
     article = root.parent / "docs/blog/finding-nondeterminism.md"
     tables = (
-        Table("Worker | Solo ID | Batch 32 ID | Solo gap | Batch 32 gap", engine.token_flip),
+        _TOKEN_FLIP,
         Table("Last real token in block 0 | Largest absolute FP16 difference", engine.prefill_taps),
     )
     yield article, embedded(root, article, tables)

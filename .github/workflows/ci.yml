@@ -53,6 +53,9 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - run: uv sync --frozen --group dev
+      - name: Reproduce the worker comparison offline
+        timeout-minutes: 3
+        run: .venv/bin/python -S -u -m examples.worker_study
       - run: uv run python -m mbi.spec generate --check
       - run: uv run ruff check .
       - run: uv run ty check
