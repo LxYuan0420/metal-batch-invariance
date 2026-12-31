@@ -169,7 +169,7 @@ def _parser() -> argparse.ArgumentParser:
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
     bench.add_argument(
         "--op",
-        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode", "row_ops"),
+        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode", "row_ops", "all_sum"),
         help="run a targeted operator sweep",
     )
     bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
@@ -641,6 +641,21 @@ def _cmd_bench(args: argparse.Namespace) -> int:
         raise ValueError("--m-range requires --op matmul or quantized_matmul")
     if args.op in {"sdpa", "row_ops"}:
         return _cmd_table_bench(args)
+    if args.op == "all_sum":
+        path = Path(args.out)
+        if path.suffix.lower() != ".json":
+            raise ValueError("the ring study needs a .json output")
+        with _bench_import("all_sum"):
+            from mbi.microbench.collectives import measure
+        repeats = args.repeats if args.repeats is not None else (3 if args.quick else 30)
+        result = measure(repeats=repeats)
+        if result is not None:
+            with _staged_outputs([path]) as staged:
+                staged[path].write_text(
+                    json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+                )
+            print(f"all_sum at {result['world_size']} ranks -> {path}")
+        return 0
     repeats = None if args.repeats is None else int(args.repeats)
     rows = run_bench(quick=bool(args.quick), repeats=repeats)
     write_rows(Path(args.out), rows)

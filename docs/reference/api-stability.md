@@ -49,6 +49,9 @@ checks the versioned [kernel reference vectors](invariance-spec.md).
 
 `bench --op row_ops` writes a JSON measurement file and a sibling Markdown table.
 
+`bench --op all_sum` writes one JSON file from rank zero for the
+[MLX ring study](backend-support.md#check-mlx-ring-reductions).
+
 The base install runs the fake backend and reads reports using the standard
 library. Plot options need matplotlib. The MLX backend, operator benchmarks
 and greedy sampler need MLX on Apple Silicon. The engine backend needs its

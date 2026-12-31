@@ -197,6 +197,46 @@ Only image encoding receives multiple requests. The language model runs
 the target prompt alone. The check does not cover batched text decoding,
 video, or reuse of cached encoder outputs.
 
+## Check MLX ring reductions
+
+Run four local processes on one Mac. No model download is needed.
+
+```sh
+uv run --frozen --extra metal mlx.launch -n 4 -- python -m mbi bench --op all_sum --out runs/ring4.json
+uv run --frozen --extra metal mlx.launch -n 4 -- python -m examples.tensor_parallel
+```
+
+Use `-n 2` and a fresh output path for two ranks. For one rank, omit
+`mlx.launch -n 4 --` and run Python directly. Rank zero writes the JSON.
+Check its `world_size` and watch for launcher warnings. MLX 0.32.5 can
+return success even when a child fails.
+
+The benchmark gives each rank a contiguous share of four seeded arrays.
+It compares the first, middle and last rows of a 32 × 256 sum with their
+solo results. The fixed version gathers rank contributions and adds
+adjacent pairs in the input precision. This preserves the same four-leaf
+sum at each rank count, at the cost of storing every rank's partials.
+
+| Local ranks | Native FP16 changes | Native FP32 changes | Fixed changes in either dtype |
+| ---: | ---: | ---: | ---: |
+| 1 | 0/768 | 0/768 | 0/768 |
+| 2 | 0/768 | 0/768 | 0/768 |
+| 4 | 269/768 | 262/768 | 0/768 |
+
+On an M2 Max with MLX 0.32.5, all 8,192 fixed values also matched the
+four-leaf reference at every rank count. Across 30 alternating pairs
+on four ranks, median fixed/native timing ratios were 1.38 for FP16
+and 1.33 for FP32. These are rank-zero times over loopback.
+
+The second command shards a seeded two-layer Qwen2. With four ranks,
+fixed local projections alone left 15,110 of 20,480 FP16 logits different
+between 32 individual prompts and their batch. Adding the fixed sum
+reduced this to zero. The result still differed from the unsharded
+fixed model in 15,900 logits. Splitting a matrix product changes where
+its partial results round. The check covers tensor parallelism at each
+fixed rank count. It does not establish equality across rank counts,
+pipeline stages or physical machines.
+
 ## HTTP completions
 
 ```sh
