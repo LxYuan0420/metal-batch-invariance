@@ -40,7 +40,7 @@ Reader rules in `mbi/store.py`:
 | `sampling` | `object` | 1.0 | Greedy decoding parameters (`temperature`, `max_tokens`, `top_logprobs`, `seed`). |
 | `prompt_seed` | `int` | 1.0 | LCG seed for the canonical prompt generator. |
 | `prompt_count` | `int` | 1.0 | Number of target prompts measured. |
-| `prompts_sha256` | `string` | 1.0 | SHA-256 hex digest of the prompt JSONL bytes. |
+| `prompts_sha256` | `string` | 1.0 | SHA-256 of the full prompt file as read for generation, including whitespace and filler prompts beyond `--limit`. |
 | `python` | `string` | 1.0 | Python version string. |
 | `platform` | `string` | 1.0 | Full platform string. |
 | `system` | `string` | 1.0 | OS name (`Darwin`, `Linux`, ...). |
@@ -122,7 +122,7 @@ HTTP replay restores the response mode and requires an explicit `--base-url` to 
 
 1. Rejects `RUN.jsonl` and `--out` pointing to the same file (including relative aliases, symlinks, and hard links).
 2. Validates `schema_version` before parsing the rest of the manifest.
-3. Resolves the prompt file in order: `--prompts PATH` if given, else `<run-dir>/prompts/<prompts_sha256>.jsonl` when `prompts_sha256` is a 64-char hex digest and the file stays inside `<run-dir>/prompts/`, else `data/prompts.jsonl`. Verifies the SHA-256 digest before running.
+3. Looks for the prompt file in order of priority. An explicit `--prompts PATH` takes precedence. Next comes `<run-dir>/prompts/<prompts_sha256>.jsonl` when the digest has 64 hex digits and the file stays inside `<run-dir>/prompts/`. Otherwise replay uses `data/prompts.jsonl`. Replay verifies the digest before opening the backend and uses those same bytes for generation.
 4. Compares recorded `packages` against currently installed packages and warns on every drifted package (standard error in the CLI, the internal `VersionDriftWarning` category in Python) without suppressing backend warnings.
 5. Restores the recorded invariant mode and checks the installed operation names before generating. A missing or extra replacement fails replay. Earlier schema versions replay in stock mode.
 6. Writes a fresh JSONL file atomically with current timestamps, installed package metadata, and the current schema version.

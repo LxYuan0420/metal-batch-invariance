@@ -14,6 +14,16 @@ The [kernel row contract](reference/invariance-spec.md) defines the operator che
 - Prompts mix short factual lines, arithmetic, instructions, a shared prefix with distinct endings, and longer passages, so both prefill shape and decode length can move the numerics.
 - Regeneration must reproduce the committed file byte for byte.
 
+For a custom set, pass `--prompts questions.jsonl`. Give each row a unique
+`prompt_id` and number the rows from zero in file order. Blank lines do
+not count. Choose `short`, `arithmetic`, `instruction`, `shared_prefix` or
+`long` for the category. Use at least two rows for a batch larger than one.
+
+```jsonl
+{"prompt_id":"sum","index":0,"category":"arithmetic","text":"What is 12 + 8 × 2?"}
+{"prompt_id":"sky","index":1,"category":"short","text":"Why is the sky blue?"}
+```
+
 ## Decoding
 
 - Greedy. Temperature 0. No nucleus sampling, no penalties, no seed that would change the argmax.

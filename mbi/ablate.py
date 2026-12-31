@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import closing, nullcontext
 from functools import partial
-from hashlib import sha256
 from pathlib import Path
 
 from mbi import invariant
@@ -14,7 +13,7 @@ from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmMetalBackend, worker_operators
 from mbi.batch import slots_for
 from mbi.invariant.ops import parse_ops
-from mbi.prompts import parse_prompts
+from mbi.prompts import PromptCorpus
 from mbi.runner import run_to_path
 from mbi.types import Generation, Sampling
 
@@ -43,15 +42,13 @@ def ablate(
     if not prompts.is_file():
         raise ValueError(f"missing prompt corpus: {prompts}")
     payload = prompts.read_bytes()
-    corpus = parse_prompts(payload, prompts)
-    if len({p.prompt_id for p in corpus}) != len(corpus):
-        raise ValueError("ablation requires unique prompt IDs")
-    if len(corpus) < 2 or any(p.index != i for i, p in enumerate(corpus)):
-        raise ValueError("ablation needs at least two prompts indexed in order from zero")
-    if limit is not None and not 1 <= limit <= len(corpus):
+    corpus = PromptCorpus.from_bytes(payload, prompts)
+    if len(corpus.rows) < 2:
+        raise ValueError("ablation needs at least two prompts")
+    if limit is not None and not 1 <= limit <= len(corpus.rows):
         raise ValueError("--limit must be between one and the number of prompts")
 
-    snapshot = out / "prompts" / f"{sha256(payload).hexdigest()}.jsonl"
+    snapshot = out / "prompts" / f"{corpus.sha256}.jsonl"
     runs: dict[tuple[str, ...], tuple[Generation, ...]] = {}
 
     def measure(engine: Backend, arm: tuple[str, ...]) -> None:
@@ -61,7 +58,7 @@ def ablate(
         name = "-".join(arm) or "stock"
         _, runs[arm] = run_to_path(
             engine,
-            prompts_path=snapshot,
+            prompts_path=corpus,
             out=out / f"{name}.jsonl",
             model=model,
             quantization=None,

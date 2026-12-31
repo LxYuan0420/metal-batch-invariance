@@ -37,7 +37,7 @@ from mbi.metrics import (
 from mbi.microbench.results import write_rows
 from mbi.microbench.run import run_bench
 from mbi.perf import mlx_peak_memory, run_perf
-from mbi.prompts import file_sha256, load_prompts, repo_prompts_path
+from mbi.prompts import PromptCorpus, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
 from mbi.report import render_json, render_markdown, render_perf_markdown
 from mbi.runner import run_to_path
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    except RuntimeError as exc:
+    except (RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
@@ -309,6 +309,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         elif largest > capacity:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
     requested = _requested_ops(args)
+    corpus = PromptCorpus.read(prompts)
     backend = open_backend(
         args.backend,
         model=model,
@@ -323,7 +324,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             stack.enter_context(_mlx_ops_context(backend, requested))
         manifest, records = run_to_path(
             backend,
-            prompts_path=prompts,
+            prompts_path=corpus,
             out=out,
             model=model,
             quantization=args.quantization,
@@ -368,8 +369,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         with _plot_import("--plot"):
             from mbi.plot import plot_slowdown
     sizes = parse_batch_sizes(args.batch_sizes)
-    prompts = load_prompts(prompts_path)
-    prompts_hash = file_sha256(prompts_path)
+    corpus = PromptCorpus.read(prompts_path)
     sampling = Sampling(max_tokens=args.max_tokens)
     capacity = max(DEFAULT_MAX_NUM_SEQS, max(sizes)) if args.backend == "vllm-metal" else None
     with closing(
@@ -380,7 +380,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
             activate = partial(_mlx_ops_context, backend, requested)
         run = run_perf(
             backend,
-            prompts,
+            corpus.rows,
             model=args.model,
             batch_sizes=sizes,
             sampling=sampling,
@@ -392,7 +392,7 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         )
     payload = {
         **asdict(run),
-        "prompts_sha256": prompts_hash,
+        "prompts_sha256": corpus.sha256,
         "chip": apple_chip(),
         "packages": {name: asdict(revision) for name, revision in installed_packages().items()},
     }
@@ -786,6 +786,12 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     if args.against_solo:
         if ref_manifest.prompts_sha256 != cand_manifest.prompts_sha256:
             raise ValueError("--against-solo requires the same prompt corpus in both runs")
+        ref_limit, cand_limit = ref_manifest.sampling.max_tokens, cand_manifest.sampling.max_tokens
+        if ref_limit != cand_limit:
+            raise ValueError(
+                "--against-solo requires the same --max-tokens in both runs "
+                f"(reference {ref_limit}, candidate {cand_limit})"
+            )
         candidate = tuple(row for row in candidate if row.batch_size > 1)
         if not candidate:
             raise ValueError("--against-solo requires a candidate batch larger than one")

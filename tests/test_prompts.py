@@ -1,3 +1,5 @@
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -42,10 +44,36 @@ def test_categories_include_long_and_shared_prefix() -> None:
 
 def test_loader_skips_blank_lines_and_rejects_junk(tmp_path: Path) -> None:
     path = tmp_path / "prompts.jsonl"
-    path.write_text("\n" + dumps_prompts(build_prompts(1)), encoding="utf-8")
-    assert load_prompts(path)[0].prompt_id == "p000"
+    prompt = replace(build_prompts(1)[0], text="first\u2028second")
+    path.write_text("\n" + dumps_prompts([prompt]), encoding="utf-8")
+    assert load_prompts(path) == (prompt,)
+    path.write_text("\n{\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"prompts\.jsonl:2:"):
+        load_prompts(path)
     path.write_text("[]\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_prompts(path)
     with pytest.raises(ValueError):
         build_prompts(0)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("index", 0, "expected index 1"),
+        ("index", True, "expected index 1"),
+        ("index", 1.5, "expected index 1"),
+        ("prompt_id", "p000", "duplicate prompt_id"),
+        ("category", "typo", "'typo' is not a valid PromptCategory"),
+        ("text", None, "text must be a nonempty string"),
+    ],
+)
+def test_prompt_identity_error_points_to_the_input_line(
+    tmp_path: Path, field: str, value: object, error: str
+) -> None:
+    path = tmp_path / "prompts.jsonl"
+    first, second = dumps_prompts(build_prompts(2)).splitlines()
+    changed = {**json.loads(second), field: value}
+    path.write_text(f"{first}\n\n{json.dumps(changed)}\n")
+    with pytest.raises(ValueError, match=rf"prompts\.jsonl:3: {error}"):
+        load_prompts(path)

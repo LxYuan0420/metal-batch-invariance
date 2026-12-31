@@ -8,6 +8,18 @@ from mbi.prompts import build_prompts, dumps_prompts
 from mbi.store import read_run
 
 
+def test_run_requires_a_readable_nonempty_prompt_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prompts, out = tmp_path / "missing.jsonl", tmp_path / "run.jsonl"
+    assert main(["run", "--prompts", str(prompts), "--out", str(out)]) == 1
+    assert str(prompts) in capsys.readouterr().err
+    prompts.write_text("\n")
+    assert main(["run", "--prompts", str(prompts), "--out", str(out)]) == 2
+    assert "no prompts to run" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_run_writes_a_diverging_sweep(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     prompts = tmp_path / "prompts.jsonl"
     prompts.write_text(dumps_prompts(build_prompts(5)), encoding="utf-8")
@@ -321,6 +333,9 @@ def test_compare_against_solo_rejects_incomplete_matches(
     assert main(options) == 0
     assert main(args) == 2
     assert "batch size 1 reference for p001" in capsys.readouterr().err
+    assert main([*options, "--max-tokens", "16"]) == 0
+    assert main(args) == 2
+    assert "same --max-tokens in both runs (reference 64, candidate 16)" in capsys.readouterr().err
     other = tmp_path / "other.jsonl"
     other.write_text(dumps_prompts(build_prompts(4)))
     assert main([*options, "--prompts", str(other)]) == 0

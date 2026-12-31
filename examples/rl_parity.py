@@ -23,7 +23,7 @@ from mbi import invariant
 from mbi.backends import mlx_sampling
 from mbi.backends.mlx_lm import MlxLmBackend, generation_steps
 from mbi.invariant.sampling import greedy_sample
-from mbi.prompts import file_sha256, load_prompts, repo_prompts_path
+from mbi.prompts import PromptCorpus, repo_prompts_path
 from mbi.types import Sampling
 
 # Cap any one full-vocabulary float32 tensor at 256 MiB, excluding model weights.
@@ -139,14 +139,13 @@ def main() -> None:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--repeats", type=int, default=6)
     args = parser.parse_args()
-    source = repo_prompts_path()
-    corpus = load_prompts(source)
-    if not 1 <= args.batch_size <= len(corpus) or args.max_tokens < 1:
-        parser.error(f"use 1..{len(corpus)} prompts and a positive token count")
+    corpus = PromptCorpus.read(repo_prompts_path())
+    if not 1 <= args.batch_size <= len(corpus.rows) or args.max_tokens < 1:
+        parser.error(f"use 1..{len(corpus.rows)} prompts and a positive token count")
     if args.repeats < 1:
         parser.error("repeats must be positive")
     sampling = Sampling(max_tokens=args.max_tokens)
-    prompts = [p.text for p in corpus[: args.batch_size]]
+    prompts = [p.text for p in corpus.rows[: args.batch_size]]
     with closing(MlxLmBackend(args.model)) as backend:
         runs: dict[str, list[Measurement]] = {"off": [], "on": []}
         # Warm both paths before alternating their order to reduce timing bias.
@@ -176,7 +175,7 @@ def main() -> None:
         "python": platform.python_version(),
         "repeats": args.repeats,
         "same_token_ids": runs["off"][0].token_ids == runs["on"][0].token_ids,
-        "prompts_sha256": file_sha256(source),
+        "prompts_sha256": corpus.sha256,
         "max_tokens": sampling.max_tokens,
         "versions": {name: metadata.version(name) for name in ("mlx", "mlx-lm", "numpy")},
         "measurements": measurements,

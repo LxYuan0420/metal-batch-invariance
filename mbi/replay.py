@@ -16,7 +16,7 @@ from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, worker_operators
 from mbi.invariant.ops import MLX_ABLATIONS, validate_ops
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
-from mbi.prompts import file_sha256, repo_prompts_path
+from mbi.prompts import PromptCorpus, repo_prompts_path
 from mbi.runner import run_to_path
 from mbi.store import read_run, same_path
 from mbi.types import Generation
@@ -97,6 +97,7 @@ def replay_run(
     prompts = _resolve_prompts_path(run_path, source_manifest.prompts_sha256, prompts_path)
     if same_path(prompts, out):
         raise ValueError("replay output path must differ from the prompt corpus")
+    corpus = PromptCorpus.read(prompts, expected_sha256=source_manifest.prompts_sha256)
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
         report_drift(format_drift_warning(drifts))
@@ -123,7 +124,7 @@ def replay_run(
             raise ValueError(f"invariant mode mismatch: recorded {expected}, available {actual}")
         new_manifest, records = run_to_path(
             backend,
-            prompts_path=prompts,
+            prompts_path=corpus,
             out=out,
             model=source_manifest.model,
             quantization=source_manifest.quantization,
@@ -156,7 +157,7 @@ def _resolve_prompts_path(
     explicit: Path | None,
 ) -> Path:
     if explicit is not None:
-        return _verify_prompts(explicit, expected_sha)
+        return explicit
     if _SHA256_RE.fullmatch(expected_sha):
         prompts_dir = (run_path.parent / "prompts").resolve()
         raw_candidate = run_path.parent / "prompts" / f"{expected_sha}.jsonl"
@@ -164,17 +165,8 @@ def _resolve_prompts_path(
             candidate = raw_candidate.resolve()
             if candidate.parent != prompts_dir or not candidate.is_file():
                 raise ValueError(f"adjacent prompt file resolves outside {prompts_dir}")
-            return _verify_prompts(candidate, expected_sha)
-    return _verify_prompts(repo_prompts_path(), expected_sha)
-
-
-def _verify_prompts(path: Path, expected_sha: str) -> Path:
-    actual_sha = file_sha256(path)
-    if actual_sha != expected_sha:
-        raise ValueError(
-            f"prompts checksum mismatch: manifest recorded {expected_sha}, {path} has {actual_sha}"
-        )
-    return path
+            return candidate
+    return repo_prompts_path()
 
 
 def _open_from_manifest(manifest: RunManifest, *, base_url: str | None = None) -> Backend:
