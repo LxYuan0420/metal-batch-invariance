@@ -11,6 +11,9 @@ Every `mbi run` and `mbi replay` writes one UTF-8 JSONL file atomically (write t
 
 Writers reject non-finite floats (`NaN`, `Infinity`, `-Infinity`). If serialization fails, any existing file at the destination path is left intact.
 
+Readers require finite JSON numbers for numeric fields. Integer fields such as
+token IDs and batch sizes reject decimals, quoted numbers and booleans.
+
 ## Schema versioning
 
 The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.5"`.
