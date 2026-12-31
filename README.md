@@ -35,6 +35,7 @@ uv run --frozen --extra metal mbi run --backend mlx-lm \
 ```
 
 This compares two prompts alone and in the first slot of a batch of eight.
+Add [`--ops solo_qmm,unpad`](docs/reference/invariant-mode.md#run-one-configuration) to try preserving solo outputs.
 Use `--repeat-control 3` to check whether repeating each unchanged batch also
 changes the output. For other backends, see [offline vLLM-Metal](docs/reference/invariant-mode.md#offline-vllm-metal-workers)
 or [HTTP completions](docs/reference/backend-support.md#http-completions).
