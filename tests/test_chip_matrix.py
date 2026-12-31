@@ -28,11 +28,23 @@ def test_same_solo_can_mask_a_different_batched_row(
     row["batch_sha256"] = row["solo_sha256"]
     row["changed_words"] = 0
     result["probes"].reverse()
+    result["chip"] = "Apple M1 (Virtual)"
+    result["macos_version"] = "15.8.3"
     other = tmp_path / "other.json"
     other.write_text(json.dumps(result))
     main(["--compare", str(_REFERENCE), str(other)])
     lines = capsys.readouterr().out.splitlines()
-    assert " ".join(lines[2].split()) == "dense.stock same same / changed / same 9 6"
+    assert "Apple M2 Max" in lines[0] and "27.2.1" in lines[0]
+    assert "Apple M1 (Virtual)" in lines[1] and "15.8.3" in lines[1]
+    assert "0.32.5" in lines[0] and "0.32.5" in lines[1]
+    assert " ".join(lines[4].split()) == "dense.stock same same / changed / same 9 6"
+
+    result["chip"] = "misleading\nA  extra label"
+    other.write_text(json.dumps(result))
+    with pytest.raises(SystemExit):
+        main(["--compare", str(_REFERENCE), str(other)])
+    assert "invalid chip" in capsys.readouterr().err
+    result["chip"] = None
 
     for probe in result["probes"]:
         if probe["op"] == "paged_decode.fixed":

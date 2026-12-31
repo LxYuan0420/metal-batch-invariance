@@ -10,7 +10,8 @@ uv run --frozen python -m examples.chip_matrix --compare results/chip-matrix/m2-
 ```
 
 The second command runs on CPU. Pass any two captures in place of the
-paths above. The first four verdicts compare the two machines on the same
+paths above. The labels A and B give the chip, macOS and MLX version
+in file order. The first four verdicts compare the two machines on the same
 input, first solo and then at each slot. The last two counts sum changed
 words across the three placements against each machine's own solo result.
 A difference is a measurement. A missing placement or different input
