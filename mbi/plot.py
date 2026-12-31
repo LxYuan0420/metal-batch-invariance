@@ -11,6 +11,7 @@ import matplotlib
 
 matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 
 from mbi.metrics import PairMetric
 
@@ -20,6 +21,31 @@ if TYPE_CHECKING:
     from mbi.bisect import OpComparison
     from mbi.microbench.qmm_compare import QmmSeries, QmmStudy
     from mbi.perf import PerfRun
+
+
+def plot_ratios(deviations: Sequence[float], path: Path) -> None:
+    """Show how often the trainer raises or lowers the sampled token probability."""
+    # Center the middle bin on zero so exact matches do not appear on one side.
+    bins_per_side = 10
+    extent = max(map(abs, deviations)) or 1.0
+    figure, axis = plt.subplots()
+    try:
+        axis.hist(
+            deviations,
+            bins=2 * bins_per_side + 1,
+            range=(-extent, extent),
+            color="#186a79",
+            edgecolor="white",
+        )
+        axis.axvline(0, linestyle="--", color="#a83915", label="Same probability")
+        axis.set_xlabel("Trainer / sampler probability - 1")
+        axis.set_ylabel("Token count")
+        axis.yaxis.set_major_locator(MaxNLocator(integer=True))
+        axis.legend()
+        figure.tight_layout()
+        figure.savefig(path, format=path.suffix.lstrip(".") or "png")
+    finally:
+        plt.close(figure)
 
 
 def plot_slowdown(run: PerfRun, path: Path) -> None:

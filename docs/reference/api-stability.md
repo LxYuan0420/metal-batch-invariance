@@ -38,6 +38,7 @@ help shows which options take values and lists the available choices.
 
 | Provisional measurement command | Required options | Optional options |
 | --- | --- | --- |
+| [`rl-check SAMPLER TRAINER`](../how-to/check-token-scores.md) | — | `--plot` |
 | `perf` | `--out` | `--backend`, `--model`, `--prompts`, `--batch-sizes`, `--max-tokens`, `--warmups`, `--repeats`, `--ops`, `--mode` or `--compare`, `--report`, `--plot` |
 | `bench` | `--out` | `--op`, `--m-range`, `--compare-locked`, `--quick`, `--repeats` |
 | [`qsa`](../how-to/check-qsa.md) | — | `--timing-pairs`, `--out`, `--require-invariant` |

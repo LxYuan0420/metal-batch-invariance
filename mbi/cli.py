@@ -138,6 +138,10 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--report", type=Path, required=True)
     compare.add_argument("--json", type=Path, default=None)
     compare.add_argument("--plots", type=Path, default=None)
+    ratios = sub.add_parser("rl-check", help="compare scores on the sampler's emitted tokens")
+    ratios.add_argument("sampler", type=Path, help="sampled token IDs and logprobs (JSONL)")
+    ratios.add_argument("trainer", type=Path, help="trainer scores on the same token IDs (JSONL)")
+    ratios.add_argument("--plot", type=Path, help="save a histogram of token probability ratios")
     perf = sub.add_parser("perf", help="measure warm batch latency, throughput and peak memory")
     perf.add_argument("--backend", choices=("fake", "mlx-lm", "vllm-metal"), default="fake")
     perf.add_argument("--model")
@@ -240,6 +244,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _cmd_report(args)
     if command == "compare":
         return _cmd_compare(args)
+    if command == "rl-check":
+        return _cmd_rl_check(args)
     if command == "qsa":
         if args.out is not None:
             _check_output_files([args.out])
@@ -330,6 +336,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
     print(f"wrote {len(records)} generations to {out}")
     if args.report is not None:
         _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})
+    return 0
+
+
+def _cmd_rl_check(args: argparse.Namespace) -> int:
+    from mbi.rl.ratios import check_ratios
+
+    if args.plot:
+        _check_destinations([args.sampler, args.trainer], [args.plot])
+    result = check_ratios(args.sampler, args.trainer)
+    if args.plot:
+        with _plot_import("--plot"):
+            from mbi.plot import plot_ratios
+        with _staged_outputs([args.plot]) as staged:
+            plot_ratios(result.deviations, staged[args.plot])
+    print(result.summary())
     return 0
 
 
