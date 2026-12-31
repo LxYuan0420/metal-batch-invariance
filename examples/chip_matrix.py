@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from functools import partial
 from importlib import import_module
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,7 @@ from mbi.manifest import apple_chip
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 from mbi.microbench.paged_decode import SEED, Geometry, make_inputs
+from mbi.microbench.paired import measure_group
 from mbi.microbench.runtime import collect_runtime
 from mbi.spec_inputs import probe_batch
 
@@ -34,7 +36,13 @@ _PROJECTIONS = {
     "dense.locked": locked_matmul,
     "dense.split_k": split_k_matmul,
 }
-_ATTENTION = "paged_decode.fixed"
+_FIXED = "paged_decode.fixed"
+_CANONICAL = "paged_decode.canonical"
+_ATTENTION = (_FIXED, _CANONICAL)
+_DENSE_PAIR = ("dense.stock", "dense.split_k")
+_Calls = dict[str, Callable[[], Any]]
+_VERSION = 2
+_PAIRS = 12  # Alternate the leading operation equally often.
 _SLOTS = "0,mid,last"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -84,7 +92,7 @@ def _placements(
         }
 
 
-def _dense(mx: Any) -> Iterator[dict[str, object]]:
+def _dense(mx: Any, calls: _Calls | None) -> Iterator[dict[str, object]]:
     m, k, n = _DENSE
     rng = np.random.default_rng(_DENSE_SEED)
     x = rng.standard_normal((m, k), dtype=np.float32).astype(np.float16)
@@ -97,9 +105,13 @@ def _dense(mx: Any) -> Iterator[dict[str, object]]:
 
     for name, op in _PROJECTIONS.items():
         yield from _placements(mx, name, _DENSE, (n,), inputs, partial(project, op))
+    if calls is not None:
+        left = mx.array(x)
+        for name in _DENSE_PAIR:
+            calls[name] = partial(_PROJECTIONS[name], left, right)
 
 
-def _decode(mx: Any) -> Iterator[dict[str, object]]:
+def _decode(mx: Any, calls: _Calls | None) -> Iterator[dict[str, object]]:
     batch, length, heads, kv_heads, dim, block = _DECODE
     query, key, value, tables = make_inputs(
         batch, length, block, Geometry(heads, kv_heads, dim), SEED
@@ -108,8 +120,9 @@ def _decode(mx: Any) -> Iterator[dict[str, object]]:
     inputs = _digest(query, key, value, tables, lengths)
     keys, values = mx.array(key), mx.array(value)
 
-    def decode(rows: list[int]) -> Any:
-        return fixed_paged_decode(
+    def prepare(rows: list[int]) -> partial[Any]:
+        return partial(
+            fixed_paged_decode,
             mx.array(query[rows]),
             keys,
             values,
@@ -119,7 +132,36 @@ def _decode(mx: Any) -> Iterator[dict[str, object]]:
             scale=dim**-0.5,
         )
 
-    yield from _placements(mx, _ATTENTION, _DECODE, (heads, dim), inputs, decode)
+    def decode(canonical: bool, rows: list[int]) -> Any:
+        return prepare(rows)(canonical_tree=canonical)
+
+    for op in _ATTENTION:
+        yield from _placements(
+            mx, op, _DECODE, (heads, dim), inputs, partial(decode, op == _CANONICAL)
+        )
+    if calls is not None:
+        fixed = prepare(list(range(batch)))
+        calls[_FIXED] = fixed
+        calls[_CANONICAL] = partial(fixed, canonical_tree=True)
+
+
+def _print_timings(mx: Any, calls: _Calls) -> None:
+    """Time only the full-batch operator calls after saving the deterministic capture."""
+    print(f"\nMedian latency over {_PAIRS} alternating pairs with resident inputs.\n")
+    print("| Baseline | Candidate | Batch | Baseline ms | Candidate ms | Paired candidate/base |")
+    print("| --- | --- | ---: | ---: | ---: | ---: |")
+    for (baseline, candidate), batch in ((_DENSE_PAIR, _DENSE[0]), (_ATTENTION, _DECODE[0])):
+        samples = measure_group(
+            [calls[baseline]],
+            [calls[candidate]],
+            evaluate=mx.eval,
+            synchronize=mx.synchronize,
+            repeats=_PAIRS,
+        )
+        print(
+            f"| `{baseline}` | `{candidate}` | {batch} | {median(samples.stock_ms):.4f} | "
+            f"{median(samples.fixed_ms):.4f} | {samples.median_ratio:.3f}\u00d7 |"
+        )
 
 
 @dataclass(frozen=True)
@@ -147,16 +189,17 @@ def probes(data: dict[str, Any]) -> dict[str, Probe]:
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
-        or data["schema_version"] != 1
+        or data["schema_version"] not in (1, _VERSION)
     ):
-        raise ValueError("expected a version 1 chip capture")
+        raise ValueError("expected a version 1 or 2 chip capture")
     rows = data.get("probes")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("expected a list of probes")
     grouped: dict[str, Probe] = {}
-    for op in (*_PROJECTIONS, _ATTENTION):
-        shape = _DECODE if op == _ATTENTION else _DENSE
-        words = _DECODE[2] * _DECODE[4] if op == _ATTENTION else _DENSE[2]
+    attention = (_FIXED,) if data["schema_version"] == 1 else _ATTENTION
+    for op in (*_PROJECTIONS, *attention):
+        shape = _DECODE if op in _ATTENTION else _DENSE
+        words = _DECODE[2] * _DECODE[4] if op in _ATTENTION else _DENSE[2]
         slots = slots_for(_SLOTS, shape[0])
         placements = [r for r in rows if r.get("op") == op]
         if any(type(r.get("slot")) is not int for r in placements):
@@ -189,6 +232,8 @@ def probes(data: dict[str, Any]) -> dict[str, Probe]:
         )
     if len(rows) != sum(len(p.batch) for p in grouped.values()):
         raise ValueError("unexpected operator")
+    if _CANONICAL in grouped and grouped[_CANONICAL].inputs != grouped[_FIXED].inputs:
+        raise ValueError("paged decode input digests differ between operators")
     return grouped
 
 
@@ -209,16 +254,19 @@ def compare(left: Path, right: Path) -> None:
     """Show cross-run equality separately from each run's own batch drift."""
     captures = [json.loads(path.read_bytes()) for path in (left, right)]
     first, second = map(probes, captures)
-    agreement = {op: a.matches(second[op]) for op, a in first.items()}
+    agreement = {op: a.matches(second[op]) for op, a in first.items() if op in second}
     a_label, b_label = map(_label, captures)
     print(f"A  {a_label}\nB  {b_label}")
     print("Across captures                             Changes vs own solo (words)")
-    print("Operator              Solo    First / middle / last      A         B")
-    for op, a in first.items():
-        b = second[op]
-        verdicts = ["same" if match else "changed" for match in agreement[op]]
+    print("Operator               Solo    First / middle / last      A         B")
+    for op, matches in agreement.items():
+        a, b = first[op], second[op]
+        verdicts = ["same" if match else "changed" for match in matches]
         slots = " / ".join(verdicts[1:])
-        print(f"{op:21} {verdicts[0]:7} {slots:27} {sum(a.changed):5} {sum(b.changed):9}")
+        print(f"{op:22} {verdicts[0]:7} {slots:27} {sum(a.changed):5} {sum(b.changed):9}")
+    for op in sorted(first.keys() ^ second.keys()):
+        missing = "A" if op not in first else "B"
+        print(f"{op:22} missing in {missing} (v1)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -227,8 +275,11 @@ def main(argv: list[str] | None = None) -> None:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--out", type=Path, help="capture local Metal outputs")
     action.add_argument("--compare", nargs=2, type=Path, metavar=("A", "B"), help="compare on CPU")
+    parser.add_argument("--timings", action="store_true", help="print paired costs with --out")
     args = parser.parse_args(argv)
     if args.compare:
+        if args.timings:
+            parser.error("--timings requires --out")
         try:
             compare(*args.compare)
         except (ValueError, OSError) as exc:
@@ -238,17 +289,21 @@ def main(argv: list[str] | None = None) -> None:
     if not available:
         raise SystemExit(reason)
     mx = import_module("mlx.core")
+    calls: _Calls | None = {} if args.timings else None
     with mx.stream(mx.gpu):
         result = {
-            "schema_version": 1,
+            "schema_version": _VERSION,
             "chip": apple_chip(),
             "macos_version": platform.mac_ver()[0],
             "runtime": asdict(collect_runtime(mx.device_info(mx.gpu))),
-            "probes": [*_dense(mx), *_decode(mx)],
+            "probes": [*_dense(mx, calls), *_decode(mx, calls)],
         }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"Wrote {args.out}")
+    if calls is not None:
+        with mx.stream(mx.gpu):
+            _print_timings(mx, calls)
 
 
 if __name__ == "__main__":

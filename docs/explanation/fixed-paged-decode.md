@@ -42,6 +42,36 @@ and launch more idle groups. An invalid live page or out-of-range length
 produces NaNs on that row so invalid metadata cannot silently select a
 different token. Unused table entries can contain sentinels.
 
+## Control the query-key sum
+
+Pass `canonical_tree=True` to `fixed_paged_decode` to specify how the
+32 lanes add their partial dot products. They exchange sums at distances
+16, 8, 4, 2 and 1. Each lane gets the final score. The default still uses
+Metal's `simd_sum`. Both paths use explicit FP32 fused multiply-adds and
+safe compiler math.
+
+Order matters even within one request. For the three terms
+`[16777216, 1, -16777216]`, adding 1 to the first term rounds it away
+in FP32. The explicit tree cancels the large terms first. In a two-key
+test at scale 1/8 with values 1 and 0 on an M2 Max, the default returned
+0.5 and the explicit tree returned 0.53125 in FP16.
+
+Use the [chip comparison](https://github.com/LxYuan0420/metal-batch-invariance/tree/main/results/chip-matrix)
+to compare both attention paths and the [split-K multiply](design-splitk.md)
+on the same inputs. Metal still computes exponentials and division.
+The explicit tree alone cannot guarantee identical outputs on every chip.
+
+### M2 Max cost
+
+These are median milliseconds over 12 alternating pairs on MLX 0.32.5
+with resident inputs and a warm-up per arm. The last column takes the
+median of the individual paired ratios.
+
+| Baseline | Candidate | Batch | Baseline ms | Candidate ms | Paired candidate/base |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `dense.stock` | `dense.split_k` | 32 | 0.2741 | 0.3848 | 1.404× |
+| `paged_decode.fixed` | `paged_decode.canonical` | 4 | 0.3906 | 0.3909 | 0.996× |
+
 ## Verify the two claims separately
 
 Run the bitwise and numerical checks with the Metal extra. For the native

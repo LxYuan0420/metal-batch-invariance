@@ -1,11 +1,11 @@
 # Compare two Macs
 
-From the repository root on Apple Silicon, capture four operators and
+From the repository root on Apple Silicon, capture five operators and
 compare their output bits with the [M2 Max reference](m2-max.json).
 No model weights or server are needed.
 
 ```sh
-uv run --frozen --extra metal python -m examples.chip_matrix --out runs/chip.json
+uv run --frozen --extra metal python -m examples.chip_matrix --out runs/chip.json --timings
 uv run --frozen python -m examples.chip_matrix --compare results/chip-matrix/m2-max.json runs/chip.json
 ```
 
@@ -17,12 +17,19 @@ words across the three placements against each machine's own solo result.
 A difference is a measurement. A missing placement or different input
 digest stops the comparison.
 
+Version 2 adds `paged_decode.canonical`, which sets the order of the
+query-key additions. When comparing to a v1 file, the last line
+identifies the missing measurement. The optional `--timings` flag
+prints the cost of the two explicit reduction trees without changing
+the JSON. See [the cancellation example and costs](../../docs/explanation/fixed-paged-decode.md#control-the-query-key-sum).
+
 ## Measured outputs
 
 The [hosted capture](m1-virtual.json) comes from the
 [Metal CI job](https://github.com/LxYuan0420/metal-batch-invariance/actions/runs/53012808890/job/164146593804).
 It reported `Apple M1 (Virtual)` and `Apple Paravirtual device` with
-architecture `air64_v27`. Every digest matched the M2 Max. The virtual
+architecture `air64_v27`. All four original operators matched the M2 Max.
+This v1 capture predates the explicit query-key tree. The virtual
 device does not establish which GPU ran the work on the host.
 
 | Chip | macOS | MLX | Operator | Words per row | Changed at first / middle / last | Solo vs M2 Max | Batched vs M2 Max |
@@ -35,6 +42,7 @@ device does not establish which GPU ran the work on the host.
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.locked` | 896 | 0 / 0 / 0 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `paged_decode.fixed` | 512 | 0 / 0 / 0 | reference | reference |
+| Apple M2 Max | 27.2.1 | 0.32.5 | `paged_decode.canonical` | 512 | 0 / 0 / 0 | reference | reference |
 
 One word is one FP16 output. Each row uses its own operator as the solo
 reference. The last column counts batched placements matching the M2 Max

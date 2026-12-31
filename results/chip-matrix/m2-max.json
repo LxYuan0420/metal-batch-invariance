@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "chip": "Apple M2 Max",
   "macos_version": "27.2.1",
   "runtime": {
@@ -197,6 +197,60 @@
       "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
       "solo_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
       "batch_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "changed_words": 0,
+      "output_words": 512
+    },
+    {
+      "op": "paged_decode.canonical",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 0,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
+      "batch_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
+      "changed_words": 0,
+      "output_words": 512
+    },
+    {
+      "op": "paged_decode.canonical",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 2,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
+      "batch_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
+      "changed_words": 0,
+      "output_words": 512
+    },
+    {
+      "op": "paged_decode.canonical",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 3,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
+      "batch_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
       "changed_words": 0,
       "output_words": 512
     }
