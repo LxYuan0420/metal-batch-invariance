@@ -52,6 +52,65 @@ class Model:
         return [("", self.layers), *self.layers.items()]
 
 
+@pytest.fixture
+def cpu_modules(monkeypatch: pytest.MonkeyPatch) -> dict[str, SimpleNamespace]:
+    """Use NumPy arrays for model-local operator selection on CPU."""
+    nn = SimpleNamespace(
+        Module=object,
+        Linear=Linear,
+        Embedding=Embedding,
+        QuantizedLinear=type(None),
+        QuantizedEmbedding=type(None),
+    )
+    modules = {
+        "mlx.core": SimpleNamespace(float16=np.float16, bfloat16=object()),
+        "mlx.nn": nn,
+    }
+    monkeypatch.setattr(ops, "import_module", modules.__getitem__)
+    monkeypatch.setattr(ops, "locked_matmul", np.matmul)
+    return modules
+
+
+def test_expert_selection_and_weighting(cpu_modules: dict[str, SimpleNamespace]) -> None:
+    class Qwen(Model):
+        __module__ = "mlx_lm.models.qwen3_moe"
+
+    def softmax(x: np.ndarray, *, axis: int, precise: bool) -> np.ndarray:
+        assert precise
+        exp = np.exp(x)
+        return exp / exp.sum(axis=axis, keepdims=True)
+
+    # Expert i returns i+1. The two rows use the same experts in opposite order.
+    experts = SimpleNamespace(
+        up_proj=lambda x, ids: (ids[..., None, None] + 1).astype(x.dtype),
+        gate_proj=lambda x, ids: np.ones_like(x[..., :1]),
+        activation=np.multiply,
+        down_proj=lambda x, ids: x,
+    )
+    block = SimpleNamespace(
+        gate=lambda x: x, top_k=2, norm_topk_prob=True, switch_mlp=experts, sharding_group=None
+    )
+    cpu_modules[Qwen.__module__] = SimpleNamespace(Qwen3MoeSparseMoeBlock=type(block))
+    mx = cpu_modules["mlx.core"]
+    mx.softmax, mx.argsort, mx.take_along_axis = softmax, np.argsort, np.take_along_axis
+    model = Qwen()
+    model.layers.update(mlp=block)
+    plan = ops.ProjectionPlan(model)
+    assert plan.available == ("matmul", "moe")
+    assert plan.select(()) == ("matmul",)
+    with plan.use(("moe",)):
+        output = model.layers["mlp"](np.log([[[1, 3, 2]], [[1, 2, 3]]]))
+        plan.check_generation()
+        np.testing.assert_allclose(output, [[[2.4]], [[2.6]]])
+    assert model.layers["mlp"] is block
+    block.sharding_group = object()
+    with pytest.raises(ValueError, match="unsharded"):
+        plan.select(("moe",))
+    with pytest.raises(ValueError, match="VLLM-METAL"):
+        ops.parse_ops("moe", backend="vllm-metal")
+
+
+@pytest.mark.usefixtures("cpu_modules")
 def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -68,19 +127,6 @@ def test_dense_swap_alone_fixes_the_batch_winner_and_replays(
             token_ids=ids.tolist(), logprobs=[[0.0]] * len(x), texts=[""] * len(x)
         )
 
-    nn = SimpleNamespace(
-        Module=object,
-        Linear=Linear,
-        Embedding=Embedding,
-        QuantizedLinear=type(None),
-        QuantizedEmbedding=type(None),
-    )
-    modules = {
-        "mlx.core": SimpleNamespace(float16=np.float16, bfloat16=object()),
-        "mlx.nn": nn,
-    }
-    monkeypatch.setattr(ops, "import_module", modules.__getitem__)
-    monkeypatch.setattr(ops, "locked_matmul", np.matmul)
     monkeypatch.setattr(importlib.util, "find_spec", lambda _: object())
     monkeypatch.setattr(mlx_lm.MlxLmBackend, "_loaded", lambda _: (model, tokenizer))
     monkeypatch.setattr(mlx_lm, "_batch_generate", generate)

@@ -102,8 +102,8 @@ def _parser() -> argparse.ArgumentParser:
         "--ops",
         default="all",
         help=(
-            "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal) "
-            "or solo_qmm,unpad (MLX-LM, explicit only)"
+            "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal), "
+            "moe (MLX-LM Qwen3 MoE) or solo_qmm,unpad (MLX-LM, explicit only)"
         ),
     )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
