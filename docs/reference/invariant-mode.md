@@ -222,6 +222,30 @@ uv run --frozen mbi compare runs/qwen.jsonl runs/solo.jsonl \
 Use [`mbi perf --compare --ops solo_qmm,unpad`](../how-to/measure-performance.md#mlx-lm)
 to measure the latency and memory cost on your Mac.
 
+For affine 4-bit decode on Metal, `solo_qmm` can reuse each packed weight
+across four requests. Each request keeps its own FP32 sum and follows
+the solo kernel's order of additions. This path covers matching FP16 or
+BF16 activations and scales, input widths above 128 and output widths
+divisible by four on MLX 0.32.4, 0.32.5 and 0.33.0. Other shapes and
+releases keep the native one-row projections with broadcast weights.
+Prefill and batch one still use the original layer.
+
+The speedup depends on the decode length. The table shows the median time
+relative to stock for `solo_qmm,unpad` on 4-bit Qwen2.5-0.5B-Instruct
+(`a5339a4`), M2 Max, MLX 0.32.5 and MLX-LM 0.32.2. Each measurement
+used 15 alternating pairs after two warm-ups per mode. The intervals
+are exact 95% intervals for the median paired ratio.
+
+| Batch | Tokens per row | Broadcast weights | Shared weights | Shared interval |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 16 | 1.402× | 1.149× | 1.145–1.151× |
+| 32 | 16 | 1.680× | 1.350× | 1.330–1.353× |
+| 8 | 64 | 1.903× | 1.456× | 1.451–1.460× |
+| 32 | 64 | 2.698× | 1.991× | 1.986–1.999× |
+
+Only the [long batch of 32](https://github.com/LxYuan0420/metal-batch-invariance/issues/430)
+still exceeds the 1.5× generation budget. Check the length you deploy.
+
 On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a
 separate stock solo run for all 16 tested prompts per checkpoint at slot 0
 of eight. The check compared both token IDs and chosen scores for up to 16
@@ -284,9 +308,9 @@ changed the original solo answer.
 Two details explain the choice of operations.
 
 - **Projection width.** During prefill, `solo_qmm` projects each prompt at
-  its valid length. During decode it broadcasts the packed weights as
-  views, so MLX sees one row per matrix while computing all requests
-  together. This includes the vocabulary readout. The earlier 16-row
+  its valid length. In this measurement, decode used broadcast weights
+  so MLX saw one row per matrix, including the vocabulary readout.
+  The earlier 16-row
   `qmm` schedule with `unpad` also matched 100/100 within its own run,
   but changed 20 solo answers relative to stock.
 - **Attention padding.** MLX-LM pads prompt chunks on the right, then

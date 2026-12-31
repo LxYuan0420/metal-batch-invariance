@@ -8,7 +8,14 @@ from importlib import import_module
 from threading import Lock, get_ident
 from typing import Any
 
+from mbi.kernels.solo_qmv import solo_qmv, supports_solo_qmv
+
 _lock = Lock()
+
+# The solo reduction belongs to MLX. Keep using its native vector call on
+# unaudited releases until the singleton word comparisons pass there.
+# For M=1 these releases bypass qmv_wide and qmv_mma even on large heads.
+_Q4_VECTOR_RELEASES = {"0.32.4", "0.32.5", "0.33.0"}
 
 
 class SoloQMM:
@@ -25,28 +32,47 @@ class SoloQMM:
         self._prefixes = [len(row) - 1 for row in encoded]
         self._offsets.clear()
 
+    def _decode(self, layer: Any, x: Any) -> Any:
+        """Keep the solo reduction for each active decode row."""
+        mx = self._mx
+        if (
+            mx.__version__ in _Q4_VECTOR_RELEASES
+            and mx.default_device() == mx.gpu
+            and layer.mode == "affine"
+            and layer.bits == 4
+            and layer.biases is not None
+            and x.dtype == layer.scales.dtype == layer.biases.dtype
+            and x.dtype in (mx.float16, mx.bfloat16)
+            and supports_solo_qmv(x.shape[-1], layer.weight.shape[0])
+        ):
+            return solo_qmv(
+                x, layer.weight, layer.scales, layer.biases, group_size=layer.group_size
+            )
+
+        # Rank-2 weights let MLX flatten batch and token axes. Broadcast
+        # views keep one row per matrix without copying the packed weights.
+        def batched(w: Any) -> Any:
+            return mx.broadcast_to(w, (x.shape[0], *w.shape))
+
+        return mx.quantized_matmul(
+            x,
+            batched(layer.weight),
+            batched(layer.scales),
+            batched(layer.biases) if layer.biases is not None else None,
+            transpose=True,
+            group_size=layer.group_size,
+            bits=layer.bits,
+            mode=layer.mode,
+        )
+
     def __call__(self, layer: Any, x: Any) -> Any:
         mx = self._mx
         batch, width, _ = x.shape
         native = layer.as_linear if isinstance(layer, self._embedding) else layer
-        if batch == 1:
+        if batch <= 1:
             return native(x)
         if width == 1:
-            # Rank-2 weights let MLX flatten batch and token axes. Broadcast
-            # views keep one row per matrix without copying the packed weights.
-            def batched(w: Any) -> Any:
-                return mx.broadcast_to(w, (batch, *w.shape))
-
-            result = mx.quantized_matmul(
-                x,
-                batched(layer.weight),
-                batched(layer.scales),
-                batched(layer.biases) if layer.biases is not None else None,
-                transpose=True,
-                group_size=layer.group_size,
-                bits=layer.bits,
-                mode=layer.mode,
-            )
+            result = self._decode(layer, x)
             return result + layer.bias if "bias" in layer else result
 
         # Each supported projection runs once per prompt chunk. Preserve
