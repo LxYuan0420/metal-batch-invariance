@@ -21,12 +21,15 @@ def test_report_is_a_function_of_the_pairs(tmp_path: Path) -> None:
         sampling=Sampling(max_tokens=4),
         limit=1,
     )
-    pairs = compare_to_reference(records)
+    solo, batch = records
+    pairs = compare_to_reference((replace(solo, latency_s=0.25), replace(batch, latency_s=0.5)))
     summary = summarize(pairs)
     text = render_markdown(summary, pairs)
     assert text == render_markdown(summary, pairs)
     assert "| Reference batch | Candidate batch | Slot |" in text
     assert "| 1 | 4 | 0 | 0/1 " in text
+    assert "Target tokens/s reference" in text
+    assert "Target tokens/s candidate" in text
     assert "First divergence" in text
     assert "| 2 | 1 |" in text
     assert "95% CI" in text
@@ -34,6 +37,9 @@ def test_report_is_a_function_of_the_pairs(tmp_path: Path) -> None:
     assert "## Repeat control" not in text
     payload = json.loads(render_json(summary, pairs))
     assert payload["summary"]["n_identical"] == 0
+    assert payload["summary"]["token_rate_scope"] == "target"
+    assert payload["summary"]["tokens_per_s_ref"] == 16
+    assert payload["summary"]["tokens_per_s_cand"] == 8
     assert payload["summary"]["ci_low"] == 0.0
     assert payload["cells"][0]["small_sample"] is True
     assert payload["repeat_control"] == []

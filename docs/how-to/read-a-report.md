@@ -14,6 +14,18 @@ before and after enabling invariant mode. Check the pair count first.
 With zero pairs the agreement rate is unavailable. Markdown shows `n/a`
 and the JSON field `summary.pct_identical` is `null`.
 
+## How fast was the target?
+
+**Target tokens/s** counts only the selected prompt's output over the time
+for the whole batch. If four prompts each generate four tokens in half a
+second, the report shows 8 target tokens/s. The batch produced 32 tokens/s.
+In JSON, `summary.token_rate_scope` is `"target"` for both
+`tokens_per_s_ref` and `tokens_per_s_cand`.
+
+Use `mbi perf` to measure aggregate throughput on a local backend. A run
+does not record neighbors' lengths. They can stop at different times,
+so multiplying the target rate by the batch size can give a wrong answer.
+
 ## Did the new run preserve the old answers?
 
 Try the two archived Metal runs from the repository root. This comparison

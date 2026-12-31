@@ -40,7 +40,7 @@ For each prompt under test and each requested batch size N:
 - Default slots for N > 1: `0`, `N // 2`, and `N - 1`. Batch size 1 has only slot 0.
 - The vLLM adapter requests prefix caching off and checks the resolved setting at startup. Every submitted batch must fit the engine's sequence capacity. The scheduler can still split work across GPU steps.
 
-One `generate` call is one batch. The record kept for the target row stores that call's latency. The vLLM engine starts before the first timed call. Throughput is generated tokens in the call divided by latency.
+One `generate` call is one batch. The target record stores the call's latency and the target's output length. The vLLM engine starts before the first timed call. Only `mbi perf` counts generated tokens across the whole batch for throughput.
 
 The mlx-lm backend encodes each prompt separately. It adds special tokens unless the prompt already starts with the tokenizer's BOS token. The locked mlx-lm release right-pads unequal prefill rows, adjusts their KV caches, and passes the last real prompt token from every row into the first decode forward. The adapter rejects batches whose rows need different numbers of prefill steps because mlx-lm would start their decode at different times. After decode starts, EOS removes only the finished row.
 
@@ -68,9 +68,11 @@ For each pair the report records:
 - the first divergent token index, or the shorter length if one sequence is a prefix of the other
 - the max and mean absolute difference of chosen-token logprobs over aligned positions up to the shorter sequence
 - partial KL, when both sides have a top-k distribution for that token: the two distributions are unioned, missing ids are filled with a floor of `-80`, both are renormalized, and KL is computed reference to candidate
-- latency and tokens per second
+- batch latency and target output length
 
 The summary is the percent of identical sequences, the distribution of first-divergence indexes, the worst logprob gap, the mean partial KL, and the slowdown against the reference.
+
+For each side, the target rate divides the sum of target output lengths by the sum of batch latencies over matched pairs. Each pair contributes once, including when several candidates share a reference. Repeat controls are excluded.
 
 Plots, when matplotlib is installed: a histogram of first-divergence indexes, identical-sequence rate by batch size, and latency by batch size. Reports are Markdown and JSON.
 
