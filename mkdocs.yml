@@ -65,6 +65,10 @@ nav:
       - Fixed-partition decode: explanation/fixed-paged-decode.md
       - Dense matmul dispatch: explanation/rca-dense-matmul.md
       - Fixed split-K: explanation/design-splitk.md
+  - Worker study:
+      - Results and limits: research/worker-study.md
+      - Reproduce the results: research/artifact.md
+      - Talks and offline demo: research/talk.md
 validation:
   nav:
     omitted_files: warn

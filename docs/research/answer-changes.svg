@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 634 350" role="img" aria-labelledby="title detail">
+<title id="title">Which stock answers did the fixed worker keep?</title>
+<desc id="detail">One square per prompt. 4 previously stable answers changed. 11 matched solo only and 7 matched batch only.</desc>
+<rect width="634" height="350" fill="#ffffff"/>
+<g font-family="Arial, sans-serif" fill="#192f41" font-size="19">
+<text x="28" y="34" font-size="23" font-weight="700">All 100 fixed answers matched across batch sizes</text>
+<text x="28" y="59" font-size="16">One square per target, grouped by agreement with the original worker</text>
+<text x="296" y="92" font-weight="700">Stock agreed on 82</text>
+<path d="M296 187H607" stroke="#cfd8dc"/>
+<text x="296" y="220" font-weight="700">Stock differed on 18</text>
+<rect x="28" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="83" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="107" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="131" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="155" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="179" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="203" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="244" y="227" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="28" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="52" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="76" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="100" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="124" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="148" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="172" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="196" y="251" width="19" height="19" rx="4" fill="#006d61"/>
+<rect x="220" y="251" width="19" height="19" rx="4" fill="#b34b22"/>
+<rect x="244" y="251" width="19" height="19" rx="4" fill="#b34b22"/>
+<rect x="28" y="275" width="19" height="19" rx="4" fill="#b34b22"/>
+<rect x="52" y="275" width="19" height="19" rx="4" fill="#b34b22"/>
+<rect x="76" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="100" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="124" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="148" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="172" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="196" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="220" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="244" y="275" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="28" y="299" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="52" y="299" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="76" y="299" width="19" height="19" rx="4" fill="#2454a6"/>
+<rect x="100" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="124" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="148" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="172" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="196" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="220" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<rect x="244" y="299" width="19" height="19" rx="4" fill="#8152a2"/>
+<text x="296" y="125" fill="#006d61" font-weight="700">78</text><text x="335" y="125">Kept the shared answer</text>
+<text x="296" y="161" fill="#b34b22" font-weight="700">4</text><text x="335" y="161">Changed both placements</text>
+<text x="296" y="253" fill="#2454a6" font-weight="700">11</text><text x="335" y="253">Matched stock solo</text>
+<text x="296" y="289" fill="#8152a2" font-weight="700">7</text><text x="335" y="289">Matched stock batch</text>
+</g>
+</svg>
