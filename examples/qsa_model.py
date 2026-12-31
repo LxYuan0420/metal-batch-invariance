@@ -1,10 +1,11 @@
 """Exercise QSA in vllm-metal's seeded Qwen4 model, without downloading weights.
 
-Needs the patched checkout and its test fixtures on PYTHONPATH. See the QSA guide.
+Use --native with an unmodified test checkout on PYTHONPATH. See the QSA guide.
 """
 
 from __future__ import annotations
 
+import argparse
 import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -245,25 +246,38 @@ def _agreement(solo: np.ndarray, batch: np.ndarray) -> tuple[int, int]:
     return int(tokens), int(words)
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     """Check the solo baseline first, then report end-to-end batch drift."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--native",
+        action="store_true",
+        help="run only native QSA with packed and per-request projections (no patch required)",
+    )
+    native = parser.parse_args(argv).native
     try:
         fixture = import_module("tests.attention.test_qwen4_qsa")
     except ModuleNotFoundError as exc:
         raise SystemExit(
             f"Missing {exc.name}. Use a vllm-metal test checkout on PYTHONPATH."
         ) from exc
-    if "num_splits" not in inspect.signature(fixture.paged_qsa_attention).parameters:
-        raise SystemExit("Apply patches/vllm-metal-e9015f6c-qsa.patch in the test checkout first.")
+    if native:
+        print("Native QSA only. Split overrides and combined checks are disabled.")
+    elif "num_splits" not in inspect.signature(fixture.paged_qsa_attention).parameters:
+        raise SystemExit(
+            "Use --native for an unmodified checkout or apply "
+            "patches/vllm-metal-e9015f6c-qsa.patch for the full comparison."
+        )
     settings = fixture.TINY_INDEXER | {"indexer_budget": _BUDGET}
     template = fixture._tiny_qwen4_language_model(**settings)
     sparse = replace(template.args, num_experts_per_tok=_SPARSE_TOP_K)
+    check = partial(_check, fixture, type(template), native=native)
     for args in (template.args, sparse):
-        _check(fixture, type(template), args, _SEED, fp16=False)
+        check(args, _SEED, fp16=False)
     for seed in _FP16_SEEDS:
-        _check(fixture, type(template), sparse, seed, fp16=True)
+        check(sparse, seed, fp16=True)
     for seed in _CHUNKED_SEEDS:
-        _check(fixture, type(template), sparse, seed, fp16=True, chunked=True)
+        check(sparse, seed, fp16=True, chunked=True)
 
 
 def _route_diff(solo: np.ndarray, batch: np.ndarray) -> tuple[int, str]:
@@ -313,7 +327,14 @@ def _report_request(label: str, solo: _Trace, replay: _Trace, generated: _Trace)
 
 
 def _check(
-    fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool, chunked: bool = False
+    fixture: Any,
+    model_type: type,
+    args: Any,
+    seed: int,
+    *,
+    fp16: bool,
+    native: bool,
+    chunked: bool = False,
 ) -> None:
     """Compare both packed requests to their own stock solo runs."""
     print(
@@ -326,6 +347,8 @@ def _check(
     for name in _PROMPTS:
         stock = generate(solo=name, isolated=False)[name]
         references[name] = stock
+        if native:
+            continue
         checked = generate(
             solo=name, attention=request_attention, isolated=True, replay=references
         )[name]
@@ -339,8 +362,9 @@ def _check(
         "Changed replay sets"
     )
     failed = []
+    callbacks = (None,) if native else (None, request_attention)
     for isolated in (False, True):
-        for callback in (None, request_attention):
+        for callback in callbacks:
             packed_run = partial(generate, solo=None, attention=callback, isolated=isolated)
             batch = packed_run(replay=references)
             generated = packed_run()
@@ -351,7 +375,7 @@ def _check(
                 exact = _report_request(label, solo, batch[name], generated[name])
                 if callback is not None and isolated and not exact:
                     failed.append(name)
-            if chunked and isolated and callback is None:
+            if not native and chunked and isolated and callback is None:
                 one_split = partial(_single_split_control, fixture.paged_qsa_attention)
                 forced = generate(
                     solo="target", attention=one_split, isolated=False, replay=references

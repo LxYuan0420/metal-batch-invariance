@@ -69,14 +69,30 @@ prints `diagnostic` and temporarily intercepts the selector in its own
 process. Keep the diagnostic out of serving processes. Its timings include
 the hook overhead.
 
-For an explicit split parameter, use a **disposable** vLLM-Metal checkout
-at `e9015f6c` with its test dependencies and native extension installed.
-Set `METAL` to the checkout path. Run these commands from this repository.
+## Reproduce the model cases without a patch
+
+Use a vLLM-Metal checkout at `e9015f6c` with its test dependencies,
+native extension and Metal libraries installed. Set `METAL` to the checkout
+path and run this command from the batch invariance repository.
+
+```sh
+PYTHONPATH="$METAL" python -m examples.qsa_model --native
+```
+
+Read the **packed** rows first. They show how the original model handles
+both requests together. The **per request** rows keep projection widths
+at their solo sizes while leaving attention packed. Both use the original
+QSA launcher. This mode reports differences and exits successfully when
+the experiment completes. It skips the planned split and one-split controls.
 
 The model example uses private test helpers. The tested stack was vLLM
 `0.36.0+cpu`, PyTorch `2.14.0`, MLX `0.32.5`, MLX-LM `0.32.3.dev12+g4cfc64784`
 and MLX-VLM `0.8.5`. Use that checkout's environment for the example.
 Older vLLM builds can fail on `KVCacheGroup` (0.34) or `state_alignment` (0.35).
+
+## Check the planned splits
+
+For the full comparison, apply the patch in a **disposable** test checkout.
 
 ```sh
 git -C "$METAL" apply "$PWD/patches/vllm-metal-e9015f6c-qsa.patch"
