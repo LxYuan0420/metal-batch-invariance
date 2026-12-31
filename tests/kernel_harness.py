@@ -9,16 +9,33 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from math import isfinite
+from typing import Any
 
 import numpy as np
 import pytest
 from hypothesis import strategies as st
 from mbi.batch import slots_for
+from mbi.microbench.mlx_eval import output_bits
 from mbi.spec_inputs import KernelShape, probe_batch
 
 
 class RowBitsMismatch(AssertionError):
     """A probe's bytes changed while its output shape and dtype stayed the same."""
+
+
+def assert_projection_rows(mx: Any, inputs: Any, width: int, project: Callable[[Any], Any]) -> None:
+    """Move rows across tiles and compare each output word with its own singleton."""
+
+    def words(x: Any) -> np.ndarray:
+        result = project(x)
+        assert result.dtype == x.dtype and result.shape == (x.shape[0], width)
+        return np.asarray(output_bits(mx, result))
+
+    rows = inputs.shape[0]
+    solo = np.concatenate([words(inputs[i : i + 1]) for i in range(rows)])
+    for m in range(1, rows + 1):
+        order = (np.arange(m, dtype=np.int32) + m) % rows
+        np.testing.assert_array_equal(words(inputs[mx.array(order)]), solo[order], err_msg=f"M={m}")
 
 
 def _output(op: Callable[[np.ndarray], np.ndarray], batch: np.ndarray) -> np.ndarray:

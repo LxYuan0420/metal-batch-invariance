@@ -120,3 +120,52 @@ The same M2 Max setup gave these paired ratios (baseline time divided by
 At 32 real rows the larger tile avoided a second launch. At one to eight
 real rows, a 16-row tile spent less time on padding. Switching between
 the two sizes during a run can change the reduction order.
+
+## Explicit matrix tiles
+
+Can a fixed loop over 8-wide K panels beat native MLX at 32 rows?
+The experiment below assigns one square output tile to each SIMD
+group. It runs separately from generation.
+
+```sh
+uv run --frozen --extra metal python -m examples.matrix_tiles
+uv run --frozen --extra metal python -m pytest -m metal tests/test_mma_invariant.py
+```
+
+Each group multiplies 8 × 8 fragments and accumulates in FP32 in
+increasing K order. The dense path loads transposed weight fragments.
+The affine path decodes 4-bit codes with a scale and bias per 64 weights.
+It stages one panel at a time in threadgroup memory. Only the last row
+tile can need padding. K must be divisible by 64 and the output width
+by the tile width.
+
+At every row count from 1 through 256, all 12 combinations of dtype,
+weight format and tile size matched their own singleton bits for
+K=512 and 64 outputs. A separate test uses exactly representable
+products and perturbs the weights between quantization levels so the
+packed path must produce a different answer from the dense one.
+
+The timing run used the same M2 Max, MLX 0.32.5, K=4,096 and 31 pairs
+as above. Each ratio is stock time divided by experimental time.
+The final column counts stock words that changed between solo and batch
+in the first, middle and last rows. The experimental and fixed native
+32-row paths had zero changes in those rows.
+
+| Input | Weights | Outputs | Tile 8 | Tile 16 | Tile 32 | Stock changes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| FP16 | Dense | 1,024 | 0.71 | 0.59 | 0.35 | 9 |
+| FP16 | Dense | 4,096 | 0.62 | 0.66 | 0.67 | 52 |
+| FP16 | 4-bit | 1,024 | 0.28 | 0.19 | 0.16 | 1,158 |
+| FP16 | 4-bit | 4,096 | 0.21 | 0.34 | 0.23 | 4,602 |
+| BF16 | Dense | 1,024 | 0.70 | 0.58 | 0.11 | 1 |
+| BF16 | Dense | 4,096 | 0.61 | 0.72 | 0.16 | 5 |
+| BF16 | 4-bit | 1,024 | 0.25 | 0.20 | 0.08 | 1,177 |
+| BF16 | 4-bit | 4,096 | 0.20 | 0.31 | 0.13 | 4,583 |
+
+No experimental tile came within 10% of stock. The best ratio of 0.72
+means about 39% extra time. Even the fastest tile lost to fixed native
+32-row calls. Increasing the tile from 8 to 32 grows the live accumulator
+count from one to sixteen fragments per group and reduces the number of
+independent groups by a factor of sixteen. The packed path also uses two
+barriers per K panel. Timings alone cannot separate the cost of these
+effects. Keep the native tiles for generation.

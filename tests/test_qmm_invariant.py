@@ -12,7 +12,7 @@ from mbi.kernels.quantized import invariant_qmm
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 
-from kernel_harness import assert_row_invariant, stock_must_fail
+from kernel_harness import assert_projection_rows, assert_row_invariant, stock_must_fail
 
 Strategy = Literal["padded", "dequant_locked", "split_k"]
 
@@ -38,8 +38,6 @@ def mx() -> Any:
 def test_all_row_counts(
     mx: Any, strategy: Strategy, tile_rows: Literal[16, 32], bits: int, group: int, dtype: str
 ) -> None:
-    # A different cyclic permutation at each M moves rows across tile boundaries.
-    # Compare every output word with the corresponding row's own singleton.
     rng = np.random.default_rng(193)
     rows, k, n = 256, 128, 32
     with mx.stream(mx.gpu):
@@ -48,18 +46,12 @@ def test_all_row_counts(
         weight = mx.array(rng.normal(size=(n, k)), dtype=scalar)
         packed = mx.quantize(weight, group_size=group, bits=bits)
 
-        def words(x: Any) -> np.ndarray:
-            result = invariant_qmm(
+        def project(x: Any) -> Any:
+            return invariant_qmm(
                 x, *packed, group_size=group, bits=bits, strategy=strategy, tile_rows=tile_rows
             )
-            return np.asarray(output_bits(mx, result))
 
-        expected = np.concatenate([words(inputs[i : i + 1]) for i in range(rows)])
-        for m in range(1, rows + 1):
-            order = (np.arange(m, dtype=np.int32) + m) % rows
-            np.testing.assert_array_equal(
-                words(inputs[mx.array(order)]), expected[order], err_msg=f"M={m}"
-            )
+        assert_projection_rows(mx, inputs, n, project)
 
 
 @pytest.mark.metal
