@@ -8,6 +8,7 @@ from examples.qsa_model import (
     _next_input,
     _per_request,
     _prefill,
+    _report_request,
     _route_diff,
     _single_split_control,
     _Trace,
@@ -90,3 +91,21 @@ def test_replay_uses_solo_history_after_a_changed_prediction() -> None:
     changed = predictions[0]
     assert _next_input(changed, None, 1) == 1
     assert _next_input(changed, solo, 1) == 0
+
+
+def test_report_separates_replay_from_a_changed_continuation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    logits = np.eye(3, dtype=np.float32)
+    solo = _Trace(logits, np.array([[[0, 1]], [[1, 2]], [[0, 2]]]))
+    assert _report_request("exact", solo, solo, solo)
+    replay = _Trace(logits[[1, 1, 2]], solo.experts)
+    generated = _Trace(logits[[1, 2, 0]], solo.experts[[0, 2, 1]])
+    assert not _report_request("packed", solo, replay, generated)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split() == ["packed", "2/3", "0/3", "7/9", "0/3"]
+    assert "step 0: 0 -> 1" in lines[2]
+    assert "[0, 1, 2], 2/3 changed sets" in lines[3]
+    # A matching greedy continuation can still hide drift in the generated trace.
+    assert not _report_request("routing", solo, solo, _Trace(logits, generated.experts))
+    assert not _report_request("scores", solo, solo, _Trace(2 * logits, solo.experts))

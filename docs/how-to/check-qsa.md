@@ -94,10 +94,16 @@ The example runs a seeded eight-layer Qwen4 model from the upstream test
 suite. A 95-token prompt joins a 272-token prompt at the first decode step.
 The command compares each request with its own native solo run. It checks
 the original configuration with all eight experts and a second configuration
-that selects two experts per token. Each run consumes the native solo token
-at the next step, even when its own prediction differs. This keeps later
-inputs identical. The example fails if the combined configuration changes
-any next-token logit or selected expert set in a solo or packed run.
+that selects two experts per token. Each packed configuration runs twice.
+
+- **Replay IDs** counts matching predictions when both runs consume the
+  solo tokens. The logit and expert columns use these identical inputs.
+- **Generated IDs** counts matching positions when each request feeds back
+  its own greedy choice. A changed token can alter every later input.
+
+The example fails if the combined configuration changes any next-token
+logit or selected expert set in either pass. All counts below use replay
+unless described as generation.
 
 The two controls address different sources of drift. Planning QSA keeps
 each request's split count. Running dense projections and each mixture of
@@ -173,3 +179,17 @@ prefill chunk to one split. It reproduced every target logit and expert
 set in the table's two packed runs. Keeping the solo split count and
 per-request projection widths restored all 8,192 logits and 3,048 expert
 sets across both requests in each case.
+
+### What changes during generation?
+
+| Case | Matching target predictions in replay | Matching generated tokens | Changed target expert sets during generation |
+| --- | ---: | ---: | ---: |
+| 8092, native QSA and packed projections | 7/8 | 5/8 | 14/2,232 |
+| 8145, native QSA and per-request projections | 7/8 | 0/8 | 53/2,232 |
+
+In the first case, generated tokens differed from step 5 onward. In the
+second, the tie at step 0 changed the entire eight-token continuation.
+The later expert differences include the effect of different input tokens.
+Use the replay columns to isolate the original numerical change.
+Both controls together restored every generated token, logit and expert
+set for both requests in these cases.
