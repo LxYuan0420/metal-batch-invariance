@@ -10,9 +10,9 @@ from functools import cache
 from importlib import import_module
 from typing import Any
 
-from .plan import SPLIT_K_LANES
+from .plan import SPLIT_K_LANES, tile_spans
 
-__all__ = ["locked_matmul", "split_k_matmul", "supports_matmul"]
+__all__ = ["locked_matmul", "padded_matmul", "split_k_matmul", "supports_matmul"]
 
 _TREE = """
     template <int Lanes>
@@ -134,7 +134,13 @@ def split_k_matmul(a: Any, b: Any) -> Any:
     return _dense(a, b, lanes=SPLIT_K_LANES)
 
 
-def _dense(a: Any, b: Any, *, lanes: int) -> Any:
+def padded_matmul(a: Any, b: Any, *, tile_rows: int = 32) -> Any:
+    """Use the same native MLX matrix shape for every tile, including solo calls."""
+    validate_tile_rows(tile_rows)
+    return _dense(a, b, tile_rows=tile_rows)
+
+
+def _dense(a: Any, b: Any, *, lanes: int = 1, tile_rows: int | None = None) -> Any:
     if a.ndim != 2 or b.ndim != 2:
         raise ValueError("matmul requires two matrices")
     m, k = a.shape
@@ -146,8 +152,28 @@ def _dense(a: Any, b: Any, *, lanes: int) -> Any:
         raise ValueError("matmul requires matching float16 or bfloat16 inputs")
     if 0 in (m, n, k):
         return mx.zeros((m, n), dtype=a.dtype)
+    if tile_rows is not None:
+        right = mx.contiguous(b.T).T
+        return project_tiles(mx, a, tile_rows, lambda block: mx.matmul(block, right))
     # Split lanes stream along K. A transposed linear weight is already in that layout.
     return project([a, b if lanes == 1 else b.T], n, lanes)
+
+
+def validate_tile_rows(tile_rows: int) -> None:
+    if tile_rows not in (16, 32):
+        raise ValueError("tile_rows must be 16 or 32")
+
+
+def project_tiles(mx: Any, x: Any, tile_rows: int, multiply: Callable[[Any], Any]) -> Any:
+    """Keep physical M fixed. Padding the whole batch once can still change split-K."""
+    tiles = []
+    for start, stop in tile_spans(x.shape[0], tile_rows):
+        block = x[start:stop]
+        rows = block.shape[0]
+        if rows < tile_rows:
+            block = mx.pad(block, ((0, tile_rows - rows), (0, 0)))
+        tiles.append(multiply(mx.contiguous(block))[:rows])
+    return tiles[0] if len(tiles) == 1 else mx.concatenate(tiles, axis=0)
 
 
 def project(inputs: list[Any], n: int, lanes: int, *, bits: int = 0, group: int = 0) -> Any:

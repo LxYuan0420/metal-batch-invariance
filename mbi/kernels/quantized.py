@@ -8,8 +8,8 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any, Literal, TypeAlias
 
-from .metal_ops import locked_matmul, project
-from .plan import SPLIT_K_LANES, tile_spans
+from .metal_ops import locked_matmul, project, project_tiles, validate_tile_rows
+from .plan import SPLIT_K_LANES
 
 __all__ = ["invariant_qmm"]
 
@@ -57,8 +57,7 @@ def invariant_qmm(
         raise ValueError(f"unknown invariant QMM strategy: {strategy!r}")
     if strategy == "split_k" and (mode != "affine" or bits not in (4, 8)):
         raise ValueError("split_k requires 4- or 8-bit affine weights")
-    if tile_rows not in (16, 32):
-        raise ValueError("tile_rows must be 16 or 32")
+    validate_tile_rows(tile_rows)
     validate_qmm_format(mode, bits, group_size)
     if x.ndim != 2 or w.ndim != 2:
         raise ValueError("expected two matrices x[M,K] and packed w[N,K*bits/32]")
@@ -89,19 +88,13 @@ def invariant_qmm(
         )
         return locked_matmul(x, weight.T)
 
-    # Rounding the whole batch up once still lets MLX choose different split-K
-    # counts. Fix the physical M on every call, including each complete tile.
     w, scales = mx.contiguous(w), mx.contiguous(scales)
     if biases is not None:
         biases = mx.contiguous(biases)
-    tiles = []
-    for start, stop in tile_spans(m, tile_rows):
-        block = x[start:stop]
-        rows = block.shape[0]
-        if rows < tile_rows:
-            block = mx.pad(block, ((0, tile_rows - rows), (0, 0)))
-        result = mx.quantized_matmul(
-            mx.contiguous(block),
+
+    def multiply(block: Any) -> Any:
+        return mx.quantized_matmul(
+            block,
             w,
             scales,
             biases,
@@ -110,5 +103,5 @@ def invariant_qmm(
             bits=bits,
             mode=mode,
         )
-        tiles.append(result[:rows])
-    return tiles[0] if len(tiles) == 1 else mx.concatenate(tiles, axis=0)
+
+    return project_tiles(mx, x, tile_rows, multiply)

@@ -79,8 +79,9 @@ may change. Use the run JSONL contract for long-lived data integrations.
   `mbi.kernels.plan`. In `mbi.kernels.reference`, use `sequential_matmul` for a
   float64 reference or `sequential_fma32` to [check each rounding step](../explanation/rca-dense-matmul.md#check-the-reduction-order).
   Use `fixed_paged_decode` from `mbi.kernels.paged_decode` for one-token attention.
-  Metal callers can import `locked_matmul`, `split_k_matmul` and their capability
-  predicate `supports_matmul` from `mbi.kernels.metal_ops`. Compare quantized projections with
+  Metal callers can import `locked_matmul`, `split_k_matmul`,
+  [`padded_matmul`](../explanation/design-splitk.md#fixed-native-tiles) and their
+  capability predicate `supports_matmul` from `mbi.kernels.metal_ops`. Compare quantized projections with
   `invariant_qmm` from `mbi.kernels.quantized`. The default mode is `affine`.
   The [split-K strategy](../explanation/design-splitk.md) supports 4- and 8-bit affine weights.
   For `mxfp4`, `mxfp8` and `nvfp4`, pass the matching `mode` and omit group

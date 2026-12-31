@@ -81,3 +81,42 @@ own solo calls. Separate tests move probes through batches of 1 to 256
 rows and check FP16 and BF16 bits. These measurements cover individual
 projections on one GPU. They do not establish model throughput or parity
 across chips.
+
+## Fixed native tiles
+
+For larger batches, try the native MLX matrix product with a fixed number
+of physical rows. This lets a matrix kernel reuse weights across rows.
+The following call takes the same inputs as `split_k_matmul`.
+
+```python
+from mbi.kernels.metal_ops import padded_matmul
+
+output = padded_matmul(x, w.T, tile_rows=32)
+```
+
+Choose 16 or 32 rows once, including for single prompts. At 33 rows a
+32-row tile gives MLX two 32-row calls. The second has one real row and
+31 zero rows. Both dense and packed projections strip padding before
+joining results. The dense helper defaults to 32. The standalone
+`invariant_qmm` default remains 16. The physical shape stays fixed while
+MLX chooses the kernel, so repeat the checks after changing MLX or GPU.
+
+```sh
+uv run --frozen --extra metal python -m examples.bench_split_k --tiles --repeats 31
+```
+
+The same M2 Max setup gave these paired ratios (baseline time divided by
+32-row time). Both tile sizes matched solo for every sampled row.
+
+| Outputs | Rows | Dense vs stock | Dense vs 16 | 4-bit vs stock | 4-bit vs 16 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 1 | 0.66 | 0.85 | 0.64 | 0.91 |
+| 1,024 | 8 | 0.86 | 0.94 | 0.84 | 0.93 |
+| 1,024 | 32 | 0.95 | 1.19 | 0.95 | 1.11 |
+| 4,096 | 1 | 0.58 | 0.78 | 0.43 | 0.76 |
+| 4,096 | 8 | 0.69 | 0.68 | 0.51 | 0.74 |
+| 4,096 | 32 | 0.96 | 1.16 | 0.99 | 1.09 |
+
+At 32 real rows the larger tile avoided a second launch. At one to eight
+real rows, a 16-row tile spent less time on padding. Switching between
+the two sizes during a run can change the reduction order.

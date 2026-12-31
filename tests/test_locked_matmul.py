@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import operator
 from collections.abc import Callable, Sequence
+from functools import partial
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
@@ -15,14 +16,18 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from mbi.cli import main
-from mbi.kernels.metal_ops import locked_matmul, split_k_matmul, supports_matmul
+from mbi.kernels.metal_ops import locked_matmul, padded_matmul, split_k_matmul, supports_matmul
 from mbi.kernels.quantized import invariant_qmm
 from mbi.kernels.reference import sequential_matmul
 from mbi.metal_probe import metal_status
 
 from kernel_harness import assert_row_invariant, stock_must_fail
 
-_dense_ops = pytest.mark.parametrize("op", [locked_matmul, split_k_matmul])
+_PADDED_OPS = [
+    pytest.param(partial(padded_matmul, tile_rows=16), id="padded_16"),
+    pytest.param(padded_matmul, id="padded_32"),
+]
+_dense_ops = pytest.mark.parametrize("op", [locked_matmul, split_k_matmul, *_PADDED_OPS])
 
 
 @pytest.fixture(scope="module")
@@ -53,11 +58,18 @@ def test_invalid_dense_geometry_fails_before_device_dispatch(op: Callable[[Any, 
         op(a, a)
 
 
+@pytest.mark.parametrize("tile_rows", [0, 17, 64])
+def test_padded_matmul_rejects_invalid_tile_sizes(tile_rows: int) -> None:
+    a = np.empty((2, 3), dtype=np.float16)
+    with pytest.raises(ValueError, match="tile_rows"):
+        padded_matmul(a, a.T, tile_rows=tile_rows)
+
+
 @pytest.mark.metal
 @_dense_ops
 @settings(max_examples=16, deadline=None)
 @given(
-    m=st.integers(1, 8),
+    m=st.sampled_from((1, 8, 16, 17, 32, 33)),
     k=st.sampled_from((1, 3, 15, 32, 65)),
     n=st.sampled_from((1, 7, 32, 37)),
     dtype=st.sampled_from(("float16", "bfloat16")),
@@ -127,6 +139,14 @@ def test_split_k_all_row_counts(mx: Any, dtype: str) -> None:
 
 
 @pytest.mark.metal
+@pytest.mark.parametrize("op", _PADDED_OPS)
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_padded_all_row_counts(mx: Any, op: Callable[[Any, Any], Any], dtype: str) -> None:
+    # Stock fp16 changes this row at M=2 on M2 Max with MLX 0.32.5.
+    check_probe_slots(mx, op, 512, 64, dtype, range(1, 257), [0])
+
+
+@pytest.mark.metal
 @pytest.mark.parametrize(
     "arm",
     [
@@ -138,9 +158,10 @@ def test_split_k_all_row_counts(mx: Any, dtype: str) -> None:
 )
 def test_same_probe_at_first_middle_and_last_slots(mx: Any, arm: str) -> None:
     if arm == "stock" and (
-        version("mlx") != "0.32.4" or mx.device_info(mx.gpu)["device_name"] != "Apple M2 Max"
+        version("mlx") not in ("0.32.4", "0.32.5")
+        or mx.device_info(mx.gpu)["device_name"] != "Apple M2 Max"
     ):
-        pytest.skip("stock negative control was measured on M2 Max with MLX 0.32.4")
+        pytest.skip("stock negative control was measured on M2 Max with MLX 0.32.4 and 0.32.5")
     op = locked_matmul if arm == "locked" else operator.matmul
     check_probe_slots(mx, op, 512, 512, "float16", [2, 32], range(32))
 
