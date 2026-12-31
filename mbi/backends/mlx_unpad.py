@@ -1,0 +1,149 @@
+"""Replay Qwen3.5 projections and full attention at each prompt's solo width."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from importlib import import_module
+from threading import Lock, get_ident
+from typing import Any
+
+_lock = Lock()
+
+
+class SoloQMM:
+    """Keep MLX's native affine projection schedule for each Qwen3.5 request."""
+
+    def __init__(self) -> None:
+        self._mx = import_module("mlx.core")
+        self._embedding = import_module("mlx.nn").QuantizedEmbedding
+        self._prefixes: list[int] = []
+        self._offsets: dict[int, int] = {}
+
+    def prepare(self, encoded: Sequence[Sequence[int]]) -> None:
+        """MLX-LM holds the final prompt token back for the first decode step."""
+        self._prefixes = [len(row) - 1 for row in encoded]
+        self._offsets.clear()
+
+    def __call__(self, layer: Any, x: Any) -> Any:
+        mx = self._mx
+        batch, width, _ = x.shape
+        native = layer.as_linear if isinstance(layer, self._embedding) else layer
+        if batch == 1:
+            return native(x)
+        if width == 1:
+            # Rank-2 weights let MLX flatten batch and token axes. Broadcast
+            # views keep one row per matrix without copying the packed weights.
+            def batched(w: Any) -> Any:
+                return mx.broadcast_to(w, (batch, *w.shape))
+
+            result = mx.quantized_matmul(
+                x,
+                batched(layer.weight),
+                batched(layer.scales),
+                batched(layer.biases),
+                transpose=True,
+                group_size=layer.group_size,
+                bits=layer.bits,
+            )
+            return result + layer.bias if "bias" in layer else result
+
+        # Each dense Qwen3.5 projection runs once per prompt chunk. Preserve
+        # its original M, including a shorter last chunk, before repacking.
+        offset = self._offsets.get(id(layer), 0)
+        self._offsets[id(layer)] = offset + width
+        rows = []
+        for i, length in enumerate(self._prefixes):
+            valid = min(width, length - offset)
+            result = native(x[i : i + 1, :valid])
+            if valid < width:
+                result = mx.pad(result, [(0, 0), (0, width - valid), (0, 0)])
+            rows.append(result)
+        return mx.concatenate(rows, axis=0)
+
+
+def _attend(
+    mx: Any,
+    sdpa: Callable[..., Any],
+    q: Any,
+    k: Any,
+    v: Any,
+    cache: Any,
+    scale: float,
+    mask: Any,
+    padding: Sequence[int],
+    *,
+    prefill: bool,
+) -> Any:
+    """Remove right padding during prefill or left padding during decode."""
+    outputs = []
+    for i, pad in enumerate(padding):
+        row = slice(i, i + 1)
+        queries = slice(None, q.shape[2] - pad) if prefill else slice(None)
+        keys = slice(None, k.shape[2] - pad) if prefill else slice(pad, None)
+        result = sdpa(
+            q[row, :, queries],
+            k[row, :, keys],
+            v[row, :, keys],
+            cache=cache,
+            scale=scale,
+            mask=mask[row, :, queries, keys],
+        )
+        if prefill and pad:
+            # Keep the batched output projection and the cache layout unchanged.
+            result = mx.pad(result, [(0, 0), (0, 0), (0, pad), (0, 0)])
+        outputs.append(result)
+    return mx.concatenate(outputs, axis=0)
+
+
+@contextmanager
+def unpadded_attention(encoded: Sequence[Sequence[int]]) -> Generator[None]:
+    """Scope the SDPA intervention to a single synchronous batch_generate call."""
+    lengths = [len(row) for row in encoded]
+    width = max(lengths)
+    if min(lengths) == width:
+        yield
+        return
+
+    mx = import_module("mlx.core")
+    attention: Any = import_module("mlx_lm.models.qwen3_next")
+    batch_cache = import_module("mlx_lm.models.cache").BatchKVCache
+    owner = get_ident()
+    left: list[int] = []
+
+    def attend(q: Any, k: Any, v: Any, *, cache: Any, scale: float, mask: Any) -> Any:
+        nonlocal left
+        if get_ident() != owner:
+            return native(q, k, v, cache=cache, scale=scale, mask=mask)
+        if not isinstance(cache, batch_cache):
+            raise ValueError("unpad requires MLX-LM BatchKVCache")
+        # BatchGenerator preserves insertion order and reserves the last prompt
+        # token for decode. All rows in this backend have the same prefill step
+        # count, so only the last prompt chunk can contain right padding.
+        prefill = not left and k.shape[2] < width
+        if prefill:
+            padding = [max(0, k.shape[2] - length + 1) for length in lengths]
+        else:
+            # After EOS the cache drops finished rows and common left padding.
+            if len(left) != q.shape[0]:
+                left = cache.left_padding.tolist()
+            padding = left
+        if not any(padding):
+            return native(q, k, v, cache=cache, scale=scale, mask=mask)
+        return _attend(mx, native, q, k, v, cache, scale, mask, padding, prefill=prefill)
+
+    # MLX-LM 0.32.2 calls a module binding rather than a per-layer callback.
+    # Replace this hook when Qwen3NextAttention accepts an SDPA callable.
+    if not _lock.acquire(blocking=False):
+        raise RuntimeError("another unpadded attention experiment is active")
+    try:
+        native = attention.scaled_dot_product_attention
+        attention.scaled_dot_product_attention = attend
+        try:
+            yield
+        finally:
+            attention.scaled_dot_product_attention = native
+    finally:
+        _lock.release()
+    if not left:
+        raise RuntimeError("unpad did not observe Qwen3.5 decode attention")

@@ -14,7 +14,7 @@ from mbi.backends.base import Backend, ReportsInvariant
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, worker_operators
-from mbi.invariant.ops import PROJECTIONS
+from mbi.invariant.ops import MLX_ABLATIONS, validate_ops
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import file_sha256, repo_prompts_path
 from mbi.runner import run_to_path
@@ -103,11 +103,14 @@ def replay_run(
     # Only a uniform sweep bucket has a length shared by the verified corpus.
     lengths = {row.prompt_tokens for row in source_records}
     expected = source_manifest.invariant
-    local_ops = tuple(op for op in PROJECTIONS if f"mlx_lm.{op}" in expected.swapped_ops)
+    local_ops = validate_ops(
+        tuple(op for op in MLX_ABLATIONS if f"mlx_lm.{op}" in expected.swapped_ops),
+        backend="mlx-lm",
+    )
     with (
         invariant.use_invariant() if expected.enabled and not local_ops else nullcontext(),
         closing(_open_from_manifest(source_manifest, base_url=base_url)) as backend,
-        backend.projections().use(local_ops)
+        backend.use_ops(local_ops)
         if local_ops and isinstance(backend, MlxLmBackend)
         else nullcontext(),
     ):

@@ -46,6 +46,7 @@ or [HTTP completions](docs/reference/backend-support.md#http-completions).
 | Vary prompt length, batch size and slot | [Run a sweep](docs/how-to/run-a-sweep.md) |
 | Find the first layer or operation with different values | [Trace a prompt with `mbi bisect`](docs/SPEC.md#layer-bisect) |
 | Test which replacements preserve the original answer | [Compare replacements](docs/reference/invariant-mode.md#compare-projection-replacements) |
+| Keep the original Qwen3.5 solo answer in a batch | [Compare projection width and attention padding](docs/reference/invariant-mode.md#trace-a-qwen35-mismatch) |
 | Measure latency, throughput and memory | [Time paired runs](docs/how-to/measure-performance.md) |
 | Check Qwen sparse attention without model weights | [Run `python -m mbi qsa`](docs/how-to/check-qsa.md) in a vLLM-Metal environment |
 | Reproduce Apple Silicon measurements | [Results and commands](results/INDEX.md) · [Staggered arrivals](results/staggered-m2-max.md) · [Qwen sparse attention](results/qsa-m2-max.md) |
