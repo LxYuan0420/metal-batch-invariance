@@ -81,36 +81,108 @@ jobs:
         run: |
           printf 'MLX %s — %s (tests %s)\n' "$MLX_REF" "$STATUS" "${OUTCOME:-not run}" >> "$GITHUB_STEP_SUMMARY"
 
-  report-mlx-main:
-    needs: mlx
+  generation:
+    name: MLX-LM generation
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      VLLM_BATCH_INVARIANT: '1'
+      MBI_REQUIRE_METAL: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen --extra metal
+      - name: Require a Metal device
+        run: .venv/bin/python -c "from mbi.metal_probe import metal_status; print(metal_status()[1])"
+      - name: Fetch pinned Qwen2.5 weights and tokenizer
+        run: |
+          .venv/bin/hf download mlx-community/Qwen2.5-0.5B-Instruct-4bit \
+            --revision a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3 --local-dir runs/qwen \
+            --include '*.safetensors' --include '*.json' --include 'merges.txt'
+      - name: Run ten prompts alone and at batch eight
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: |
+          .venv/bin/python -m mbi run --backend mlx-lm --model runs/qwen --quantization 4bit \
+            --batch-sizes 1,8 --slots 0 --limit 10 --max-tokens 8 --repeat-control 1 \
+            --out runs/canary.jsonl
+          .venv/bin/python - <<'PYTHON'
+          from pathlib import Path
+          from mbi.backends.mlx_sampling import OPERATION
+          from mbi.store import read_run
+
+          manifest, rows = read_run(Path("runs/canary.jsonl"))
+          if not manifest.invariant.enabled or OPERATION not in manifest.invariant.swapped_ops:
+              raise SystemExit("Missing invariant greedy sampling")
+          if manifest.prompt_count != 10 or len(rows) != 20 or any(row.output_tokens < 2 for row in rows):
+              raise SystemExit("Expected ten prompts with a decode step at both batch sizes")
+          PYTHON
+      - name: Check token IDs and full batch repeats
+        id: report
+        run: |
+          status=0
+          .venv/bin/python -m mbi report runs/canary.jsonl --report runs/canary.md \
+            --require-identical --require-repeatable batch || status=$?
+          if [[ "$status" == 3 ]]; then
+            echo "mismatch=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
+      - name: Reject changed generations
+        if: steps.report.outputs.mismatch == 'true'
+        run: exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('runs/canary.md') != '' }}
+        with:
+          name: generation-report
+          path: runs/canary.md
+          if-no-files-found: error
+          retention-days: 14
+
+  report-regressions:
+    needs: [mlx, generation]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency: nightly-mlx-main-issue
+    concurrency: nightly-regression-issues
     permissions:
       actions: read
       issues: write
     steps:
-      - name: Track a failed MLX main bitwise check
+      - name: Track confirmed nightly failures
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           attempt="actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
-          result=$(gh api --paginate "$repo/$attempt/jobs?per_page=100" --jq '
-            .jobs[] | select(.name == "Metal kernels / MLX main" and .conclusion == "failure")
-            | .steps[]? | select(.name == "Check bitwise results") | .conclusion')
-          [[ "$result" == failure ]] || exit 0
-
-          title="Nightly bitwise tests failed on MLX main"
-          existing=$(gh api --paginate "$repo/issues?state=open&per_page=100" |
-            jq -r --arg title "$title" '.[] | select(.title == $title and .pull_request == null) | .number')
-          [[ -z "$existing" ]] || exit 0
+          track_failure() {
+            local title="$1" body="$2" existing
+            existing=$(gh api --paginate "$repo/issues?state=open&per_page=100" |
+              jq -r --arg title "$title" '.[] | select(.title == $title and .pull_request == null) | .number')
+            [[ -z "$existing" ]] || return 0
+            gh api "$repo/issues" -f title="$title" -f body="$body" --jq .html_url
+          }
 
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/$attempt"
-          gh api "$repo/issues" -f title="$title" --jq .html_url \
-            -f body="The MLX main bitwise suite failed in [this run]($run). Check the failing test and compare it with the released MLX versions in the same run."
+          failures=$(gh api --paginate "$repo/$attempt/jobs?per_page=100" --jq '
+            .jobs[] | select(.conclusion == "failure")
+            | .name + ": " + (.steps[]? | select(.conclusion == "failure") | .name)')
+          if grep -Fxq 'MLX-LM generation: Reject changed generations' <<< "$failures"; then
+            track_failure "Nightly MLX-LM generation changed across batches or repeats" \
+              "Check the generation-report artifact from [this run]($run). It compares ten Qwen2.5 prompts at batch sizes 1 and 8 and repeats each full batch."
+          fi
+          if grep -Fxq 'Metal kernels / MLX main: Check bitwise results' <<< "$failures"; then
+            track_failure "Nightly bitwise tests failed on MLX main" \
+              "The MLX main bitwise suite failed in [this run]($run). Compare it with the released MLX versions in the same run."
+          fi
 
   cache-pages:
     runs-on: macos-15

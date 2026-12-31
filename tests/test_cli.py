@@ -584,8 +584,10 @@ def test_require_identical_keeps_reports_and_ignores_score_only_drift(tmp_path: 
     run, report, output = tmp_path / "run.jsonl", tmp_path / "report.md", tmp_path / "report.json"
     args = ["--require-identical", "--report", str(report), "--json", str(output)]
     options = ["run", "--limit", "2", "--slots", "0", "--diverge-at", "0", "--out", str(run)]
-    assert main([*options, "--batch-sizes", "1,8"]) == 0
-    assert main(["report", str(run), *args]) == 3
+    # Stable repeats must not hide a deterministic difference across batch sizes.
+    assert main([*options, "--batch-sizes", "1,8", "--repeat-control", "1"]) == 0
+    assert main(["report", str(run), "--report", str(report), "--require-repeatable", "batch"]) == 0
+    assert main(["report", str(run), *args, "--require-repeatable", "batch"]) == 3
     assert "Identical: 0/2" in report.read_text()
     assert json.loads(output.read_bytes())["summary"]["n_identical"] == 0
     assert main([*options, "--batch-sizes", "1"]) == 0
