@@ -332,9 +332,13 @@ def test_compare_mixed_http_and_native_evidence_requires_text(
     args = ["compare", str(reference), str(candidate), "--report", str(report)]
     assert main(args) == 2
     assert not report.exists()
+    assert main([*args, "--text", "--require-identical-scores"]) == 2
     assert main([*args, "--text", "--require-identical"]) == 0
     assert "Equality compares decoded text" in capsys.readouterr().out
     assert "Equality compares decoded text" in report.read_text()
+    text_only = ["compare", str(candidate), str(candidate), "--report", str(report)]
+    assert main([*text_only, "--require-identical-scores"]) == 3
+    assert "Complete chosen logprobs in only 0/1" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -362,6 +366,7 @@ def test_compare_text_ignores_token_evidence_but_preserves_whitespace(
     (pair,) = json.loads(output.read_bytes())["pairs"]
     assert pair["comparison_basis"] == "text"
     assert pair["identical"] is (status == 0)
+    assert pair["scores_identical"] is None
     assert pair["first_divergence"] is pair["max_abs_logprob"] is pair["partial_kl"] is None
 
 
@@ -390,16 +395,18 @@ def test_compare_discloses_unmatched_batches(
     assert "Only solo" in warning
     assert warning in capsys.readouterr().err
     assert warning in report.read_text()
-    assert main([*args, "--require-identical"]) == 3
-    assert "Matched 2/4 selected rows" in capsys.readouterr().err
+    for flag in ("--require-identical", "--require-identical-scores"):
+        assert main([*args, flag]) == 3
+        assert "Matched 2/4 selected rows" in capsys.readouterr().err
 
     assert main([*args, "--against-solo"]) == 0
     result = json.loads(output.read_bytes())
     assert result["summary"]["n_candidates"] == result["summary"]["n_pairs"] == 2
     assert result["summary"]["n_identical"] == 0
     assert not capsys.readouterr().err
-    assert main([*args, "--against-solo", "--require-identical"]) == 3
-    assert "Different answers in 2/2" in capsys.readouterr().err
+    for flag in ("--require-identical", "--require-identical-scores"):
+        assert main([*args, "--against-solo", flag]) == 3
+        assert "Different answers in 2/2" in capsys.readouterr().err
     assert main(["compare", str(reference), str(reference), *args[3:], "--require-identical"]) == 0
 
 
@@ -413,10 +420,32 @@ def test_require_identical_keeps_reports_and_ignores_score_only_drift(tmp_path: 
     assert json.loads(output.read_bytes())["summary"]["n_identical"] == 0
     assert main([*options, "--batch-sizes", "1"]) == 0
     assert main(["report", str(run), *args]) == 3
+    assert main(["report", str(run), "--require-identical-scores", *args[1:]]) == 3
     assert "no comparison pairs" in report.read_text()
     smoke = Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl"
     assert main(["report", str(smoke), *args]) == 0
     assert json.loads(output.read_bytes())["summary"]["max_abs_logprob"] > 0
+
+
+def test_require_identical_scores_saves_score_only_drift(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = str(Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl")
+    report, output = tmp_path / "report.md", tmp_path / "report.json"
+    args = ["--require-identical-scores", "--report", str(report), "--json", str(output)]
+    assert main(["report", run, *args]) == 3
+    assert "Identical: 5/5" in report.read_text()
+    message = "Equal chosen logprobs on 2/5 fully scored identical answers."
+    assert message in report.read_text() and message in capsys.readouterr().out
+    result = json.loads(output.read_bytes())
+    assert result["summary"]["n_scored"] == result["summary"]["n_identical"] == 5
+    assert result["summary"]["n_identical_scores"] == 2
+    matching = [False, False, True, True, False]
+    assert [p["scores_identical"] for p in result["pairs"]] == matching
+    assert all(c["n_scored"] == 1 for c in result["cells"])
+    assert [c["n_identical_scores"] for c in result["cells"]] == list(map(int, matching))
+    assert main(["compare", run, run, *args]) == 0
+    assert main(["compare", run, run, "--against-solo", *args]) == 3
 
 
 def test_compare_warns_on_different_inputs_without_dropping_pairs(
