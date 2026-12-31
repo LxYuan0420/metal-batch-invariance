@@ -138,6 +138,34 @@ Instruct 4-bit (`a5339a4`) and 8-bit (`6474d4c`), Llama-3.2-1B Instruct 4-bit
 (`0823137`), Qwen3-4B Instruct 2507 4-bit (`50d4277`) and Qwen3.5-0.8B
 4-bit (`da28692`).
 
+### Try a chat question
+
+Run this from the repository root on Apple Silicon.
+
+```sh
+uv run --frozen --extra metal python -m examples.chat_batch
+```
+
+The example pins Qwen3.5-0.8B-4bit at `da28692`. It uses the checkpoint's
+chat template with thinking disabled for all eight requests. The first
+request is `p004` from the bundled corpus. Append a quoted question to
+replace it while keeping the same seven neighbors (`p005` through `p011`).
+Use `--model PATH` to load a local copy.
+
+On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2 the example printed
+
+```text
+Question: 'Compute 12 + 8 * 2. Reply with the number only.'
+Stock solo: '12 + 16 = 28'
+Stock batch: '16' (first difference at token 2)
+solo_qmm,unpad batch: '12 + 16 = 28' (same tokens and scores)
+```
+
+Both batches use the original solo response as the reference. Token positions
+start at one. If all emitted token IDs match, the example checks the bits of
+each chosen token's log probability. It generates up to 16 tokens and checks
+reproducibility only. Other devices or checkpoints may give different answers.
+
 ### Trace a Qwen3.5 mismatch
 
 To check whether a batch preserves the original solo answers, run the
