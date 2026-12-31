@@ -123,14 +123,17 @@ def test_chat_example_compares_both_batches_to_solo(
 
 
 @pytest.mark.metal
-def test_qmm_matrix_and_replay(tmp_path: Path, quantized_llama: Path) -> None:
+def test_qmm_matrix_and_replay(
+    tmp_path: Path, quantized_llama: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Load a real affine checkpoint and replay the arm with the original sampler."""
     original = mlx_sampling.batch_options
     out = tmp_path / "matrix"
+    monkeypatch.chdir(quantized_llama)
     args = [
         "ablate",
         "--model",
-        str(quantized_llama),
+        ".",
         "--out",
         str(out),
         "--limit",
@@ -146,10 +149,12 @@ def test_qmm_matrix_and_replay(tmp_path: Path, quantized_llama: Path) -> None:
     assert "stock (all operators off)" in (out / "ablation.md").read_text()
     stock, _ = read_run(out / "stock.jsonl")
     active, rows = read_run(out / "qmm.jsonl")
+    assert stock.model == active.model == str(quantized_llama.resolve())
     assert stock.invariant == InvariantManifest()
     assert active.invariant == InvariantManifest(True, ("mlx_lm.qmm",))
     assert len(rows) == 4
     replay = tmp_path / "replay.jsonl"
+    monkeypatch.chdir(out)
     assert main(["replay", str(out / "qmm.jsonl"), "--out", str(replay)]) == 0
     manifest, replayed = read_run(replay)
     assert manifest.invariant == active.invariant

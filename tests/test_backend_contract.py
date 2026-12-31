@@ -3,8 +3,15 @@
 import importlib.util
 
 import pytest
-from mbi.backends.open import open_backend
+from mbi.backends.open import open_backend, resolve_checkpoint
 from mbi.types import Sampling
+
+
+def test_checkpoint_resolution_keeps_nonlocal_model_names() -> None:
+    assert resolve_checkpoint("http", ".") == "."
+    assert resolve_checkpoint("fake", ".") == "."
+    assert resolve_checkpoint("mlx-lm", "org/model") == "org/model"
+    assert resolve_checkpoint("vllm-metal", "") == ""
 
 
 @pytest.mark.parametrize(

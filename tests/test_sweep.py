@@ -16,6 +16,24 @@ from mbi.types import Completion, Sampling
 CONFIG = Path(__file__).resolve().parents[1] / "configs"
 
 
+@pytest.mark.parametrize("backend", ["mlx-lm", "vllm-metal"])
+def test_local_checkpoints_follow_the_selected_directory(
+    backend: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = replace(
+        load_spec(CONFIG / "quick.toml"),
+        backend=backend,
+        models=(SweepModel("local", ("./model",)),),
+    )
+    for name in ("first", "second"):
+        directory = tmp_path / name
+        weights = directory / "weights"
+        weights.mkdir(parents=True)
+        (directory / "model").symlink_to(weights, target_is_directory=True)
+        monkeypatch.chdir(directory)
+        assert {c.checkpoint for c in spec.cells()} == {str(weights.resolve())}
+
+
 @given(
     sizes=st.lists(st.integers(1, 32), unique=True, min_size=1, max_size=5),
     lengths=st.lists(st.integers(4, 2048), unique=True, min_size=1, max_size=5),

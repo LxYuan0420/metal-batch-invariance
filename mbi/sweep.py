@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from typing import TypeVar
 
 from mbi.backends.base import ReportsInvariant
-from mbi.backends.open import open_backend
+from mbi.backends.open import open_backend, resolve_checkpoint
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import complete_placements, slots_for
 from mbi.manifest import RunManifest, collect_manifest
@@ -68,7 +68,8 @@ class SweepSpec:
     def cells(self) -> Iterator[Cell]:
         """Expand the axes once per physical slot. At batch one every slot resolves to zero."""
         for model in self.models:
-            for quant, checkpoint in zip(self.quantizations, model.checkpoints, strict=True):
+            for quant, source in zip(self.quantizations, model.checkpoints, strict=True):
+                checkpoint = resolve_checkpoint(self.backend, source)
                 for length in self.length_buckets:
                     for size in self.batch_sizes:
                         for slot in slots_for(",".join(self.slots), size):

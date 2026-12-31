@@ -40,7 +40,7 @@ Reader rules in `mbi/store.py`:
 | `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
 | `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
 | `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`, `"http"`). |
-| `model` | `string \| null` | 1.0 | Model identifier or local checkpoint path. |
+| `model` | `string \| null` | 1.0 | Model identifier or local checkpoint path. New MLX-LM and vLLM-Metal runs record resolved absolute directories. Replay older relative paths from the original working directory. |
 | `quantization` | `string \| null` | 1.0 | Optional quantization label passed on the CLI. |
 | `batch_sizes` | `list[int]` | 1.0 | Nonempty list of unique positive integers in execution order. |
 | `slots` | `string` | 1.0 | Slot specification (for example `"0,mid,last"`). |

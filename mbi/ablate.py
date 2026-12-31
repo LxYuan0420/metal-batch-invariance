@@ -10,6 +10,7 @@ from mbi import invariant
 from mbi.ablation_report import render_ablation, subsets
 from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
+from mbi.backends.open import resolve_checkpoint
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmMetalBackend, worker_operators
 from mbi.batch import slots_for
 from mbi.invariant.ops import parse_ops
@@ -32,6 +33,7 @@ def ablate(
 ) -> Path:
     """Write one replayable JSONL per arm and a report after the full matrix succeeds."""
     requested = parse_ops(ops, backend=backend)
+    model = resolve_checkpoint(backend, model)
     if batch_size <= 1:
         raise ValueError("ablation requires --batch-size greater than one")
     slots_for(str(slot), batch_size)

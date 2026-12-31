@@ -17,4 +17,10 @@ Open `runs/quick/sweep-report.md`. Six cells compare a batched run with its solo
 
 `index.json` names the measured files. Keep the adjacent `prompts/` directory with the run when moving or replaying it.
 
+Local checkpoint paths start from the directory where you run the command.
+The sweep records the resolved directory, so switching a symlink to a
+different checkpoint starts a new measurement. If you replace weights
+inside the same directory, choose a new output directory. Check the
+recorded paths for private names before sharing a run.
+
 For a model sweep, copy the TOML configuration and set the backend, checkpoint mapping, quantization labels and length buckets. Install the selected backend first. Changing the prompt corpus, configuration or recorded runtime can produce new cells. [Measurement specification](../SPEC.md)
