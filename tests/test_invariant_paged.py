@@ -97,17 +97,31 @@ def test_fixed_prefill_rejects_unaligned_metadata(
         ops.paged_attention_primitive(*args, **options)
 
 
-@pytest.mark.parametrize(("tail", "disable_gqa"), [((), False), ((1,), True), ((3, 1), False)])
+def test_missing_decode_routing_fails_before_either_kernel(ops: ModuleType) -> None:
+    native = ops.paged_attention_primitive
+    args, options = _batch(1, decode=1)
+    del options["num_decode_requests"]
+    with pytest.raises(TypeError, match="num_decode_requests"), paged.paged_scope():
+        ops.paged_attention_primitive(*args, **options)
+    native.assert_not_called()
+    fixed: Any = paged.fixed_paged_decode
+    fixed.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("tail", "routing"),
+    [
+        ((), {"gqa_length_plan": object(), "nax_split_hint": 0}),
+        ((1,), {"gqa_disabled": True, "nax_prefill_split_hint": 1}),
+        ((3, 1), {"gqa_length_plan": object(), "nax_batch": object()}),
+    ],
+)
 def test_only_decode_prefix_uses_fixed_kernel(
-    ops: ModuleType, tail: tuple[int, ...], disable_gqa: bool
+    ops: ModuleType, tail: tuple[int, ...], routing: dict[str, Any]
 ) -> None:
     native = ops.paged_attention_primitive
     args, options = _batch(1, 1, *tail, decode=2)
-    options.update(nax_split_hint=0, nax_prefill_split_hint=1)
-    if disable_gqa:
-        options["gqa_disabled"] = True
-    else:
-        options["gqa_length_plan"] = object()
+    options.update(routing)
     with paged.paged_scope():
         output = ops.paged_attention_primitive(*args, **options)
     np.testing.assert_array_equal(output[:2], 0)

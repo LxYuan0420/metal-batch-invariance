@@ -114,10 +114,7 @@ def test_scoped_worker_restores_hidden_projection(
     monkeypatch.setattr(quantized, "import_module", modules.__getitem__)
     monkeypatch.setattr(ops, "import_module", modules.__getitem__)
     monkeypatch.setitem(sys.modules, "vllm_metal.v1.worker", SimpleNamespace(MetalWorker=Base))
-    capabilities = {"decode_routing_metadata": decode}
-    metal = SimpleNamespace(
-        get_ops=lambda: native, paged_attention_capabilities=lambda _: capabilities
-    )
+    metal = SimpleNamespace(get_ops=lambda: native)
     monkeypatch.setitem(sys.modules, "vllm_metal.metal", metal)
     worker_type = runpy.run_module("mbi.vllm_metal_patch")["InvariantWorker"]
     worker = worker_type()
@@ -138,10 +135,6 @@ def test_scoped_worker_restores_hidden_projection(
     assert worker.execute_model("schedule") is decode
     assert native.paged_attention_primitive is primitive
     if decode:
-        capabilities["decode_routing_metadata"] = False
-        with pytest.raises(ValueError, match="routing metadata"):
-            worker.mbi_operations()
-        capabilities["decode_routing_metadata"] = True
         cache.turboquant = True
         with pytest.raises(ValueError, match="uncompressed"):
             worker.mbi_operations()

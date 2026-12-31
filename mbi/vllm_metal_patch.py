@@ -61,9 +61,6 @@ class InvariantWorker(MetalWorker):
     def mbi_operations(self) -> tuple[str, ...]:
         """Report the effective worker bindings after the engine has built its cache."""
         if "paged_decode" in self._operations:
-            metal = import_module("vllm_metal.metal")
-            if not metal.paged_attention_capabilities(metal.get_ops())["decode_routing_metadata"]:
-                raise ValueError("fixed decode requires native decode routing metadata")
             cache = self.model_runner.paged_attention_runtime.kv_cache
             if (
                 cache.turboquant
