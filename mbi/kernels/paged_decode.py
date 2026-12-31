@@ -27,10 +27,13 @@ _PARTIALS = """
     const uint group = simdgroup_index_in_threadgroup;
     const uint lane = thread_index_in_simdgroup;
     const uint tid = thread_index_in_threadgroup;
-    const uint start = part * CHUNK;
     const int length = lengths[row * lengths_strides[0]];
+    if (length <= 0) return;
+    // Anchor the reduction at the first visible token, even inside a page.
+    const uint first = uint(max(length - window, 0));
+    const uint start = first + part * CHUNK;
     // Only live partitions are read by the merge. All threads exit together.
-    if (length <= 0 || start >= uint(length)) return;
+    if (start >= uint(length)) return;
     const uint end = min(start + CHUNK, uint(length));
     const uint kv_head = head / (query_shape[1] / keys_shape[2]);
     const size_t q_head = size_t(row) * query_shape[1] + head;
@@ -118,7 +121,8 @@ _MERGE = """
         out[dst] = T(NAN);
         return;
     }
-    const uint count = (uint(length) + CHUNK - 1) / CHUNK;
+    const uint visible = uint(min(length, window));
+    const uint count = (visible + CHUNK - 1) / CHUNK;
     const size_t base = q_head * partials_shape[2] * (D + 2);
     // Rescale every chunk exactly once, even if the largest logit comes last.
     float peak = partials[base + D];
@@ -143,7 +147,7 @@ def _kernels() -> tuple[Callable[..., Any], Callable[..., Any]]:
     mx = import_module("mlx.core")
     produce = mx.fast.metal_kernel(
         name="mbi_paged_partials",
-        input_names=["query", "keys", "values", "tables", "lengths", "scale"],
+        input_names=["query", "keys", "values", "tables", "lengths", "scale", "window"],
         output_names=["partials"],
         source=_PARTIALS,
         ensure_row_contiguous=False,
@@ -151,7 +155,7 @@ def _kernels() -> tuple[Callable[..., Any], Callable[..., Any]]:
     )
     merge = mx.fast.metal_kernel(
         name="mbi_paged_merge",
-        input_names=["partials", "lengths", "limit"],
+        input_names=["partials", "lengths", "limit", "window"],
         output_names=["out"],
         source=_MERGE,
         compile_options={"math_mode": "safe"},
@@ -168,6 +172,7 @@ def fixed_paged_decode(
     *,
     max_context_len: int,
     scale: float,
+    sliding_window: int | None = None,
 ) -> Any:
     """Attend one query per row to its populated KV cache, including the current token.
 
@@ -177,6 +182,8 @@ def fixed_paged_decode(
     physical pages. Each int32 context length must be in [1, max_context_len].
     Invalid lengths and out-of-range live pages yield NaN for that row on
     device. Inactive slots are ignored. The caller supplies the QK scale.
+    A positive sliding window counts the current token. Tables still use
+    absolute logical block indices, but fully evicted pages are never read.
     """
     if query.ndim != 3 or key.ndim != 4 or key.shape != value.shape:
         raise ValueError("expected query [rows,heads,dim] and matching 4D key/value caches")
@@ -192,6 +199,8 @@ def fixed_paged_decode(
         raise ValueError("block table must cover the positive maximum context length")
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError("expected a finite positive attention scale")
+    if sliding_window is not None and (type(sliding_window) is not int or sliding_window < 1):
+        raise ValueError("expected a positive integer sliding window")
 
     mx = import_module("mlx.core")
     if (
@@ -203,11 +212,12 @@ def fixed_paged_decode(
     if block_tables.dtype != mx.int32 or context_lens.dtype != mx.int32:
         raise ValueError("block tables and context lengths must be int32")
 
-    chunks = (max_context_len + _CHUNK - 1) // _CHUNK
+    visible = min(sliding_window, max_context_len) if sliding_window else max_context_len
+    chunks = (visible + _CHUNK - 1) // _CHUNK
     produce, merge = _kernels()
     common = [("D", dim), ("CHUNK", _CHUNK)]
     partials = produce(
-        inputs=[query, key, value, block_tables, context_lens, float(scale)],
+        inputs=[query, key, value, block_tables, context_lens, float(scale), visible],
         template=[*common, ("BLOCK", block), ("WIDTH", _SIMD_WIDTH), ("GROUPS", _GROUPS)],
         grid=(_THREADS * heads, chunks, rows),
         threadgroup=(_THREADS, 1, 1),
@@ -215,7 +225,7 @@ def fixed_paged_decode(
         output_dtypes=[mx.float32],
     )[0]
     return merge(
-        inputs=[partials, context_lens, max_context_len],
+        inputs=[partials, context_lens, max_context_len, visible],
         template=[*common, ("T", query.dtype)],
         grid=(dim, heads, rows),
         threadgroup=(dim, 1, 1),

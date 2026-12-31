@@ -85,7 +85,8 @@ with `MBI_CACHE_SCENARIOS=1`.
 Run `python -m examples.turboquant` from this checkout in a vLLM-Metal
 environment with the native TurboQuant operators. No model weights are
 needed. The command writes `runs/turboquant.json` and fails if the fixed
-decoder changes a request's output bits.
+decoder changes a request's output bits. It uses the shared paged operator
+on 0.34.0 and the dedicated TurboQuant operator on newer builds that provide it.
 
 On an M2 Max with MLX 0.32.5 and [vLLM-Metal 31d4205a](https://github.com/vllm-project/vllm-metal/tree/31d4205a09b9822a03a106f81095bc002d5d2159),
 a 128-token request changed when its neighbor grew from 128 to 129 tokens.
@@ -113,6 +114,38 @@ include host setup and synchronization. They exclude cache writes.
 blocks and reduces each request in fixed 512-token chunks. The temporary
 uncompressed buffers grow with the batch's live context. This is an
 operator experiment. The invariant worker still requires uncompressed KV.
+
+## Compare attention operators
+
+Run `python -m examples.attention_variants` from this checkout with
+[vLLM-Metal 31d4205a](https://github.com/vllm-project/vllm-metal/tree/31d4205a09b9822a03a106f81095bc002d5d2159)
+and its native operators. It needs no model. Inspect
+`runs/attention-variants.json` for the number of changed output words
+per case. The [operator results](support-matrix.md#attention-operator-experiments)
+count cases where at least one word changed relative to that schedule's
+own solo run. They cover FP16 and BF16, batches of two and eight and
+both end positions on an M2 Max with MLX 0.32.5.
+
+- **MLA.** With FP16 and 16 heads, changing a neighbor from 63 to 64
+  tokens split a 63-token request. Six output words changed. The fixed
+  plan requests enough splits to keep each span at 32 tokens, up to
+  8,192 tokens in the study. This can use more scratch space. The native
+  planner still enforces its 128 MiB limit. More heads leave less room
+  for splits, so these context lengths apply only to the tested 16 heads.
+- **Paged attention.** `fixed_paged_decode(..., sliding_window=256)` starts
+  the first chunk at the first visible token. The window includes the
+  current token. Earlier pages can be absent. Keep the logical positions
+  in the block table even when the first visible token falls inside a page.
+- **GDN.** The check follows the output and the updated convolution and
+  recurrent state through one or 16 decode steps. It checks an idle slot
+  separately. The experiment excludes prefill and full hybrid models.
+
+The fixed schedules can change the solo result. Check `solo_change` before
+using a schedule as a baseline. For two equally long requests at the
+maximum tested length, fixed/native median paired time ratios ranged from
+0.89 to 0.97 for MLA, 1.36 to 2.82 for sliding windows and 2.99 to 3.42
+for full attention across two runs. Each used 30 alternating pairs with
+prebuilt plans. These timings exclude model execution and scheduling.
 
 ## HTTP completions
 

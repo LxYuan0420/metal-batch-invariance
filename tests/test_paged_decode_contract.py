@@ -49,6 +49,8 @@ def test_invalid_decode_inputs_rejected_before_dispatch() -> None:
         ({"context_lens": lengths[:, None]}, "per request"),
         ({"max_context_len": 0}, "maximum context"),
         ({"max_context_len": 512.5}, "maximum context"),
+        ({"sliding_window": 0}, "positive integer sliding window"),
+        ({"sliding_window": 2.5}, "positive integer sliding window"),
         ({"block_tables": tables[:, :-1]}, "maximum context"),
         ({"scale": float("inf")}, "scale"),
         ({"scale": float("nan")}, "scale"),
@@ -65,9 +67,11 @@ def test_invalid_decode_inputs_rejected_before_dispatch() -> None:
 
 
 @pytest.mark.usefixtures("cpu_types")
-@pytest.mark.parametrize(("bound", "parts"), [(512, 1), (513, 2)])
+@pytest.mark.parametrize(
+    ("bound", "window", "parts"), [(512, None, 1), (513, None, 2), (513, 512, 1)]
+)
 def test_partial_storage_and_merge_geometry(
-    monkeypatch: pytest.MonkeyPatch, bound: int, parts: int
+    monkeypatch: pytest.MonkeyPatch, bound: int, window: int | None, parts: int
 ) -> None:
     inputs = _inputs()
     inputs["max_context_len"] = bound
@@ -79,9 +83,10 @@ def test_partial_storage_and_merge_geometry(
         return [np.empty(kwargs["output_shapes"][0], dtype=kwargs["output_dtypes"][0])]
 
     monkeypatch.setattr(paged_decode, "_kernels", lambda: (dispatch, dispatch))
-    output = paged_decode.fixed_paged_decode(**inputs)
+    output = paged_decode.fixed_paged_decode(**inputs, sliding_window=window)
     produce, merge = launches
-    partials, lengths, limit = merge["inputs"]
+    partials, lengths, limit, visible = merge["inputs"]
+    assert visible == produce["inputs"][-1] == (window or bound)
     assert lengths is inputs["context_lens"] and limit == bound
     assert partials.shape == (3, 14, parts, 64 + 2) and partials.dtype == np.float32
     threads = produce["threadgroup"][0]
