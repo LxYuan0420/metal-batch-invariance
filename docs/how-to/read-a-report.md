@@ -14,6 +14,30 @@ before and after enabling invariant mode. Check the pair count first.
 With zero pairs the agreement rate is unavailable. Markdown shows `n/a`
 and the JSON field `summary.pct_identical` is `null`.
 
+## Did the new run preserve the old answers?
+
+Try the two archived Metal runs from the repository root. This comparison
+works on CPU without model weights.
+
+```bash
+mbi compare results/acceptance/off.jsonl.gz \
+  results/projection-schedules/tile32.jsonl.gz \
+  --report runs/changes.md --json runs/changes.json
+```
+
+Read **Answer changes** (`answer_changes` in JSON) for each batch and slot.
+The candidate matched its own solo result on all 100 prompts at batch 32.
+Among 82 prompts where the reference already agreed, 78 kept their answer
+and four changed in both placements. Among 18 where the reference differed,
+the candidate matched the old solo answer 11 times and the old batch answer
+seven times. These counts measure agreement. They do not grade the answers.
+
+**Neither** counts stable candidates that match neither reference answer.
+**Candidate differs** counts candidates whose own solo and batch answers
+disagree. The table requires all four answers on the same comparison basis
+with matching prompt checksums and token limits. It omits incomplete targets
+and is unavailable with `--against-solo`.
+
 ## Use the report in a regression test
 
 ```sh

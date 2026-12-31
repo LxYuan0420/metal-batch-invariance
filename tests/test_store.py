@@ -1,3 +1,4 @@
+import gzip
 import json
 from pathlib import Path
 
@@ -68,6 +69,40 @@ def test_reads_golden_v1_0_and_v1_1_fixtures_and_reports(tmp_path: Path) -> None
         payload = json.loads(doc.read_text(encoding="utf-8"))
         assert payload["summary"]["n_pairs"] > 0
         assert payload["summary"]["pct_identical"] == expected_pct
+
+
+def test_gzip_detection_uses_contents_and_writes_stay_plain(tmp_path: Path) -> None:
+    expected = read_run(V1_1)
+    archive = tmp_path / "renamed.jsonl"
+    archive.write_bytes(gzip.compress(V1_1.read_bytes()))
+    assert read_run(archive) == expected
+
+    plain = tmp_path / "plain.jsonl.gz"
+    write_run(plain, *expected)
+    assert plain.read_bytes().startswith(b"{")
+    assert read_run(plain) == expected
+
+
+def test_gzip_limit_applies_across_members(tmp_path: Path) -> None:
+    archive = tmp_path / "oversized.gz"
+    padding = gzip.compress(b" " * (16 * 1024 * 1024), compresslevel=1)
+    archive.write_bytes(gzip.compress(V1_0.read_bytes()) + padding)
+    with pytest.raises(ValueError, match="exceeds 16 MiB"):
+        read_run(archive)
+
+
+@pytest.mark.parametrize("trailer", [b"", bytes(8)], ids=["truncated", "bad-checksum"])
+def test_invalid_gzip_preserves_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], trailer: bytes
+) -> None:
+    archive = tmp_path / "damaged.jsonl.gz"
+    archive.write_bytes(gzip.compress(V1_0.read_bytes())[:-8] + trailer)
+    report = tmp_path / "report.md"
+    report.write_text("keep")
+    assert main(["report", str(archive), "--report", str(report)]) == 2
+    error = capsys.readouterr().err
+    assert archive.name in error and "gzip" in error
+    assert report.read_text() == "keep"
 
 
 def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:

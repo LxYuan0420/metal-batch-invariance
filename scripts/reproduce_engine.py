@@ -11,14 +11,13 @@ from io import BytesIO
 from itertools import product
 from pathlib import Path
 from statistics import median
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from mbi.manifest import RunManifest
 from mbi.metrics import first_divergence, wilson_interval
 from mbi.microbench.paired import PairedLatency
 from mbi.perf_stats import paired_slowdown
-from mbi.store import read_run
+from mbi.store import read_gzip_run
 from mbi.sweep_report import markdown_label
 from mbi.types import Generation
 from scripts.result_sources import read_json, verify_source
@@ -64,19 +63,9 @@ class _Run:
         return sum(t for (_, b), t in self.seconds.items() if b == batch)
 
 
-_MAX_RUN_BYTES = 16 * 1024 * 1024  # The 100-prompt top-five archives expand to about 3.5 MB.
-
-
 def read_paired_run(archive: bytes) -> tuple[RunManifest, dict[tuple[str, int], Generation]]:
     """Read a bounded gzip recording and match each target to its solo row."""
-    with gzip.GzipFile(fileobj=BytesIO(archive), mode="rb") as stream:
-        payload = stream.read(_MAX_RUN_BYTES + 1)
-    if len(payload) > _MAX_RUN_BYTES:
-        raise ValueError("worker run exceeds 16 MiB uncompressed")
-    with TemporaryDirectory() as temp:
-        source = Path(temp) / "run.jsonl"
-        source.write_bytes(payload)
-        manifest, rows = read_run(source)
+    manifest, rows = read_gzip_run(BytesIO(archive))
     indexed = {(r.prompt_id, r.batch_size): r for r in rows}
     prompts = {r.prompt_id for r in rows}
     expected = {(p, b) for p in prompts for b in (1, _BATCH)}

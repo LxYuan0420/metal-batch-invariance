@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mbi.manifest import PARTIAL_KL_UNAVAILABLE, RunManifest
 from mbi.metrics import (
     SMALL_SAMPLE_THRESHOLD,
+    AnswerChanges,
     PairMetric,
     RepeatControlSummary,
     Summary,
@@ -83,6 +85,7 @@ def render_markdown(
     manifest: RunManifest | None = None,
     candidate_manifest: RunManifest | None = None,
     controls: Mapping[str, Sequence[Generation]] | None = None,
+    answer_changes: Sequence[AnswerChanges] = (),
 ) -> str:
     """Render a Markdown report with Wilson intervals, cell breakdowns, and repeat controls."""
     repeat_rows = summarize_repeat_controls(controls)
@@ -148,6 +151,27 @@ def render_markdown(
                 f"{cell.n_unique_prompts} | {scores} | {note} |"
             )
         lines.append("")
+    if answer_changes:
+        lines.extend(
+            [
+                "## Answer changes",
+                "",
+                "Compare the candidate's answer with the reference solo and batch answers. "
+                "If the candidate differs across placements, count it only in the last column.",
+                "",
+                "| Batch | Slot | Reference solo vs batch | Complete targets | Both | "
+                "Solo only | Batch only | Neither | Candidate differs |",
+                "| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for change in answer_changes:
+            reference = "Same" if change.reference_identical else "Different"
+            lines.append(
+                f"| {change.batch_size} | {change.slot} | {reference} | {change.n_pairs} | "
+                f"{change.both} | {change.solo_only} | {change.batch_only} | "
+                f"{change.neither} | {change.candidate_differs} |"
+            )
+        lines.append("")
     if repeat_rows:
         lines.append("## Repeat control")
         lines.append("")
@@ -199,6 +223,7 @@ def render_json(
     manifest: RunManifest | None = None,
     candidate_manifest: RunManifest | None = None,
     controls: Mapping[str, Sequence[Generation]] | None = None,
+    answer_changes: Sequence[AnswerChanges] = (),
 ) -> str:
     """Render a JSON report with Wilson intervals, per-cell stats, and repeat controls."""
     repeat_rows = summarize_repeat_controls(controls)
@@ -247,6 +272,7 @@ def render_json(
             }
             for cell in summary.cells
         ],
+        "answer_changes": [asdict(row) | {"n_pairs": row.n_pairs} for row in answer_changes],
         "repeat_control": [
             {
                 "run": row.run,
@@ -315,6 +341,7 @@ def write_report_files(
     manifest: RunManifest | None = None,
     candidate_manifest: RunManifest | None = None,
     controls: Mapping[str, Sequence[Generation]] | None = None,
+    answer_changes: Sequence[AnswerChanges] = (),
 ) -> None:
     """Render Markdown and optional JSON with the same comparison inputs."""
     for path, render in ((markdown, render_markdown), (document, render_json)):
@@ -328,6 +355,7 @@ def write_report_files(
                 manifest=manifest,
                 candidate_manifest=candidate_manifest,
                 controls=controls,
+                answer_changes=answer_changes,
             ),
             encoding="utf-8",
         )

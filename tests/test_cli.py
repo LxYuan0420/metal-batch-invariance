@@ -281,6 +281,33 @@ def test_real_backends_fail_clearly_without_their_packages(tmp_path: Path) -> No
         open_backend("nope", model="x", diverge_at=None)
 
 
+def test_compare_archived_worker_answers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An invariant worker can change an answer that was already stable."""
+    results = Path(__file__).resolve().parents[1] / "results"
+    report, output = tmp_path / "changes.md", tmp_path / "changes.json"
+    args = [
+        "compare",
+        str(results / "acceptance/off.jsonl.gz"),
+        str(results / "projection-schedules/tile32.jsonl.gz"),
+        "--report",
+        str(report),
+        "--json",
+        str(output),
+        "--require-identical",
+    ]
+    assert main(args) == 3
+    assert "4/82 previously stable answers changed" in capsys.readouterr().out
+    assert "| 32 | 0 | Same | 82 | 78 | 0 | 0 | 4 | 0 |" in report.read_text()
+    data = json.loads(output.read_bytes())
+    assert data["summary"]["n_identical"] == 89 + 85
+    by_stability = {row["reference_identical"]: row for row in data["answer_changes"]}
+    assert by_stability[False]["solo_only"] == 11
+    assert by_stability[False]["batch_only"] == 7
+    assert by_stability[True]["neither"] == 4
+
+
 def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> None:
     divergent = tmp_path / "divergent.jsonl"
     stable = tmp_path / "stable.jsonl"
@@ -308,6 +335,16 @@ def test_compare_aligns_multi_batch_runs_by_physical_cell(tmp_path: Path) -> Non
         assert result["summary"]["n_pairs"] == 12
         assert result["summary"]["n_identical"] == identical
         assert result["summary"]["max_abs_logprob"] == pytest.approx(gap)
+        changes = result["answer_changes"]
+        assert {(row["batch_size"], row["slot"]) for row in changes} == {
+            (2, 0),
+            (2, 1),
+            (4, 0),
+            (4, 2),
+            (4, 3),
+        }
+        outcome = "candidate_differs" if candidate == divergent else "solo_only"
+        assert all(row[outcome] == row["n_pairs"] == 2 for row in changes)
         if candidate == divergent:
             assert result["summary"]["slowdown"] == 1.0
         assert all(cell["batch_size_ref"] == cell["batch_size_cand"] for cell in result["cells"])
@@ -391,6 +428,7 @@ def test_compare_discloses_unmatched_batches(
     result = json.loads(output.read_bytes())
     assert result["summary"]["n_identical"] == result["summary"]["n_pairs"] == 2
     assert result["summary"]["n_candidates"] == 4
+    assert not result["answer_changes"]
     (warning,) = [msg for msg in result["warnings"] if "Matched 2/4 candidate" in msg]
     assert "Only solo" in warning
     assert warning in capsys.readouterr().err
@@ -466,6 +504,7 @@ def test_compare_warns_on_different_inputs_without_dropping_pairs(
     assert result["summary"]["n_pairs"] == 2
     assert result["summary"]["n_identical"] == 0
     stderr = capsys.readouterr().err
+    assert not result["answer_changes"]
     left, right = (read_run(path)[0].prompts_sha256 for path in (first, second))
     for detail in (
         "reference first, candidate second",
