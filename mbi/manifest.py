@@ -52,6 +52,12 @@ class PackageRevision:
     version: str | None
     commit: str | None
 
+    def label(self) -> str | None:
+        """Display a recorded version, commit or both without inferring missing metadata."""
+        if self.commit is None:
+            return self.version
+        return f"{self.version or ''}@{self.commit}"
+
 
 @dataclass(frozen=True)
 class EngineManifest:
