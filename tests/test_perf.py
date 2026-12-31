@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from collections.abc import Callable
 from contextlib import closing
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -15,6 +16,7 @@ from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.cli import main
 from mbi.perf import PeakMemory, mlx_peak_memory, run_perf
 from mbi.prompts import build_prompts
+from mbi.report import render_perf_markdown
 from mbi.types import Completion, Sampling
 
 
@@ -61,6 +63,38 @@ def test_measured_pairs_exclude_warmup_and_alternate_order() -> None:
     assert not invariant.is_enabled()
 
 
+def test_earlier_first_token_can_mask_a_slower_continuation() -> None:
+    now = 0.0
+
+    class Timed(FakeBackend):
+        def generate_timed(
+            self, prompts: list[str], *, sampling: Sampling, on_first_token: Callable[[], None]
+        ) -> tuple[Completion, ...]:
+            nonlocal now
+            active = invariant.is_enabled()
+            now += 1 if active else 4
+            on_first_token()
+            now += 4 if active else 2
+            return self.generate(prompts, sampling=sampling)
+
+    run = run_perf(
+        Timed(),
+        build_prompts(3),
+        batch_sizes=(2,),
+        sampling=Sampling(max_tokens=4),
+        model=None,
+        mode="compare",
+        warmups=1,
+        repeats=6,
+        clock=lambda: now,
+    )
+    (comparison,) = run.comparisons
+    assert comparison.slowdown.ratio == pytest.approx(5 / 6)
+    after = comparison.after_first_slowdown
+    assert after is not None and after.ratio == after.ci_low == after.ci_high == 2
+    assert "| 2 | 6 | 2 | 2 to 2 | After first token |" in render_perf_markdown(run)
+
+
 def test_cli_compare_saves_raw_trials_with_real_token_counts(tmp_path: Path) -> None:
     out = tmp_path / "nested" / "perf.json"
     report = tmp_path / "perf.md"
@@ -86,6 +120,8 @@ def test_cli_compare_saves_raw_trials_with_real_token_counts(tmp_path: Path) -> 
     payload = json.loads(out.read_text())
     assert len(payload["modes"]) == 4
     assert len(payload["comparisons"]) == 2
+    assert all(c["after_first_slowdown"] is None for c in payload["comparisons"])
+    assert "After first token" not in report.read_text()
     assert all(
         c["slowdown"]["ci_method"] == "exact_binomial_median_95" for c in payload["comparisons"]
     )

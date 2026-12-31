@@ -27,7 +27,9 @@ def mx() -> Any:
     return importlib.import_module("mlx.core")
 
 
-@pytest.mark.parametrize(("length", "width"), [(65, 64), (257, 96), (1023, 128), (1024, 256)])
+@pytest.mark.parametrize(
+    ("length", "width"), [(65, 64), (257, 96), (513, 256), (1023, 128), (1024, 256)]
+)
 def test_decode_alignment_preserves_native_solo_words(mx: Any, length: int, width: int) -> None:
     """Check non-contiguous cache views and the single-pass cutoff against unpadded GQA."""
     padding = [31, 0, 33, length - 1]
@@ -42,11 +44,11 @@ def test_decode_alignment_preserves_native_solo_words(mx: Any, length: int, widt
     with mx.stream(mx.gpu):
         scalar = mx.bfloat16 if width == 96 else mx.float16
         q = mx.random.normal((batch, 8, 1, width), key=mx.random.key(1), dtype=scalar)
+        # Leave spare capacity and give K and V independent channel strides.
         shape = (batch, 2, length + 17, width)
-        k, v = [
-            mx.random.normal(shape, key=mx.random.key(i), dtype=scalar)[:, :, :length]
-            for i in (2, 3)
-        ]
+        k = mx.random.normal(shape, key=mx.random.key(2), dtype=scalar)[:, :, :length]
+        v = mx.random.normal((*shape[:-1], 2 * width), key=mx.random.key(3), dtype=scalar)
+        v = v[:, :, :length, 1::2]
         left = mx.array(padding)
         # A masked key inside the valid span must move with that key.
         indices = mx.arange(length)

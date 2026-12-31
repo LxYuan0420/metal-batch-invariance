@@ -33,7 +33,8 @@ _GENERATION = Table(
 EMBEDDED = {
     "solo-decode-m2-max.md": (
         Table(
-            "Batch | Tokens per row | Shared | Indexed | Current | Current 95% interval",
+            "Batch | Tokens per row | Shared | Indexed | Tiled | Full call (95% CI) | "
+            "After first token (95% CI)",
             studies.solo_generation,
         ),
         Table(

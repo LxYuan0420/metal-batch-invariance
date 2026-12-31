@@ -15,6 +15,19 @@ _CHANNELS = 32
 _SIMD = 32
 _GROUPS = 8  # Two pairs of native lane contributions, then one 8x8 fragment per group.
 
+_WORD = 8  # Number of Q4 digits packed in a uint32.
+_SUM_THREADS = 128  # Four SIMD groups, one activation word per lane.
+
+# Every output channel uses the same activation sum for its affine bias.
+# Compute it once, with the solo path's two FP32 dot4 reductions intact.
+_SUM_SOURCE = """
+    const uint i = thread_position_in_grid.x;
+    const auto r = x + size_t(i) * 8;
+    const float4 first(r[0], r[1], r[2], r[3]);
+    const float4 last(r[4], r[5], r[6], r[7]);
+    word_sums[i] = dot(first, float4(1)) + dot(last, float4(1));
+"""
+
 _SOURCE = """
     // Each Apple 8x8 matrix fragment assigns two consecutive values to a lane.
     const uint lane = thread_index_in_simdgroup;
@@ -23,10 +36,11 @@ _SOURCE = """
     const uint col = threadgroup_position_in_grid.x * 32;
     const uint m = ((lane >> 1) & 3) + ((lane >> 2) & 4);
     const uint n = (lane & 1) * 2 + ((lane >> 1) & 4);
-    weight += size_t(col) * (K / 8);
-    scales += size_t(col) * (K / GS);
-    biases += size_t(col) * (K / GS);
-    using Index = conditional_t<(K > UINT_MAX / (32 / 8)), size_t, uint>;
+    x += size_t(row + n) * K;
+    word_sums += size_t(row + n) * (K / 8);
+    weight += size_t(col + m) * (K / 8);
+    scales += size_t(col + m) * (K / GS);
+    biases += size_t(col + m) * (K / GS);
     using Input = simdgroup_matrix<half, 8, 8>;
     using Acc = simdgroup_matrix<float, 8, 8>;
     // Eight fragments, 16 pairs of lane contributions, 32 lanes. Exactly 32 KiB.
@@ -34,28 +48,26 @@ _SOURCE = """
     #pragma clang loop unroll(disable)
     for (uint block = group; block < 16; block += 8) {
         float2 pair[2][2][4] = {};
-        #pragma clang loop unroll(full)
-        for (uint side = 0; side < 2; ++side) {
-            // Keep each original lane's K sequence until its last accumulated word.
-            const uint stripe = 2 * block + side;
-            for (uint k = stripe * 8; k < K; k += 256) {
+        // Adjacent lanes cover 16 inputs in the same affine group (32, 64 or 128).
+        // Share the group index but keep each lane's accumulation in native K order.
+        for (uint k = block * 16; k < K; k += 256) {
+            #pragma clang loop unroll(full)
+            for (uint side = 0; side < 2; ++side) {
+                const uint pos = k + 8 * side;
                 Input a[2];
                 float2 sums[2];
                 for (uint i = 0; i < 2; ++i) {
                     for (uint t = 0; t < 2; ++t) {
-                        const auto r = x + size_t(row + 8 * i + n + t) * K + k;
+                        const auto r = x + size_t(8 * i + t) * K + pos;
                         a[i].thread_elements()[t] = r[m];
-                        // Bias uses two FP32 dot4 sums. Reordering loses small values.
-                        const float4 first(r[0], r[1], r[2], r[3]);
-                        const float4 last(r[4], r[5], r[6], r[7]);
-                        sums[i][t] = dot(first, float4(1)) + dot(last, float4(1));
+                        sums[i][t] = word_sums[size_t(8 * i + t) * (K / 8) + pos / 8];
                     }
                 }
                 // W times X-transpose lets a lane reuse one scale and bias for two rows.
                 for (uint j = 0; j < 4; ++j) {
                     Input lo, hi;
-                    const Index channel = 8 * j + m;
-                    const uint word = weight[channel * (K / 8) + k / 8];
+                    const size_t channel = 8 * j;
+                    const uint word = weight[channel * (K / 8) + pos / 8];
                     const float scale = scales[channel * (K / GS) + k / GS];
                     const float bias = biases[channel * (K / GS) + k / GS];
                     for (uint t = 0; t < 2; ++t) {
@@ -101,15 +113,25 @@ _SOURCE = """
 
 
 @cache
-def _kernel() -> Callable[..., list[Any]]:
-    return import_module("mlx.core").fast.metal_kernel(
+def _kernels() -> tuple[Callable[..., list[Any]], Callable[..., list[Any]]]:
+    mx = import_module("mlx.core")
+    reduce_words = mx.fast.metal_kernel(
+        name="mbi_solo_q4_sums",
+        input_names=["x"],
+        output_names=["word_sums"],
+        source=_SUM_SOURCE,
+        ensure_row_contiguous=True,
+        compile_options={"math_mode": "safe"},
+    )
+    tile = mx.fast.metal_kernel(
         name="mbi_solo_q4_tile",
-        input_names=["x", "weight", "scales", "biases"],
+        input_names=["x", "weight", "scales", "biases", "word_sums"],
         output_names=["out"],
         source=_SOURCE,
         ensure_row_contiguous=True,
         compile_options={"math_mode": "safe"},
     )
+    return reduce_words, tile
 
 
 @cache
@@ -129,8 +151,17 @@ def project(x: Any, weight: Any, scales: Any, biases: Any, group_size: int) -> A
     batch, _, k = x.shape
     n = weight.shape[0]
     threads = _GROUPS * _SIMD
-    return _kernel()(
-        inputs=[x, weight, scales, biases],
+    reduce_words, tile = _kernels()
+    words = k // _WORD
+    word_sums = reduce_words(
+        inputs=[x],
+        grid=(batch * words, 1, 1),
+        threadgroup=(_SUM_THREADS, 1, 1),
+        output_shapes=[(batch, words)],
+        output_dtypes=[import_module("mlx.core").float32],
+    )[0]
+    return tile(
+        inputs=[x, weight, scales, biases, word_sums],
         template=[("K", k), ("N", n), ("GS", group_size)],
         grid=(n // _CHANNELS * threads, batch // _ROWS, 1),
         threadgroup=(threads, 1, 1),

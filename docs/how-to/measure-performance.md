@@ -50,6 +50,18 @@ including resident model weights. Unsupported observations appear as `null` in J
 Use `--mode off` or `--mode on` for a single mode. Fake comparisons exercise the
 reporting path with zero installed operations.
 
+## Did a faster first token hide a slower continuation?
+
+Compare **Full call** with **After first token**. For each timed call,
+subtract the time to the first token from total latency. The report then
+compares these remaining times within each pair. They include host work
+and the time until the last row finishes.
+
+The second row needs first-token timing, positive remaining time and at
+least two requested tokens per row. If any trial finishes early or lacks
+these measurements, the row is omitted and `after_first_slowdown` is
+`null` in JSON. Only full-call latency determines the budget verdict.
+
 ## Check a slowdown limit
 
 Add `--budget configs/perf-budget.toml` to a real backend comparison.

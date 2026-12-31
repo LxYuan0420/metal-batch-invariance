@@ -59,16 +59,20 @@ def render_perf_markdown(run: PerfRun) -> str:
                 "",
                 "A ratio above 1 means the on configuration took longer for the same batch.",
                 "",
-                "| Batch | Paired repeats | Median on/off ratio | Exact 95% median CI |",
-                "| ---: | ---: | ---: | --- |",
+                "| Batch | Paired repeats | Median on/off ratio | Exact 95% median CI | Window |",
+                "| ---: | ---: | ---: | --- | --- |",
             ]
         )
         for comparison in run.comparisons:
-            result = comparison.slowdown
-            lines.append(
-                f"| {comparison.batch_size} | {result.repeats} | {_fmt(result.ratio)} | "
-                f"{_fmt(result.ci_low)} to {_fmt(result.ci_high)} |"
-            )
+            for window, result in (
+                ("Full call", comparison.slowdown),
+                ("After first token", comparison.after_first_slowdown),
+            ):
+                if result is not None:
+                    lines.append(
+                        f"| {comparison.batch_size} | {result.repeats} | {_fmt(result.ratio)} | "
+                        f"{_fmt(result.ci_low)} to {_fmt(result.ci_high)} | {window} |"
+                    )
     return "\n".join(lines) + "\n"
 
 
