@@ -80,6 +80,8 @@ reward and importance-ratio curves on CPU.
 - [Qwen sparse attention](qsa-m2-max.md) uses the [QSA launches](qsa-m2-max.json)
   for both the split-count comparison and the BF16 example against FP64.
 - [Affine dispatch](README.md#operators) uses the [QMM sweep](qmm-m2-max-mlx-0.32.4.json.gz).
+- The [weight-only matrix](quant-formats-m2-max.md) uses the
+  [per-format counts](quant-formats-m2-max.json.gz).
 - [Dense dispatch](README.md#dense-matmul-on-m2-max) uses the [dense sweep](dense-m2-max-mlx-0.32.4.json.gz).
 - [Fixed dense matmul](locked-matmul-m2-max-mlx-0.32.4.md) uses
   [row comparisons and per-arm latency medians](locked-matmul-m2-max-mlx-0.32.4.json.gz).

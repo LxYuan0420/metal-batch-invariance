@@ -9,7 +9,7 @@ from typing import Any
 
 from mbi import invariant
 from mbi.kernels.metal_ops import locked_matmul
-from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_affine_format
+from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_qmm_format
 
 PROJECTIONS = ("matmul", "qmm")
 MLX_ABLATIONS = (*PROJECTIONS, "moe", "solo_qmm", "unpad")
@@ -57,6 +57,7 @@ def project(layer: Any, op: str, x: Any, *, qmm_tile_rows: TileRows = DEFAULT_TI
             group_size=layer.group_size,
             tile_rows=qmm_tile_rows,
             bits=layer.bits,
+            mode=layer.mode,
         )
     else:
         result = locked_matmul(rows, layer.weight.T)
@@ -112,10 +113,21 @@ class ProjectionPlan:
         self._bindings: list[tuple[Any, str, Any]] = []
         self._ops: dict[int, str] = {}
         for path, layer in modules.items():
-            if type(layer) in types:
+            cls = type(layer)
+            # A tied readout can still be eligible when all transformer projections
+            # use a different primitive. BitLinear also creates a kernel on import.
+            if f"{cls.__module__}.{cls.__name__}" in {
+                "mlx.nn.layers.quantized.QQLinear",
+                "mlx_lm.models.bitlinear_layers.BitLinear",
+            }:
+                raise ValueError(
+                    f"{path} uses {cls.__name__}. Projection ablation requires "
+                    "dense or weight-only MLX projections."
+                )
+            if cls in types:
                 owner, _, key = path.rpartition(".")
                 self._bindings.append((modules[owner], key, layer))
-                self._ops[id(layer)] = types[type(layer)]
+                self._ops[id(layer)] = types[cls]
         self.available = tuple(sorted(set(self._ops.values())))
         self.active: tuple[str, ...] = ()
         self._called: set[int] = set()
@@ -137,9 +149,10 @@ class ProjectionPlan:
                     raise ValueError("moe requires unsharded Qwen3 experts")
                 continue
             if op == "qmm":
+                validate_qmm_format(layer.mode, layer.bits, layer.group_size)
                 if layer.mode != "affine":
-                    raise ValueError(f"qmm requires affine quantization, got {layer.mode}")
-                validate_affine_format(layer.group_size, layer.bits)
+                    # Microfloat scales encode exponents, not the activation dtype.
+                    continue
             dtype = layer.scales.dtype if op == "qmm" else layer.weight.dtype
             if dtype not in (mx.float16, mx.bfloat16):
                 raise ValueError(f"{op} requires float16 or bfloat16, got {dtype}")

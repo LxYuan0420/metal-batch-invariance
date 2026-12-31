@@ -53,6 +53,25 @@ def test_curves_sum_calls_across_shapes_and_use_measured_step() -> None:
     assert [np.asarray(line.get_ydata()).tolist() for line in step.lines] == [[10, 10], [16, 13]]
 
 
+def test_equal_bit_width_and_group_size_keep_separate_format_costs() -> None:
+    projections = tuple(
+        ProjectionCost(
+            ProjectionShape("qmm", 64, 128, "float16", False, 4, 32, mode),
+            {"0": count},
+            PairedLatency((1,), (2,)),
+        )
+        for mode, count in (("affine", 1), ("mxfp4", 3))
+    )
+    cell = CostCell(1, projections, PairedLatency((8,), (12,)))
+    assert cell.report()["projections"][1]["shape"]["mode"] == "mxfp4"
+    report = render_cost([cell])
+    assert "| qmm | 64 x 128 | float16 | no | 4-bit, group 32 | 1 |" in report
+    assert "| qmm/mxfp4 | 64 x 128 | float16 | no | 4-bit, group 32 | 3 |" in report
+    affine, mxfp4, _ = _cost_figure([cell]).axes
+    assert np.asarray(affine.lines[0].get_ydata()).tolist() == [1]
+    assert np.asarray(mxfp4.lines[0].get_ydata()).tolist() == [3]
+
+
 def test_single_batch_plot_creates_parent_and_rejects_empty_data(tmp_path: Path) -> None:
     path = tmp_path / "cost" / "decode.png"
     plot_cost([_cell(4, 13)], path)

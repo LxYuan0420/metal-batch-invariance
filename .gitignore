@@ -27,6 +27,8 @@ results/**
 !results/sources.sha256
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json
+!results/quant-formats-m2-max.json.gz
+!results/quant-formats-m2-max.md
 !results/families-m2-max.json
 !results/families-m2-max.md
 !results/kv-reuse-m2-max.json

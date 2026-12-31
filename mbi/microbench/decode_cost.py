@@ -45,6 +45,7 @@ class _Inventory:
             "bias" in layer,
             layer.bits if op == "qmm" else None,
             layer.group_size if op == "qmm" else None,
+            layer.mode if op == "qmm" else None,
         )
         group = self.groups.setdefault(shape, _Group())
         group.calls.append((layer, x))

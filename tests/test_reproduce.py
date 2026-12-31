@@ -11,7 +11,7 @@ from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
 from scripts.reproduce_engine import families, kv_reuse
 from scripts.reproduce_operators import qsa_schedules
-from scripts.reproduce_studies import teacher_forward, training_chart
+from scripts.reproduce_studies import quant_formats, teacher_forward, training_chart
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +124,19 @@ def _replace_source(source: Path, payload: object) -> None:
     manifest.write_text(
         "".join((digest + suffix if row.endswith(suffix) else row) + "\n" for row in entries)
     )
+
+
+def test_quant_formats_requires_complete_results(snapshot: Path) -> None:
+    source = snapshot / "quant-formats-m2-max.json.gz"
+    study = result_sources.read_json(source)
+    study["formats"][0]["float16"]["qmm"] = -1
+    _replace_source(source, study)
+    with pytest.raises(ValueError, match="mismatch count"):
+        quant_formats(snapshot)
+    study["formats"][0] = study["formats"][1]
+    _replace_source(source, study)
+    with pytest.raises(ValueError, match="unexpected quantized format"):
+        quant_formats(snapshot)
 
 
 def test_training_chart_rejects_dropped_steps_and_drift(snapshot: Path) -> None:
