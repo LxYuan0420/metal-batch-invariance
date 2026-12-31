@@ -37,13 +37,20 @@ Runs record that snapshot in their manifest. An enabled mode with an empty `swap
 
 ## Offline vLLM-Metal workers
 
-On a Mac with the MLX GPU backend and vLLM-Metal 0.34, set `MODEL` to a
-local [eligible checkpoint](support-matrix.md). Run a short comparison.
+On a Mac with the MLX GPU backend, set `MODEL` to a local
+[eligible checkpoint](support-matrix.md). Run a short comparison.
 
 ```sh
 VLLM_BATCH_INVARIANT=1 mbi run --backend vllm-metal --model "$MODEL" \
-  --batch-sizes 1,2 --slots 0 --limit 2 --max-tokens 4 --out worker.jsonl
+  --batch-sizes 1,2 --slots 0 --limit 2 --max-tokens 4 \
+  --out runs/worker.jsonl --report runs/worker.md
 ```
+
+The Qwen2.5-0.5B-Instruct-4bit smoke test ran on an M2 Max with both
+vLLM and vLLM-Metal 0.34.0, and with vLLM 0.36.0+cpu and vLLM-Metal
+at `e9015f6c`. In both cases the worker used MLX on the GPU. Check
+the [selected platform](backend-support.md#check-the-vllm-platform)
+if startup fails.
 
 Each worker binds the model's dense or quantized projections, including
 the vocabulary readout, before paged attention wraps the model. Ordinary

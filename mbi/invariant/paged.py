@@ -1,4 +1,4 @@
-"""Scoped dispatch for vLLM-Metal 0.34's read-only paged attention primitive."""
+"""Scoped dispatch for vLLM-Metal's read-only paged attention primitive."""
 
 from __future__ import annotations
 
@@ -17,11 +17,18 @@ from mbi.kernels.paged_decode import fixed_paged_decode
 _ACTIVE = ContextVar[Literal["decode", "causal"] | None]("mbi_paged_decode", default=None)
 _SETUP = Lock()
 _REGISTRY = InvariantRegistry()
-_ROUTING_HINTS = {"gqa_disabled", "gqa_length_plan", "nax_split_hint", "nax_prefill_split_hint"}
+# Native scheduling hints affect the prefill launch, not the fixed decode prefix.
+_ROUTING_HINTS = {
+    "gqa_disabled",
+    "gqa_length_plan",
+    "nax_split_hint",
+    "nax_prefill_split_hint",
+    "nax_batch",
+}
 
 
 def _context() -> Any:
-    """Read the v0.34 worker's host metadata without synchronizing MLX."""
+    """Read the worker's host metadata without synchronizing MLX."""
     module = sys.modules.get("vllm_metal.attention.context")
     return module.get_context() if module is not None else None
 
