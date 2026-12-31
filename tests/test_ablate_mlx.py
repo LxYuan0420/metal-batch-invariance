@@ -254,6 +254,9 @@ def test_solo_qmm_keeps_each_native_projection_width(bits: int) -> None:
     layer.weight = mx.random.normal(layer.weight.shape, key=mx.random.key(82), dtype=mx.bfloat16)
     layer.bias = mx.random.normal(layer.bias.shape, key=mx.random.key(83), dtype=mx.bfloat16)
     projection = nn.QuantizedLinear.from_linear(layer, group_size=64, bits=bits)
+    layer.weight = -layer.weight
+    layer.bias = -layer.bias
+    other = nn.QuantizedLinear.from_linear(layer, group_size=64, bits=bits)
     schedule = SoloQMM()
     lengths = [17, 31, 22]
     schedule.prepare([range(n + 1) for n in lengths])
@@ -264,14 +267,16 @@ def test_solo_qmm_keeps_each_native_projection_width(bits: int) -> None:
     # Chunk 1 fills the grid, chunk 2 has a different valid tail per row.
     for offset, width in ((0, 16), (16, 15)):
         x = mx.random.normal((3, width, 256), key=mx.random.key(offset), dtype=mx.bfloat16)
-        output = schedule(projection, x)
-        for i, n in enumerate(lengths):
-            valid = min(width, n - offset)
-            np.testing.assert_array_equal(
-                words(output[i : i + 1, :valid]), words(projection(x[i : i + 1, :valid]))
-            )
-            if valid < width:
-                assert not np.any(words(output[i, valid:]))
+        # The compiled slices are shared. Each layer has its own weights and bias.
+        for current in (projection, other):
+            output = schedule(current, x)
+            for i, n in enumerate(lengths):
+                valid = min(width, n - offset)
+                np.testing.assert_array_equal(
+                    words(output[i : i + 1, :valid]), words(current(x[i : i + 1, :valid]))
+                )
+                if valid < width:
+                    assert not np.any(words(output[i, valid:]))
 
     # A batched decode crosses MLX's vector/matrix threshold on M2 Max.
     schedule.prepare([range(2)] * 32)

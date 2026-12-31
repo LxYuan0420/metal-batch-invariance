@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import importlib
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from mbi.backends import mlx_unpad
 from mbi.metal_probe import metal_status
 from mbi.microbench import sdpa_study
+from mbi.microbench.mlx_eval import output_bits
 
 if TYPE_CHECKING:
     from mbi.microbench.sdpa_study import SdpaMask, SdpaMode
@@ -22,6 +25,59 @@ def mx() -> Any:
     if not available:
         pytest.skip(reason)
     return importlib.import_module("mlx.core")
+
+
+@pytest.mark.parametrize(("length", "width"), [(65, 64), (257, 96), (1023, 128), (1024, 256)])
+def test_decode_alignment_preserves_native_solo_words(mx: Any, length: int, width: int) -> None:
+    """Check non-contiguous cache views and the single-pass cutoff against unpadded GQA."""
+    padding = [31, 0, 33, length - 1]
+    batch = len(padding)
+    scale = width**-0.5
+    calls = []
+
+    def attention(q: Any, k: Any, v: Any, *, mask: Any, scale: float, cache: Any) -> Any:
+        calls.append(q.shape[0])
+        return mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
+
+    with mx.stream(mx.gpu):
+        scalar = mx.bfloat16 if width == 96 else mx.float16
+        q = mx.random.normal((batch, 8, 1, width), key=mx.random.key(1), dtype=scalar)
+        shape = (batch, 2, length + 17, width)
+        k, v = [
+            mx.random.normal(shape, key=mx.random.key(i), dtype=scalar)[:, :, :length]
+            for i in (2, 3)
+        ]
+        left = mx.array(padding)
+        # A masked key inside the valid span must move with that key.
+        indices = mx.arange(length)
+        mask = (indices >= left[:, None, None, None]) & (indices != length // 2)
+        actual = mlx_unpad._attend(
+            mx,
+            attention,
+            q,
+            k,
+            v,
+            SimpleNamespace(left_padding=left),
+            scale,
+            mask,
+            padding,
+            prefill=False,
+        )
+        expected = mx.concatenate(
+            [
+                mx.fast.scaled_dot_product_attention(
+                    q[i : i + 1],
+                    k[i : i + 1, :, pad:],
+                    v[i : i + 1, :, pad:],
+                    scale=scale,
+                    mask=mask[i : i + 1, :, :, pad:],
+                )
+                for i, pad in enumerate(padding)
+            ]
+        )
+        np.testing.assert_array_equal(output_bits(mx, actual), output_bits(mx, expected))
+        single = length < 1024 and mx.__version__ in mlx_unpad._VECTOR_RELEASES
+        assert calls == ([batch] if single else [1] * batch)
 
 
 @pytest.mark.parametrize("mode", ["decode", "prefill"])

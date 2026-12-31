@@ -63,10 +63,12 @@ def solo_generation(root: Path) -> list[str]:
     rows = []
     for cell in read_json(root / "solo-decode-m2-max.json")["generation"]:
         old = f"{_timings(cell['original']).median_ratio:.3f}\u00d7" if "original" in cell else "—"
+        indexed = _timings(cell["indexed"]).median_ratio
         times = _timings(cell["current"])
         ratio = paired_slowdown(times.stock_ms, times.fixed_ms)
         rows.append(
-            f"| {cell['batch']} | {cell['tokens']} | {old} | {ratio.ratio:.3f}\u00d7 "
+            f"| {cell['batch']} | {cell['tokens']} | {old} | {indexed:.3f}\u00d7 "
+            f"| {ratio.ratio:.3f}\u00d7 "
             f"| {ratio.ci_low:.3f}\u2013{ratio.ci_high:.3f}\u00d7 |"
         )
     return rows

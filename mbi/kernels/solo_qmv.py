@@ -10,6 +10,7 @@ from functools import cache
 from importlib import import_module
 from typing import Any
 
+from . import _solo_tile
 from .quantized import validate_qmm_format
 
 # Each SIMD group keeps eight FP32 accumulators per lane. Two groups write
@@ -120,6 +121,12 @@ def solo_qmv(x: Any, weight: Any, scales: Any, biases: Any, *, group_size: int) 
         or x.dtype != biases.dtype
     ):
         raise ValueError("expected matching float16 or bfloat16 inputs, scales and biases")
+    if (
+        x.dtype == mx.float16
+        and _solo_tile.supports_tile(batch, k, n)
+        and _solo_tile.verified_architecture()
+    ):
+        return _solo_tile.project(x, weight, scales, biases, group_size)
     return _kernel()(
         inputs=[x, weight, scales, biases],
         template=[
