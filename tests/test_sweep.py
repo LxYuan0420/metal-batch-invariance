@@ -124,11 +124,11 @@ def test_cli_report_compares_each_cell_with_its_batch_one_reference(
     assert len(report) == 8
     for row in report:
         baseline = row["cell"]["batch_size"] == 1
-        assert row["pairs"] == 3
-        assert row["pct_identical"] == (100 if baseline else 0)
-        assert row["max_abs_logprob"] == (0 if baseline else 0.5)
+        assert row["pairs"] == (0 if baseline else 3)
+        assert row["pct_identical"] == (None if baseline else 0)
+        assert row["max_abs_logprob"] == (None if baseline else 0.5)
     text = (tmp_path / "sweep-report.md").read_text()
-    assert "🟩 100.0%" in text and "🟥 0.0%" in text
+    assert "🟩" not in text and text.count("🟥 0.0%") == 6
 
 
 def test_report_rejects_incomplete_or_invalid_index(tmp_path: Path) -> None:

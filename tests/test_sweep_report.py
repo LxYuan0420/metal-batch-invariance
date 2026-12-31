@@ -22,17 +22,24 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     rows = json.loads((tmp_path / "sweep-report.json").read_text(encoding="utf-8"))
     assert len(rows) == 8
     for row in rows:
-        assert row["n_identical"] == 3
-        assert row["pairs"] == 3
-        assert row["small_sample"] is True
-        assert 0.0 < row["ci_low"] < 1.0
-        assert row["ci_high"] == 1.0
         assert row["repeat_control"] == []
         assert row["first_divergence_histogram"] == {}
+        if row["cell"]["batch_size"] == 1:
+            assert row["pairs"] == row["n_identical"] == 0
+            assert row["pct_identical"] is row["max_abs_logprob"] is None
+            assert row["ci_low"] is row["ci_high"] is None
+            assert row["small_sample"] is False
+        else:
+            assert row["pairs"] == row["n_identical"] == 3
+            assert row["pct_identical"] == 100
+            assert row["small_sample"] is True
+            assert 0.0 < row["ci_low"] < 1.0
+            assert row["ci_high"] == 1.0
 
     md = (tmp_path / "sweep-report.md").read_text(encoding="utf-8")
-    assert "small sample (n < 100) in 8/8 cells" in md
-    assert "3/3 (95% CI 43.9-100.0)" in md
+    assert "small sample (n < 100) in 6/6 cells" in md
+    assert md.count("3/3 (95% CI 43.9-100.0)") == 6
+    assert md.count("| 1 | 0 | — | — | — | solo reference |") == 2
     assert "## Repeat control" not in md
 
     # Attach repeat control counts to loaded rows and verify sweep report surfaces them.
@@ -49,10 +56,10 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     monkeypatch.setattr(sweep_report, "read_run", read_with_controls)
     assert write_sweep_report(tmp_path) == 8
     rows_ctrl = json.loads((tmp_path / "sweep-report.json").read_text(encoding="utf-8"))
-    assert rows_ctrl[0]["repeat_control"]
-    assert rows_ctrl[0]["repeat_control"][0]["matches"] == 6
-    assert rows_ctrl[0]["repeat_control"][0]["trials"] == 6
-    assert rows_ctrl[0]["repeat_control"][0]["target_matches"] == 6
+    solo = next(row for row in rows_ctrl if row["cell"]["batch_size"] == 1)
+    assert solo["pairs"] == 0
+    (control,) = solo["repeat_control"]
+    assert control["matches"] == control["trials"] == control["target_matches"] == 6
     md_ctrl = (tmp_path / "sweep-report.md").read_text(encoding="utf-8")
     assert "## Repeat control" in md_ctrl
     assert "| Whole batch | Target |" in md_ctrl
@@ -62,10 +69,12 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     assert json.loads(json.dumps([asdict(result) for result in restored])) == rows_ctrl
     assert render_sweep_report(restored) == md_ctrl
 
-    del rows_ctrl[0]["repeat_control"][0]["target_matches"]
-    legacy = CellResult.from_dict(rows_ctrl[0])
+    del control["target_matches"]
+    legacy = CellResult.from_dict(solo)
     assert legacy.repeat_control[0].target_matches is None
-    assert "6/6 (95% CI 61.0-100.0) | n/a |" in render_sweep_report([legacy])
+    solo_md = render_sweep_report([legacy])
+    assert "6/6 (95% CI 61.0-100.0) | n/a |" in solo_md
+    assert "small sample" not in solo_md
 
 
 def test_sweep_report_counts_first_divergence_by_output_index(
