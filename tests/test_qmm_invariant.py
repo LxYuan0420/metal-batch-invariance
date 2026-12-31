@@ -82,6 +82,27 @@ def test_solo_qmv_rejects_unsafe_kernel_inputs(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.metal
 @pytest.mark.parametrize("k", [192, 512])
+def test_solo_qmv_high_nibble(mx: Any, k: int) -> None:
+    """The high digit fits in half, but its product must accumulate in float."""
+    with mx.stream(mx.gpu):
+        weights = mx.full((4, k // 8), 0xF0000000, dtype=mx.uint32)
+        scales = mx.full((4, k // 64), 1 / 16, dtype=mx.float16)
+        biases = mx.zeros_like(scales)
+        x = mx.zeros((5, 1, k), dtype=mx.float16)
+        x[:, 0, 7] = mx.array([65504, -65504, 2.0**-24, -(2.0**-24), -0.0], dtype=x.dtype)
+        result = solo_qmv(x, weights, scales, biases, group_size=64)
+        expected = mx.concatenate(
+            [
+                mx.quantized_matmul(x[i : i + 1], weights, scales, biases, group_size=64, bits=4)
+                for i in range(len(x))
+            ]
+        )
+        assert mx.all(mx.isfinite(expected)).item()
+        np.testing.assert_array_equal(output_bits(mx, result), output_bits(mx, expected))
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize("k", [192, 512])
 def test_solo_qmv_bf16_rescaling(mx: Any, k: int) -> None:
     """A packed nibble can lose a tiny activation before multiplication on Metal."""
     with mx.stream(mx.gpu):

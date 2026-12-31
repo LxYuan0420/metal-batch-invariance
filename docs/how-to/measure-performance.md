@@ -95,6 +95,20 @@ latency on physical hardware. Changing either limit in
 `configs/perf-budget.toml` requires a PR with paired measurements, the
 hardware and software versions, and a reason for the change.
 
+### Find the cost of matching stock solo
+
+To time each projection shape at batch 32 without loading a model, run
+
+```sh
+uv run --frozen --extra metal python -m scripts.benchmark_qmm --solo-profile runs/profile.json
+```
+
+This checks the shared-weight kernel against each native single-row
+result before timing it against stock batched execution. The JSON holds
+25 paired timings per shape. Multiply the difference per call by the
+call count to find expensive layers. This command uses synthetic Q4
+weights and has no budget gate. Use `mbi perf --compare` for full requests.
+
 ## vLLM-Metal
 
 Use an environment with vLLM-Metal installed and set `MODEL` to your local checkpoint directory.

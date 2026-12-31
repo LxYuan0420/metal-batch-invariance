@@ -6,6 +6,7 @@ import hashlib
 import math
 import struct
 from pathlib import Path
+from statistics import median
 
 from examples.quant_formats import DTYPES, INPUTS, OUTPUTS, ROWS
 from examples.rl.report import report
@@ -15,6 +16,7 @@ from mbi.microbench.cost_report import render_cost
 from mbi.microbench.paired import PairedLatency
 from mbi.microbench.row_report import render_row_report
 from mbi.microbench.sdpa_report import render_table
+from mbi.perf_stats import paired_slowdown
 from mbi.prompts import PROMPT_COUNT, parse_prompts
 from scripts.result_sources import read_json, verify_source
 
@@ -54,6 +56,33 @@ def sdpa(root: Path) -> str:
 
 def _timings(samples: dict[str, list[float]]) -> PairedLatency:
     return PairedLatency(tuple(samples["stock_ms"]), tuple(samples["fixed_ms"]))
+
+
+def solo_generation(root: Path) -> list[str]:
+    """Recompute generation ratios from complete, matched pairs at each length."""
+    rows = []
+    for cell in read_json(root / "solo-decode-m2-max.json")["generation"]:
+        old = f"{_timings(cell['original']).median_ratio:.3f}\u00d7" if "original" in cell else "—"
+        times = _timings(cell["current"])
+        ratio = paired_slowdown(times.stock_ms, times.fixed_ms)
+        rows.append(
+            f"| {cell['batch']} | {cell['tokens']} | {old} | {ratio.ratio:.3f}\u00d7 "
+            f"| {ratio.ci_low:.3f}\u2013{ratio.ci_high:.3f}\u00d7 |"
+        )
+    return rows
+
+
+def solo_projections(root: Path) -> list[str]:
+    """Scale paired per-call differences by the model's calls per decode step."""
+    rows = []
+    for group in read_json(root / "solo-decode-m2-max.json")["profile"]["groups"]:
+        times = _timings(group["timing"])
+        calls = group["calls"]
+        rows.append(
+            f"| {group['k']} → {group['n']} | {calls} | {median(times.stock_ms):.4f} "
+            f"| {median(times.fixed_ms):.4f} | {calls * times.median_delta_ms:+.2f} |"
+        )
+    return rows
 
 
 def dispatch_costs(root: Path) -> list[str]:

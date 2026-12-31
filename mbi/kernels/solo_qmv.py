@@ -31,25 +31,33 @@ _SOURCE = """
     const uint channel = (thread_position_in_grid.x / 32) * C;
     const uint start = thread_position_in_grid.y * R;
     const uint rows = x_shape[0];
+    // Keep full-width addresses for the matrix bases. Inside this tile
+    // only the R activation rows can span more than UINT_MAX elements.
+    using RowIndex = conditional_t<(K > UINT_MAX / R), size_t, uint>;
+    x += size_t(start) * K;
+    weight += size_t(channel) * (K / 8);
+    scales += size_t(channel) * (K / GS);
+    biases += size_t(channel) * (K / GS);
     float acc[R][C] = {};
 
     for (uint k = lane * step; k < K; k += 32 * step) {
-        float4 digits[C][chunks];
+        // Each masked nibble is exactly representable in half, including
+        // the largest (15 * 4096). Widen before the FP32 dot product.
+        half4 digits[C][chunks];
         float scale[C], bias[C];
         for (uint j = 0; j < C; ++j) {
-            const size_t col = channel + j;
             for (uint p = 0; p < words; ++p) {
-                const uint4 packed = uint4(weight[col * (K / 8) + k / 8 + p]);
+                const uint4 packed = uint4(weight[j * (K / 8) + k / 8 + p]);
                 constexpr uint4 masks = uint4(0x000f, 0x00f0, 0x0f00, 0xf000);
-                digits[j][2*p] = float4(packed & masks);
-                digits[j][2*p+1] = float4((packed >> 16) & masks);
+                digits[j][2*p] = half4(packed & masks);
+                digits[j][2*p+1] = half4((packed >> 16) & masks);
             }
-            const size_t group = col * (K / GS) + k / GS;
+            const uint group = j * (K / GS) + k / GS;
             scale[j] = float(scales[group]);
             bias[j] = float(biases[group]);
         }
         for (uint r = 0; r < R; ++r) {
-            const size_t row = min(start + r, rows - 1);
+            const RowIndex row = min(r, rows - 1 - start);
             float sum = 0;
             float q[C] = {};
             for (uint i = 0; i < chunks; ++i) {
@@ -59,7 +67,7 @@ _SOURCE = """
                 // Match solo Q4 even when downscaling tiny BF16 values
                 // flushes them to zero before the product.
                 const float4 scaled = values / float4(1, 16, 256, 4096);
-                for (uint j = 0; j < C; ++j) q[j] += dot(scaled, digits[j][i]);
+                for (uint j = 0; j < C; ++j) q[j] += dot(scaled, float4(digits[j][i]));
             }
             for (uint j = 0; j < C; ++j) acc[r][j] += scale[j] * q[j] + bias[j] * sum;
         }
