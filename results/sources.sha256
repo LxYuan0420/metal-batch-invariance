@@ -6,6 +6,7 @@ ee72db4773cf5c61a762067a1ea70d9a3af5308f4f33bfcc2ce0ea5dea3d166e  results/baseli
 acd955b58715522fc8116cdbfde51118d8c240bc764f5f1abe776f450705a97d  results/bisect-ops-m2-max-mlx-0.32.5.json.gz
 292dbc11bad4beeabb74cf19aba1d99f5d45d6f7ed2ea0888061d76ee951b94d  results/bisect-p003-m2-max.json
 b7fcddacff8360f35362e477400392a9bbcb354a98e3eaf47eb93a13032a8712  results/dense-m2-max-mlx-0.32.4.json.gz
+603e3712d019a83949b06ebb3ecee70b07ee519cb29d954d0b793c888d3dcc3b  results/families-m2-max.json
 97c2d9a62c5476d2356a49096e84cb29dea2690104e759019a090a8357fd1f63  results/fixed-paged-decode-m2-max-v0.34.0.json.gz
 89ebecaae4b8a08c4a62e5875eb1373b784b1c62baebefbd56709b143e01e92a  results/kv-reuse-m2-max.json
 4d7fdf4c451ac3e1a51929707db53113a5cc3e4d8d9009274c4240cd8303e4a0  results/locked-matmul-m2-max-mlx-0.32.4.json.gz

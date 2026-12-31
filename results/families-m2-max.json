@@ -1,0 +1,238 @@
+{
+  "prompts_sha256": "57481f728a7c32429d9a811d17d1bebfffe7ecc4f87159a3735c82e32980be27",
+  "families": [
+    {
+      "name": "Qwen3",
+      "model": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b",
+      "stock": {
+        "operations": [],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "invariant": {
+        "operations": ["vllm_metal.paged_decode", "vllm_metal.qmm_tile32"],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "first_score": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "solo_first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      },
+      "stock_prefill": {
+        "prompt": "p000",
+        "first_native_block": 1
+      },
+      "mlx_lm_first_differences": {
+        "p000": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.00390625
+        }
+      }
+    },
+    {
+      "name": "Llama 3.2",
+      "model": "mlx-community/Llama-3.2-1B-Instruct-4bit",
+      "revision": "08231374eeacb049a0eade7922910865b8fce912",
+      "stock": {
+        "operations": [],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, 8, 2, null, null, 13, null, 2, null, null, null, null],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "invariant": {
+        "operations": ["vllm_metal.paged_decode", "vllm_metal.qmm_tile32"],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "first_score": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "solo_first_token": [null, null, 2, 4, null, 8, 2, null, null, null, null, null, null, null, null, null]
+      },
+      "qmm": {
+        "operations": ["vllm_metal.qmm_tile32"],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "first_score": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "solo_first_token": [null, null, 2, null, null, null, null, null, 10, null, null, null, null, null, null, null]
+      },
+      "paged_decode": {
+        "operations": ["vllm_metal.paged_decode"],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, 10, null, null, 2, null, null, null, null],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "solo_first_token": [null, null, null, null, null, 8, 2, null, null, null, null, null, null, null, null, null]
+      },
+      "stock_prefill": {
+        "prompt": "p005",
+        "first_native_block": 0
+      },
+      "mlx_lm_first_differences": {
+        "p002": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.000244140625
+        },
+        "p003": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.000244140625
+        },
+        "p005": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0009765625
+        },
+        "p006": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0009765625
+        },
+        "p009": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.00048828125
+        },
+        "p011": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.000244140625
+        }
+      }
+    },
+    {
+      "name": "Gemma 3",
+      "model": "mlx-community/gemma-3-1b-it-4bit",
+      "revision": "2d44e83dc9e80843d22fb941d3d699a0b1351aa6",
+      "stock": {
+        "operations": [],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "invariant": {
+        "unsupported": "sliding-window attention is unverified"
+      },
+      "stock_prefill": {
+        "prompt": "p000",
+        "first_native_block": 0
+      },
+      "mlx_lm_first_differences": {
+        "p000": {
+          "name": "layers.0.self_attn.q_proj",
+          "dtype": "float16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0009765625
+        }
+      }
+    },
+    {
+      "name": "Qwen3.5 hybrid",
+      "model": "mlx-community/Qwen3.5-0.8B-4bit",
+      "revision": "da28692b5f139cb0ec58a356b437486b7dac7462",
+      "stock": {
+        "operations": [],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 2147483648,
+        "first_token": [null, null, 2, null, null, null, null, null, null, null, null, null, null, 2, null, 2],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "invariant": {
+        "unsupported": "hybrid attention and GDN state updates are unverified"
+      },
+      "stock_prefill": {
+        "prompt": "p002",
+        "first_native_block": 1
+      },
+      "mlx_lm_first_differences": {
+        "p002": {
+          "name": "layers.1.linear_attn.in_proj_z",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.00390625
+        },
+        "p013": {
+          "name": "layers.0.mlp.down_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 3.725290298461914e-09
+        },
+        "p015": {
+          "name": "layers.1.linear_attn.in_proj_qkv",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 5.960464477539063e-08
+        }
+      }
+    },
+    {
+      "name": "GLM-4.7 Flash MoE",
+      "model": "mlx-community/GLM-4.7-Flash-4bit",
+      "revision": "1454cffb1a21737e162f508e5bc70be9def89276",
+      "stock": {
+        "operations": [],
+        "model_dtype": "torch.bfloat16",
+        "kv_bytes": 536870912,
+        "first_token": [1, 3, null, 5, null, null, 12, null, null, null, 1, null, null, 5, null, null],
+        "first_score": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "invariant": {
+        "unsupported": "MoE expert routing is unverified"
+      },
+      "stock_prefill": {
+        "prompt": "p000",
+        "first_native_block": 1
+      },
+      "mlx_lm_first_differences": {
+        "p000": {
+          "name": "layers.0.self_attn.q_b_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0625
+        },
+        "p001": {
+          "name": "layers.0.self_attn.q_a_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0009765625
+        },
+        "p003": {
+          "name": "layers.0.self_attn.q_b_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0625
+        },
+        "p006": {
+          "name": "layers.0.self_attn.q_b_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.03125
+        },
+        "p010": {
+          "name": "layers.0.self_attn.q_a_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 0.0009765625
+        },
+        "p013": {
+          "name": "layers.0.self_attn.o_proj",
+          "dtype": "bfloat16",
+          "bitwise_equal": false,
+          "max_abs_diff": 1.4901161193847656e-08
+        }
+      }
+    }
+  ]
+}

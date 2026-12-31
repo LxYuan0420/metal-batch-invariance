@@ -122,6 +122,14 @@ EMBEDDED = {
     "spec-decode-m2-max.md": (
         Table("Method | Batch | Exact vs plain | Accepted / drafted", engine.spec_decode),
     ),
+    "families-m2-max.md": (
+        Table(
+            "Family | Stock IDs | Stock chosen | Invariant IDs | Invariant chosen | "
+            "Solo IDs vs stock",
+            engine.families,
+        ),
+        Table("Single replacement | IDs | Chosen | Solo IDs vs stock", engine.llama_subsets),
+    ),
 }
 REPORTS = {
     "row-ops-m2-max-mlx-0.32.4.md": studies.row_ops,

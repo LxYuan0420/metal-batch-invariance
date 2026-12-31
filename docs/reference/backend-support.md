@@ -11,6 +11,15 @@ quadrant: reference
 | `vllm-metal` | Apple Silicon with a separately installed compatible vLLM and Metal plugin | Generated token IDs, chosen logprobs and available top logprobs | Measure offline `LLM.generate`. The adapter checks sequence capacity and prefix-cache settings and records the resolved engine configuration. The block bisect can observe native paged prefill in an isolated worker. [Measurement spec](../SPEC.md#layer-bisect) |
 | `http` | OpenAI-compatible completions endpoint, base installation | Server-provided IDs, token pieces or decoded text, depending on response mode | Compare one request with concurrent requests sent to the same endpoint. |
 
+## Model families on vLLM-Metal
+
+Check the [five-family study](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/families-m2-max.md)
+before choosing a checkpoint. The invariant worker matched all 16 solo
+sequences in batches of eight on each tested Qwen3 and Llama checkpoint.
+Four Llama solo answers changed relative to stock. Keep a stock solo run
+if you need to detect this change. Strict mode rejected the tested Gemma 3,
+Qwen3.5 hybrid and GLM-4.7 Flash checkpoints.
+
 ## Prefix reuse on vLLM-Metal
 
 Run `VLLM_BATCH_INVARIANT=1 mbi sweep configs/kv.toml --out runs/kv` in the

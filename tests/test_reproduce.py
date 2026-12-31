@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from scripts import result_sources
 from scripts.reproduce import EMBEDDED, REPORTS, reproduce
-from scripts.reproduce_engine import kv_reuse
+from scripts.reproduce_engine import families, kv_reuse
 from scripts.result_tables import embedded
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +112,12 @@ def _replace_source(source: Path, payload: object) -> None:
     """Re-pin the test input to exercise validation after the digest check."""
     source.write_text(json.dumps(payload))
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    (source.parent / "sources.sha256").write_text(f"{digest}  results/{source.name}\n")
+    manifest = source.parent / "sources.sha256"
+    entries = manifest.read_text().splitlines()
+    suffix = f"  results/{source.name}"
+    manifest.write_text(
+        "".join((digest + suffix if row.endswith(suffix) else row) + "\n" for row in entries)
+    )
 
 
 def test_kv_reuse_rejects_inexact_hits_and_missing_probes(snapshot: Path) -> None:
@@ -153,3 +158,39 @@ def test_spec_decode_rejects_invalid_evidence(
     name = "spec-decode-m2-max.md"
     with pytest.raises(ValueError, match=error):
         embedded(snapshot, snapshot / name, EMBEDDED[name])
+
+
+@pytest.mark.parametrize(
+    ("field", "error"),
+    [
+        ("operations", "worker bindings"),
+        ("first_score", "invalid first_score"),
+        ("solo_first_token", "invalid solo_first_token"),
+    ],
+)
+def test_families_rejects_partial_measurements(snapshot: Path, field: str, error: str) -> None:
+    source = snapshot / "families-m2-max.json"
+    report = result_sources.read_json(source)
+    qwen = next(row for row in report["families"] if row["name"] == "Qwen3")
+    qwen["invariant"][field].pop()
+    _replace_source(source, report)
+    with pytest.raises(ValueError, match=error):
+        families(snapshot)
+
+
+def test_family_report_rejects_duplicate_checkpoint_and_out_of_range_position(
+    snapshot: Path,
+) -> None:
+    source = snapshot / "families-m2-max.json"
+    report = result_sources.read_json(source)
+    rows = report["families"]
+    original = rows[-1]
+    rows[-1] = rows[0]
+    _replace_source(source, report)
+    with pytest.raises(ValueError, match="distinct model families"):
+        families(snapshot)
+    rows[-1] = original
+    rows[0]["stock"]["first_score"][0] = 16
+    _replace_source(source, report)
+    with pytest.raises(ValueError, match="invalid first_score"):
+        families(snapshot)

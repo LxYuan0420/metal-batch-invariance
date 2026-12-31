@@ -34,6 +34,8 @@ also checks both detailed reports independently of the other studies.
 
 ## Greedy generation
 
+- [Model families](families-m2-max.md) uses [first differences per request](families-m2-max.json)
+  to compare batch sizes and check for changes to the solo answers.
 - [Prefix reuse](kv-reuse-m2-max.md) compares cold requests and two ways to fill
   the same cache blocks using [per-request differences](kv-reuse-m2-max.json).
 - [Sampler and full-sequence scores](rl-parity-m2-max.md) use the

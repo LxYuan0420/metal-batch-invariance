@@ -281,7 +281,26 @@ tokens into one sequence and routes attention through its paged KV cache.
 Matching token IDs establish that both paths saw the same logical probe.
 Their reduction schedules and the first observed difference can still differ.
 
-For Qwen2 and Llama blocks in MLX-LM, add `--granularity op` to capture the probe vector at ten points per block. They include the input norm, query/key/value projections, attention output immediately before the output projection, the output projection, the post-attention norm and the MLP gate/up/down projections. Taps run during causal prefill at the last real token in the selected row. Other block classes produce an unsupported-adapter error.
+Add `--granularity op` for an MLX-LM operator trace. Full attention in
+Llama, Qwen2, Qwen3 and dense Qwen3.5 blocks has ten observation points.
+They cover the input norm, query/key/value projections, the input and
+output of the attention output projection, the post-attention norm and
+the MLP gate/up/down projections. The same taps cover both sliding and
+global Gemma 3 text blocks. Its two extra feed-forward norms are omitted.
+
+Qwen3.5 alternates gated delta network (GDN) and full attention blocks.
+In a GDN block the four input projections replace the three query/key/value
+projections in the trace. The probe also captures the input and output of
+the final linear attention projection. These observations do not expose
+the recurrent state. All taps observe the last real token in the selected
+row during causal prefill.
+
+For GLM-4 MoE Lite blocks with low-rank queries the trace covers the
+two query projections and their intermediate norm, the compressed KV
+projection and norm, and the input and output of the attention readout.
+It records the final MLP vector for both dense and routed blocks. A change
+there does not establish that the expert selection changed. Tracing a
+model does not enable invariant execution for it.
 
 The ordered JSON table records the activation dtype, exact byte equality and maximum absolute difference for each tap. `first_bitwise_op` can precede `first_op_above_tol`, for example when only the sign bit of zero changes. The sibling PNG plots the absolute difference along execution depth. The table identifies the earliest observed difference at a tap. Use the operator benchmarks to isolate a kernel. This command requires MLX-LM and matplotlib.
 

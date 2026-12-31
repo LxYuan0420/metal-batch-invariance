@@ -42,26 +42,24 @@ def _observer(
     return observed
 
 
-class _DenseOpTap:
-    """Qwen2 and Llama use these separate projections and the same dense block layout."""
+@dataclass(frozen=True)
+class _ProjectionTap:
+    """Observe a block's projections in execution order, including the attention readout."""
 
-    _paths = (
-        "input_layernorm",
+    attention: tuple[str, ...] = (
         "self_attn.q_proj",
         "self_attn.k_proj",
         "self_attn.v_proj",
         "self_attn.o_proj",
-        "post_attention_layernorm",
-        "mlp.gate_proj",
-        "mlp.up_proj",
-        "mlp.down_proj",
     )
+    feed_forward: tuple[str, ...] = ("mlp.gate_proj", "mlp.up_proj", "mlp.down_proj")
 
     def install(
         self, layer: object, prefix: str, record: Callable[[str, Any], None], stack: ExitStack
     ) -> tuple[str, ...]:
+        paths = ("input_layernorm", *self.attention, "post_attention_layernorm", *self.feed_forward)
         names = []
-        for path in self._paths:
+        for path in paths:
             parent, _, attr = path.rpartition(".")
             owner = getattr(layer, parent, None) if parent else layer
             # MLX stores submodules in its Module dictionary. Replace that binding directly
@@ -72,8 +70,8 @@ class _DenseOpTap:
             if not callable(original):
                 raise ValueError(f"cannot tap {name}: expected a callable submodule")
             before = None
-            if path == "self_attn.o_proj":
-                before = f"{prefix}.self_attn.attention_output"
+            if path == self.attention[-1]:
+                before = f"{prefix}.{parent}.attention_output"
                 names.append(before)
             stack.callback(bindings.__setitem__, attr, original)
             bindings[attr] = _observer(original, name, before, record)
@@ -81,16 +79,45 @@ class _DenseOpTap:
         return tuple(names)
 
 
-_DENSE = _DenseOpTap()
+_DENSE = _ProjectionTap()
+_GDN = _ProjectionTap(
+    attention=(
+        "linear_attn.in_proj_qkv",
+        "linear_attn.in_proj_z",
+        "linear_attn.in_proj_b",
+        "linear_attn.in_proj_a",
+        "linear_attn.out_proj",
+    )
+)
+_MLA = _ProjectionTap(
+    attention=(
+        "self_attn.q_a_proj",
+        "self_attn.q_a_layernorm",
+        "self_attn.q_b_proj",
+        "self_attn.kv_a_proj_with_mqa",
+        "self_attn.kv_a_layernorm",
+        "self_attn.o_proj",
+    ),
+    # GLM uses a dense first MLP and routed experts later. Both return one
+    # vector per token, while internal expert tensors carry a routing axis.
+    feed_forward=("mlp",),
+)
+_QWEN35 = "mlx_lm.models.qwen3_5.DecoderLayer"
 _ADAPTERS: dict[str, OpTap] = {
     "mlx_lm.models.qwen2.TransformerBlock": _DENSE,
+    "mlx_lm.models.qwen3.TransformerBlock": _DENSE,
+    _QWEN35: _DENSE,
+    "mlx_lm.models.glm4_moe_lite.Glm4MoeLiteDecoderLayer": _MLA,
+    "mlx_lm.models.gemma3_text.TransformerBlock": _DENSE,
     "mlx_lm.models.llama.TransformerBlock": _DENSE,
 }
 
 
-def _adapter(layer: object) -> OpTap:
+def _adapter(layer: Any) -> OpTap:
     cls = type(layer)
     qualified = f"{cls.__module__}.{cls.__qualname__}"
+    if qualified == _QWEN35 and layer.is_linear:
+        return _GDN
     if qualified not in _ADAPTERS:
         raise ValueError(f"unsupported op-tap layer {qualified}; supported: {', '.join(_ADAPTERS)}")
     return _ADAPTERS[qualified]

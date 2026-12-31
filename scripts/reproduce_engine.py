@@ -15,6 +15,7 @@ from typing import Any
 from mbi.metrics import first_divergence, wilson_interval
 from mbi.microbench.paired import PairedLatency
 from mbi.store import read_run
+from mbi.sweep_report import markdown_label
 from mbi.types import Generation
 from scripts.result_sources import read_json, verify_source
 
@@ -24,6 +25,11 @@ _WORKER = "projection-schedules/tile32.jsonl.gz"
 _SCHEDULES = "projection-schedules/decode-schedules.json.gz"
 _COST = "projection-cost-m2-max-mlx-0.32.5.json.gz"
 _BATCH = 32
+_FAMILY_TRIALS = 16
+_FAMILY_MAX_TOKENS = 16
+_PAGED = "vllm_metal.paged_decode"
+_QMM = "vllm_metal.qmm_tile32"
+_INVARIANT_OPS = (_PAGED, _QMM)
 _ARMS = {
     "Stock": "stock",
     "Paged decode": "paged_decode",
@@ -362,11 +368,10 @@ def speculative_rows(runs: dict[str, Any]) -> list[str]:
     probes = range(8)
     batches = (1, len(probes))
     expected = {(batch, index) for batch in batches for index in probes}
-    operations = ["vllm_metal.paged_decode", "vllm_metal.qmm_tile32"]
 
     def cases(method: str) -> dict[tuple[int, int], dict[str, Any]]:
         run = runs[method]
-        if sorted(run["operations"]) != operations:
+        if tuple(sorted(run["operations"])) != _INVARIANT_OPS:
             raise ValueError(f"missing invariant worker bindings for {method}")
         records = run["cases"]
         by_key = {(r["batch"], r["index"]): r for r in records}
@@ -391,4 +396,63 @@ def speculative_rows(runs: dict[str, Any]) -> list[str]:
             accepted = sum(r["accepted"] for r in group)
             drafted = sum(r["drafted"] for r in group)
             rows.append(f"| {method} | {batch} | {exact}/{len(group)} | {accepted}/{drafted} |")
+    return rows
+
+
+def _family_rate(run: dict[str, Any], field: str) -> str:
+    """A null first-difference index means the entire sequence matched."""
+    indices = run.get(field)
+    if (
+        not isinstance(indices, list)
+        or len(indices) != _FAMILY_TRIALS
+        or any(
+            i is not None and (type(i) is not int or not 0 <= i < _FAMILY_MAX_TOKENS)
+            for i in indices
+        )
+    ):
+        raise ValueError(f"invalid {field} trials in family measurements")
+    return f"{indices.count(None)}/{len(indices)}"
+
+
+def _family_runs(root: Path) -> dict[str, dict[str, Any]]:
+    report = read_json(root / "families-m2-max.json")
+    corpus = verify_source(root.parent / "data/prompts.jsonl")
+    if hashlib.sha256(corpus).hexdigest() != report["prompts_sha256"]:
+        raise ValueError("family study corpus mismatch")
+    runs = {family["name"]: family for family in report["families"]}
+    if len(runs) != len(report["families"]) or len(runs) < 5:
+        raise ValueError("expected at least five distinct model families")
+    return runs
+
+
+def _family_columns(run: dict[str, Any], expected: tuple[str, ...]) -> list[str]:
+    if tuple(sorted(run["operations"])) != expected:
+        raise ValueError(f"unexpected worker bindings, expected {expected}")
+    fields = ["first_token", "first_score"]
+    if expected:
+        fields.append("solo_first_token")
+    return [_family_rate(run, field) for field in fields]
+
+
+def families(root: Path) -> list[str]:
+    """Separate batch stability within each worker from agreement on the solo answers."""
+    rows = []
+    for name, family in _family_runs(root).items():
+        columns = [markdown_label(name), *_family_columns(family["stock"], ())]
+        invariant = family["invariant"]
+        if "unsupported" in invariant:
+            columns.extend(("Unsupported", "—", "—"))
+        else:
+            columns.extend(_family_columns(invariant, _INVARIANT_OPS))
+        rows.append("| " + " | ".join(columns) + " |")
+    return rows
+
+
+def llama_subsets(root: Path) -> list[str]:
+    """Compare each individual replacement on the same Llama requests."""
+    runs = _family_runs(root)["Llama 3.2"]
+    rows = []
+    for name, op in (("Paged decode", _PAGED), ("QMM", _QMM)):
+        columns = _family_columns(runs[_ARMS[name]], (op,))
+        rows.append("| " + " | ".join([name, *columns]) + " |")
     return rows
