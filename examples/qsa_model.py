@@ -135,7 +135,7 @@ def _generate(
     attention: Callable[..., Any] | None = None,
     replay: dict[str, _Trace] | None = None,
 ) -> dict[str, _Trace]:
-    """Use fresh pages, identical weights and the same solo prefix in every arm."""
+    """Start from fresh pages and identical weights. Replay only when given a trace."""
     mx, torch = fixture.mx, fixture.torch
     mx.random.seed(seed)
     reference = build()
@@ -288,6 +288,30 @@ def _single_split_control(
     return attention(*inputs, host_query_ends=host_query_ends, **options)
 
 
+def _report_request(label: str, solo: _Trace, replay: _Trace, generated: _Trace) -> bool:
+    """Show both histories and require exact logits and expert sets on each."""
+    predictions, words = _agreement(solo.logits, replay.logits)
+    tokens, generated_words = _agreement(solo.logits, generated.logits)
+    changed, first = _route_diff(solo.experts, replay.experts)
+    downstream, _ = _route_diff(solo.experts, generated.experts)
+    steps = len(solo.logits)
+    sets = solo.experts.shape[0] * solo.experts.shape[1]
+    print(
+        f"{label} {predictions}/{steps:<9} {tokens}/{steps:<12} "
+        f"{words}/{solo.logits.size:<10} {changed}/{sets}"
+    )
+    if first:
+        print(f"  First changed replay set at {first}")
+    if predictions != steps:
+        left, right = solo.logits.argmax(-1), replay.logits.argmax(-1)
+        i = np.flatnonzero(left != right)[0]
+        print(f"  First changed prediction at step {i}: {left[i]} -> {right[i]}")
+    if tokens != steps:
+        moved = np.flatnonzero(solo.logits.argmax(-1) != generated.logits.argmax(-1))
+        print(f"  Changed generation steps {moved.tolist()}, {downstream}/{sets} changed sets")
+    return words == generated_words == solo.logits.size and not (changed or downstream)
+
+
 def _check(
     fixture: Any, model_type: type, args: Any, seed: int, *, fp16: bool, chunked: bool = False
 ) -> None:
@@ -310,29 +334,22 @@ def _check(
         ):
             raise SystemExit(f"The combined configuration changed the solo output for {name}")
 
-    print("QSA      Projections   Request    Exact tokens   Exact logits   Changed expert sets")
+    print(
+        "QSA      Projections   Request    Replay IDs  Generated IDs  Replay logits  "
+        "Changed replay sets"
+    )
     failed = []
     for isolated in (False, True):
         for callback in (None, request_attention):
-            batch = generate(solo=None, attention=callback, isolated=isolated, replay=references)
+            packed_run = partial(generate, solo=None, attention=callback, isolated=isolated)
+            batch = packed_run(replay=references)
+            generated = packed_run()
+            attention = "planned" if callback is not None else "native"
+            projections = "per request" if isolated else "packed"
             for name, solo in references.items():
-                other = batch[name]
-                tokens, words = _agreement(solo.logits, other.logits)
-                changed, first = _route_diff(solo.experts, other.experts)
-                attention = "planned" if callback is not None else "native"
-                projections = "per request" if isolated else "packed"
-                print(
-                    f"{attention:8} {projections:13} {name:10} "
-                    f"{tokens}/{len(solo.logits):<12} {words}/{solo.logits.size:<10} "
-                    f"{changed}/{solo.experts.shape[0] * solo.experts.shape[1]}"
-                )
-                if first:
-                    print(f"  First changed set at {first}")
-                if tokens != len(solo.logits):
-                    left, right = solo.logits.argmax(-1), other.logits.argmax(-1)
-                    i = np.flatnonzero(left != right)[0]
-                    print(f"  First changed prediction at step {i}: {left[i]} -> {right[i]}")
-                if callback is not None and isolated and (words != solo.logits.size or changed):
+                label = f"{attention:8} {projections:13} {name:10}"
+                exact = _report_request(label, solo, batch[name], generated[name])
+                if callback is not None and isolated and not exact:
                     failed.append(name)
             if chunked and isolated and callback is None:
                 one_split = partial(_single_split_control, fixture.paged_qsa_attention)
