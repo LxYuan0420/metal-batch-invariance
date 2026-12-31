@@ -334,6 +334,35 @@ Tracing a model does not enable invariant execution for it.
 
 The ordered JSON table records the activation dtype, exact byte equality and maximum absolute difference for each tap. `first_bitwise_op` can precede `first_op_above_tol`, for example when only the sign bit of zero changes. The sibling PNG plots the absolute difference along execution depth. The table identifies the earliest observed difference at a tap. Use the operator benchmarks to isolate a kernel. This command requires MLX-LM and matplotlib.
 
+### DeepSeek V2 operator trace
+
+Run from a checkout with the Metal extra and development dependencies for
+plotting. On an M2 Max with [DeepSeek Coder V2 Lite](reference/backend-support.md#compare-lm-studio-with-direct-mlx-lm),
+`p012` started with token 3474 alone and 185 in a batch of four.
+
+```sh
+mbi bisect --backend mlx-lm --model "$MODEL_DIR" --granularity op \
+  --prompt-index 12 --batch-size 4 --slot 0 --out runs/deepseek.json
+```
+
+The trace observes the direct query projection or both low-rank query
+projections and their norm. It also sees the compressed KV projection,
+its norm, the expanded KV projection, the attention readout, the expert
+selection in routed layers and the final MLP output.
+
+The first input norm matched. The first difference at the last prompt
+token was `layers.0.self_attn.q_proj` (maximum absolute gap 0.0078125).
+Layer 16 was the first of 26 routed layers where the selected experts
+changed. Expert 42 replaced 15. This locates observed differences, but
+does not prove which one changed the answer.
+
+The trace uses one right-padded forward. A separate check instrumented
+the normal cached generation path, which processes the last prompt token
+separately. At that token both paths agreed on the first differing
+projection and the first changed expert set. The cached projection gap
+was smaller (about 7.63e-6). Each path preserved its solo and
+batched first-token decisions before, during and after tracing.
+
 ## Success criteria
 
 On the 100-prompt set, greedy, batch 1 against batch 32 (slot 0), with the invariant mode on:

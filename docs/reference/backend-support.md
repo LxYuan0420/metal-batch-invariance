@@ -280,6 +280,49 @@ Use the model name advertised by your server. A host by itself selects `/v1/comp
 
 The run manifest records the destination and any server header or system fingerprint returned with completions. Its chip, packages and invariant settings describe the client process.
 
+### Compare LM Studio with direct MLX-LM
+
+On an M2 Max, the same 4-bit DeepSeek Coder V2 Lite checkpoint gave the
+following results. Each row compares the first 32 bundled prompts with
+**that engine's own solo answers**. Each target occupied position zero
+beside three other prompts. Both clients requested greedy decoding with
+an eight-token cap and seed zero.
+
+| Path | Target text matching solo | Target matching repeat at four | Whole group matching repeat at four |
+| --- | ---: | ---: | ---: |
+| LM Studio 0.3.18, MLX backend 0.19.7, four HTTP clients | 32/32 | 32/32 | 32/32 |
+| MLX-LM 0.32.2, MLX 0.32.5, batch of four | 28/32 | 32/32 | 32/32 |
+
+Both paths also repeated all 32 solo answers. **None of the solo texts
+matched across engines.** LM Studio returned text and token counts.
+HTTP concurrency does not show whether requests shared a physical batch.
+The endpoint exposed neither input token IDs nor the internal schedule.
+Direct MLX-LM used Transformers 5.26.0, which selected `TokenizersBackend`
+for the ByteLevel tokenizer. The comparison cannot isolate an engine effect.
+
+Set `MODEL_DIR` to the same local directory that LM Studio loads for
+`mlx-community/DeepSeek-Coder-V2-Lite-Instruct-4bit-mlx`. The two weight
+shards had SHA-256 prefixes `c214f2581fd1` and `7b3da7cd54c7`, in file
+order. With the local server listening on loopback port 1234, run from
+a checkout with the Metal extra installed.
+
+```sh
+lms load mlx-community/DeepSeek-Coder-V2-Lite-Instruct-4bit-mlx --exact \
+  --identifier mbi-deepseek --context-length 1024 --ttl 600 -y
+mbi run --backend http --model mbi-deepseek \
+  --base-url http://127.0.0.1:1234/v1 --http-mode text \
+  --limit 32 --batch-sizes 1,4 --slots 0 --max-tokens 8 --repeat-control 1 \
+  --out runs/served.jsonl --report runs/served.md
+lms unload mbi-deepseek
+mbi run --backend mlx-lm --model "$MODEL_DIR" \
+  --limit 32 --batch-sizes 1,4 --slots 0 --max-tokens 8 --repeat-control 1 \
+  --out runs/direct.jsonl --report runs/direct.md
+```
+
+On direct MLX-LM, both text and token IDs changed on `p000`, `p010`,
+`p012` and `p016`. To [trace the first-token change on p012](../SPEC.md#deepseek-v2-operator-trace),
+use the direct model directory. The HTTP response alone cannot locate it.
+
 ### Check parallel llama.cpp slots
 
 With `llama-server` on PATH and a local GGUF file, run this from the
