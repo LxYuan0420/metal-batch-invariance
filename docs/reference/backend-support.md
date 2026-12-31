@@ -20,7 +20,19 @@ base package still reads recordings from older versions without MLX.
 The fixed projection and decode kernels require the safe-math compiler
 option. MLX 0.31.0 rejects it. MLX 0.32.0 and 0.32.3 accept the option
 but round some [quantized partial sums](../explanation/rca-quantized-matmul.md#why-the-mlx-version-matters)
-early. The exact affine tests passed on 0.32.4 and 0.32.5 on an M2 Max.
+early. The exact affine tests passed on 0.32.4, 0.32.5 and 0.33.0 on an M2 Max.
+
+The nightly workflow tests those three releases on macOS 15. It also
+builds MLX `main` with its Metal kernels on macOS 26 to catch changes
+before the next release. Each job checks the loaded revision and runs
+the bitwise tests for quantized and dense projections, sampling and
+paged decode. These checks do not cover full model generation.
+
+Run `gh workflow run nightly-properties.yml` to repeat the matrix.
+The job summary shows the loaded revision and whether the tests ran.
+Only a scheduled test failure on MLX `main` opens a tracking issue.
+Build failures appear in the workflow. Check the release jobs before
+attributing a failure to MLX.
 
 ## Model families on vLLM-Metal
 

@@ -21,6 +21,97 @@ jobs:
       - run: uv sync --frozen --group dev
       - run: uv run pytest -m hypothesis --hypothesis-profile=mbi-nightly
 
+  mlx:
+    name: Metal kernels / MLX ${{ matrix.mlx }}
+    runs-on: ${{ matrix.mlx == 'main' && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        mlx: ["0.32.4", "0.32.5", "0.33.0", "main"]
+    env:
+      MBI_REQUIRE_METAL: '1'
+      MLX_REF: ${{ matrix.mlx }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - run: uv sync --frozen --group dev --python 3.12
+      - name: Install released wheels
+        if: matrix.mlx != 'main'
+        run: |
+          uv pip install --only-binary :all: "mlx==$MLX_REF" "mlx-metal==$MLX_REF"
+      - uses: actions/checkout@v4
+        if: matrix.mlx == 'main'
+        with:
+          repository: ml-explore/mlx
+          ref: main
+          path: mlx-source
+          persist-credentials: false
+      - name: Build MLX and Metal kernels together
+        if: matrix.mlx == 'main'
+        env:
+          CMAKE_ARGS: -DMLX_BUILD_METAL=ON -DMLX_METAL_JIT=OFF
+        run: uv pip install --no-cache --no-deps ./mlx-source
+      - name: Verify the loaded MLX revision
+        run: |
+          version=$(.venv/bin/python -c 'import mlx.core as mx; print(mx.__version__)')
+          printf 'MLX %s on macOS %s\n\n' "$version" "$(sw_vers -productVersion)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$MLX_REF" == main ]]; then
+            sha=$(git -C mlx-source rev-parse --short HEAD)
+            [[ "$version" == *+"$sha" ]]
+          else
+            [[ "$version" == "$MLX_REF" ]]
+          fi
+      - name: Check bitwise results
+        id: kernels
+        run: |
+          .venv/bin/python -m pytest -m metal -ra \
+            tests/test_qmm_invariant.py tests/test_locked_matmul.py \
+            tests/test_sampling_invariant.py tests/test_paged_decode_invariant.py
+      - name: Summarize the check
+        if: always()
+        env:
+          OUTCOME: ${{ steps.kernels.outcome }}
+          STATUS: ${{ job.status }}
+        run: |
+          printf 'MLX %s — %s (tests %s)\n' "$MLX_REF" "$STATUS" "${OUTCOME:-not run}" >> "$GITHUB_STEP_SUMMARY"
+
+  report-mlx-main:
+    needs: mlx
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: nightly-mlx-main-issue
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Track a failed MLX main bitwise check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          attempt="actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          result=$(gh api --paginate "$repo/$attempt/jobs?per_page=100" --jq '
+            .jobs[] | select(.name == "Metal kernels / MLX main" and .conclusion == "failure")
+            | .steps[]? | select(.name == "Check bitwise results") | .conclusion')
+          [[ "$result" == failure ]] || exit 0
+
+          title="Nightly bitwise tests failed on MLX main"
+          existing=$(gh api --paginate "$repo/issues?state=open&per_page=100" |
+            jq -r --arg title "$title" '.[] | select(.title == $title and .pull_request == null) | .number')
+          [[ -z "$existing" ]] || exit 0
+
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/$attempt"
+          gh api "$repo/issues" -f title="$title" --jq .html_url \
+            -f body="The MLX main bitwise suite failed in [this run]($run). Check the failing test and compare it with the released MLX versions in the same run."
+
   cache-pages:
     runs-on: macos-15
     timeout-minutes: 10
