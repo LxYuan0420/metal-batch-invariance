@@ -1,7 +1,7 @@
 """Check solo shapes and compare a real cached Qwen2 decode with one uncached pass."""
 
 import importlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from contextlib import closing
 from copy import deepcopy
 from typing import Any
@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 from mbi.backends.mlx_lm import PREFILL_STEP_SIZE, generation_steps
 from mbi.invariant.ops import ProjectionPlan
-from mbi.metal_probe import metal_status
 from mbi.rl.forward import _attention, _project, teacher_scores
 from mbi.types import Sampling
 
@@ -56,33 +55,6 @@ def test_replay_preserves_row_order_and_causal_prefixes(prefix: int) -> None:
     visible = _attention(np, uniform, prefix, causal, x, x, x, 1.0)
     expected = np.stack([x[:, :, :i].mean(axis=2) for i in range(1, width + 1)], axis=2)
     np.testing.assert_array_equal(visible, expected)
-
-
-@pytest.fixture
-def tiny_qwen() -> Iterator[Any]:
-    """Build a trainable Qwen2 and isolate the random state used during quantization."""
-    available, reason = metal_status()
-    if not available:
-        pytest.skip(reason)
-    mx = importlib.import_module("mlx.core")
-    qwen = importlib.import_module("mlx_lm.models.qwen2")
-    args = qwen.ModelArgs(
-        model_type="qwen2",
-        hidden_size=128,
-        intermediate_size=256,
-        num_hidden_layers=2,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        rms_norm_eps=1e-6,
-        vocab_size=128,
-        tie_word_embeddings=True,
-    )
-    high, low = mx.random.state[0].tolist()
-    try:
-        mx.random.seed(257)
-        yield qwen.Model(args)
-    finally:
-        mx.random.seed((high << 32) | low)
 
 
 def _snapshot(master: Any) -> Any:
