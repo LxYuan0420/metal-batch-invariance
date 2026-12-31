@@ -29,12 +29,12 @@ help shows which options take values and lists the available choices.
 
 | Public command and positional arguments | Required options | Optional options |
 | --- | --- | --- |
-| `run` | `--out` | `--backend`, `--model`, `--quantization`, `--prompts`, `--batch-sizes`, `--max-num-seqs`, `--slots`, `--max-tokens`, `--top-logprobs`, `--seed`, `--limit`, `--repeat-control`, `--diverge-at`, `--report`, `--ops` |
+| `run` | `--out` | `--backend`, `--model`, `--quantization`, `--prompts`, `--batch-sizes`, `--max-num-seqs`, `--slots`, `--max-tokens`, `--top-logprobs`, `--seed`, `--limit` or `--target`, `--repeat-control`, `--diverge-at`, `--report`, `--ops` |
 | `replay RUN` | `--out` | `--prompts` |
 | `sweep CONFIG` | `--out` | — |
 | `sweep-report DIRECTORY` | — | — |
-| `report RUN` | `--report` | `--json`, `--plots` |
-| `compare REFERENCE CANDIDATE` | `--report` | `--against-solo`, `--json`, `--plots` |
+| `report RUN` | `--report` | `--json`, `--plots`, `--require-identical`, `--require-identical-scores`, `--require-repeatable` |
+| `compare REFERENCE CANDIDATE` | `--report` | `--against-solo`, `--text`, `--json`, `--plots`, `--require-identical`, `--require-identical-scores` |
 
 | Provisional measurement command | Required options | Optional options |
 | --- | --- | --- |

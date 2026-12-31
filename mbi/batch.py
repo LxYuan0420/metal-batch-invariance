@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from mbi.types import Prompt
+from mbi.types import Generation, Prompt
 
 
 def parse_batch_sizes(text: str) -> tuple[int, ...]:
@@ -77,14 +77,39 @@ def plan_batches(
     slot_spec: str,
     limit: int | None,
     repeat_control: int,
-) -> tuple[tuple[int, tuple[int, ...]], ...]:
-    """Resolve all physical placements before selecting model operations or generating."""
+    target_id: str | None = None,
+) -> tuple[Sequence[Prompt], tuple[tuple[int, tuple[int, ...]], ...]]:
+    """Select targets without changing the corpus used to fill their batches."""
     if repeat_control < 0:
         raise ValueError("repeat_control must be nonnegative")
     validate_limit(limit)
     sizes = validate_batch_sizes(batch_sizes)
     check_prompt_count(prompts, max(sizes))
-    return tuple((size, slots_for(slot_spec, size)) for size in sizes)
+    placements = tuple((size, slots_for(slot_spec, size)) for size in sizes)
+    if target_id is None:
+        return prompts if limit is None else prompts[:limit], placements
+    if limit is not None:
+        raise ValueError("--target and --limit cannot be combined")
+    for prompt in prompts:
+        if prompt.prompt_id == target_id:
+            return (prompt,), placements
+    raise ValueError(f"unknown target prompt ID {target_id!r}")
+
+
+def complete_placements(
+    rows: Sequence[Generation],
+    prompt_count: int,
+    shapes: set[tuple[int, int]],
+    *,
+    first_index: int = 0,
+) -> bool:
+    """Require one row for each requested prompt, batch size and slot."""
+    if not rows or len(rows) != prompt_count * len(shapes):
+        return False
+    indices = range(first_index, first_index + prompt_count)
+    return {(r.prompt_index, r.batch_size, r.slot) for r in rows} == {
+        (index, *shape) for index in indices for shape in shapes
+    }
 
 
 def assemble_batch(

@@ -1,5 +1,6 @@
 import gzip
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,7 @@ def test_reads_golden_v1_0_and_v1_1_fixtures_and_reports(tmp_path: Path) -> None
     assert m0.notes == ()
     assert m0.engine is None
     assert m0.fake is None
+    assert m0.target_id is None
     assert len(r0) == 6
 
     m1, r1 = read_run(V1_1)
@@ -69,6 +71,59 @@ def test_reads_golden_v1_0_and_v1_1_fixtures_and_reports(tmp_path: Path) -> None
         payload = json.loads(doc.read_text(encoding="utf-8"))
         assert payload["summary"]["n_pairs"] > 0
         assert payload["summary"]["pct_identical"] == expected_pct
+
+
+def test_target_id_round_trips_literally_and_is_omitted_when_unset(tmp_path: Path) -> None:
+    path = tmp_path / "run.jsonl"
+    source, rows = read_run(V1_1)
+    target = " 001 "
+    manifest = collect_manifest(
+        backend="fake",
+        model=source.model,
+        quantization=source.quantization,
+        batch_sizes=(1,),
+        slots="0",
+        limit=None,
+        sampling=source.sampling,
+        prompt_count=1,
+        prompts_sha256=source.prompts_sha256,
+        target_id=target,
+    )
+    record = replace(rows[1], prompt_id=target)
+    write_run(path, manifest, (record,))
+    assert read_run(path) == (manifest, (record,))
+    assert manifest.target_id == target
+    with pytest.raises(ValueError, match="manifest target_id"):
+        write_run(path, manifest, rows)
+    _rewrite_manifest(path, path, target_id="other")
+    with pytest.raises(ValueError, match="manifest target_id"):
+        read_run(path)
+    write_run(path, replace(manifest, target_id=None), (record,))
+    assert "target_id" not in json.loads(path.read_text().splitlines()[0])
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"schema_version": "1.5"},
+        {"target_id": ""},
+        {"target_id": 1},
+        {"limit": 1},
+        {"prompt_count": 2},
+    ],
+)
+def test_rejects_invalid_target_selection(tmp_path: Path, change: dict[str, object]) -> None:
+    path = tmp_path / "invalid.jsonl"
+    header = {
+        "schema_version": "1.6",
+        "invariant": {"enabled": False, "swapped_ops": []},
+        "target_id": "p001",
+        "prompt_count": 1,
+        "limit": None,
+    }
+    _rewrite_manifest(V1_1, path, **(header | change))
+    with pytest.raises(ValueError, match="target_id"):
+        read_run(path)
 
 
 def test_gzip_detection_uses_contents_and_writes_stay_plain(tmp_path: Path) -> None:
@@ -146,7 +201,7 @@ def test_compare_rejects_invalid_numbers_before_writing_reports(
     [
         (2, "major version 2 is not supported"),
         ("2.0", "major version 2 is not supported"),
-        ("1.6", "minor version 6 is newer than supported"),
+        ("1.7", "minor version 7 is newer than supported"),
         ("0.9", "invalid schema_version"),
         (True, "invalid schema_version"),
     ],

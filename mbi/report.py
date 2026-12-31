@@ -78,6 +78,23 @@ def repeat_cells(row: RepeatControlSummary) -> str:
     return f"{format_rate_ci(row.matches, row.trials)} | {target}"
 
 
+def _repeat_table(rows: Sequence[RepeatControlSummary]) -> list[str]:
+    lines = [
+        "## Repeat control",
+        "",
+        "| Run | Batch | Slot | Whole batch | Target | Note |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in rows:
+        note = "non-deterministic repeat" if row.matches < row.trials else ""
+        if note and row.target_matches == row.trials:
+            note = "only neighboring rows changed"
+        lines.append(
+            f"| {row.run} | {row.batch_size} | {row.slot} | {repeat_cells(row)} | {note} |"
+        )
+    return [*lines, ""]
+
+
 def render_markdown(
     summary: Summary,
     pairs: Sequence[PairMetric],
@@ -95,6 +112,10 @@ def render_markdown(
         lines.append(f"- Backend: `{manifest.backend}`")
         lines.append(f"- Model: `{manifest.model}`")
         if candidate_manifest is None:
+            if manifest.target_id is not None:
+                literal = json.dumps(manifest.target_id, ensure_ascii=False)[1:-1]
+                target = literal.replace("`", r"\u0060")
+                lines.append(f"- Target: `{target}`")
             if manifest.invariant.swapped_ops:
                 lines.append(f"- Operations: {', '.join(manifest.invariant.swapped_ops)}")
         elif manifest.invariant.swapped_ops or candidate_manifest.invariant.swapped_ops:
@@ -113,6 +134,10 @@ def render_markdown(
         lines.append("- Equality compares returned token pieces.")
     if any(item is not None and item.http is not None for item in (manifest, candidate_manifest)):
         lines.append("- HTTP batch size and slot describe concurrent client requests.")
+    if not pairs and repeat_rows and candidate_manifest is None:
+        lines.append("- No solo comparison.")
+        lines.extend(f"- Warning: {warning}" for warning in warnings_list)
+        return "\n".join([*lines, "", *_repeat_table(repeat_rows)])
     lines.append(f"- Pairs: {summary.n_pairs}")
     lines.append(f"- Unique prompts: {summary.n_unique_prompts}")
     lines.append(_identical_line(summary))
@@ -173,18 +198,7 @@ def render_markdown(
             )
         lines.append("")
     if repeat_rows:
-        lines.append("## Repeat control")
-        lines.append("")
-        lines.append("| Run | Batch | Slot | Whole batch | Target | Note |")
-        lines.append("| --- | --- | --- | --- | --- | --- |")
-        for row in repeat_rows:
-            note = "non-deterministic repeat" if row.matches < row.trials else ""
-            if row.matches < row.trials and row.target_matches == row.trials:
-                note = "only neighboring rows changed"
-            lines.append(
-                f"| {row.run} | {row.batch_size} | {row.slot} | {repeat_cells(row)} | {note} |"
-            )
-        lines.append("")
+        lines.extend(_repeat_table(repeat_rows))
     lines.append("## Divergence histogram")
     lines.append("")
     if basis == "text":
@@ -304,6 +318,8 @@ def render_json(
             for pair in pairs
         ],
     }
+    if candidate_manifest is None and manifest is not None and manifest.target_id is not None:
+        payload["target_id"] = manifest.target_id
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 

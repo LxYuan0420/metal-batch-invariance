@@ -22,7 +22,7 @@ _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
 SCHEMA_MAJOR = 1
-SCHEMA_MINOR = 5
+SCHEMA_MINOR = 6
 SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
 
 
@@ -131,6 +131,7 @@ class RunManifest:
     repeat_control: int = 0
     invariant: InvariantManifest = InvariantManifest()
     http: HttpManifest | None = None
+    target_id: str | None = None
 
     def package(self, name: str) -> PackageRevision | None:
         for key, revision in self.packages:
@@ -154,6 +155,7 @@ def collect_manifest(
     engine: EngineManifest | None = None,
     fake: FakeManifest | None = None,
     repeat_control: int = 0,
+    target_id: str | None = None,
 ) -> RunManifest:
     if not batch_sizes or any(size < 1 for size in batch_sizes):
         raise ValueError("batch sizes must be positive")
@@ -186,6 +188,7 @@ def collect_manifest(
         fake=fake,
         repeat_control=repeat_control,
         invariant=InvariantManifest(*invariant.snapshot()),
+        target_id=target_id,
     )
 
 

@@ -8,7 +8,7 @@ from mbi.cli import main
 from mbi.manifest import SCHEMA_VERSION, HttpManifest
 from mbi.prompts import build_prompts, dumps_prompts
 from mbi.store import read_run, write_run
-from mbi.types import HttpCompletion
+from mbi.types import HttpCompletion, RepeatControl
 
 
 def test_run_requires_a_readable_nonempty_prompt_file(
@@ -23,17 +23,98 @@ def test_run_requires_a_readable_nonempty_prompt_file(
     assert not out.exists()
 
 
-def test_invalid_slot_precedes_mlx_model_selection(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        (["--batch-sizes", "1,4", "--slots", "4"], "slot out of range"),
+        (["--target", "missing"], "unknown target prompt ID"),
+        (["--target", "p001", "--limit", "2"], "--target and --limit"),
+    ],
+)
+def test_invalid_placement_precedes_mlx_model_selection(
+    options: list[str],
+    reason: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def unexpected_open(*args: object, **kwargs: object) -> None:
         pytest.fail("opening the backend can load the checkpoint when --ops is set")
 
     monkeypatch.setattr("mbi.cli.open_backend", unexpected_open)
     args = ["run", "--backend", "mlx-lm", "--model", "local", "--ops", "matmul"]
-    args += ["--batch-sizes", "1,4", "--slots", "4", "--out", str(tmp_path / "out.jsonl")]
-    assert main(args) == 2
-    assert "slot out of range" in capsys.readouterr().err
+    assert main([*args, *options, "--out", str(tmp_path / "out.jsonl")]) == 2
+    assert reason in capsys.readouterr().err
+
+
+def test_single_target_repeats_preserve_neighbors_on_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mbi.backends.fake import FakeBackend
+    from mbi.types import Completion, Sampling
+
+    prompts = build_prompts(5)
+    path, out, replay = (tmp_path / name for name in ("prompts.jsonl", "one.jsonl", "copy.jsonl"))
+    path.write_text(dumps_prompts(prompts), encoding="utf-8")
+    batches: list[list[str]] = []
+    generate = FakeBackend.generate
+
+    def capture(
+        self: FakeBackend, prompts: list[str], *, sampling: Sampling
+    ) -> tuple[Completion, ...]:
+        batches.append(prompts.copy())
+        return generate(self, prompts, sampling=sampling)
+
+    monkeypatch.setattr(FakeBackend, "generate", capture)
+    run = ["run", "--prompts", str(path), "--target", "p004", "--batch-sizes", "4"]
+    assert main([*run, "--slots", "mid", "--repeat-control", "2", "--out", str(out)]) == 0
+    assert main(["replay", str(out), "--prompts", str(path), "--out", str(replay)]) == 0
+    assert batches == [[prompts[i].text for i in (0, 1, 4, 2)]] * 6
+    for source in (out, replay):
+        manifest, (row,) = read_run(source)
+        assert manifest.target_id == row.prompt_id == "p004"
+        assert manifest.prompt_count == 1 and row.prompt_index == 4
+        assert row.repeat_control == RepeatControl(2, 2, 2)
+
+
+def test_repeat_gate_distinguishes_missing_target_and_filler_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "single.jsonl"
+    report = tmp_path / "repeats.md"
+    run = ["run", "--batch-sizes", "4", "--slots", "0", "--target", "p003"]
+    assert main([*run, "--repeat-control", "2", "--out", str(source)]) == 0
+    data = tmp_path / "repeats.json"
+    check = [
+        "report",
+        str(source),
+        "--report",
+        str(report),
+        "--json",
+        str(data),
+        "--require-repeatable",
+    ]
+    assert main([*check, "target"]) == 0
+    assert main([*check, "batch"]) == 0
+    assert "- Target: `p003`" in report.read_text() and "## Pairs" not in report.read_text()
+    assert json.loads(data.read_text())["target_id"] == "p003"
+    manifest, (row,) = read_run(source)
+    write_run(source, manifest, (replace(row, repeat_control=RepeatControl(1, 2, 2)),))
+    assert main([*check, "target"]) == 0
+    assert main([*check, "batch"]) == 3
+    assert "Identical batch repeats: 1/2" in capsys.readouterr().err
+    write_run(source, manifest, (replace(row, repeat_control=RepeatControl(1, 2, 1)),))
+    assert main([*check, "target"]) == 3
+    assert "Identical target repeats: 1/2" in capsys.readouterr().err
+    for control in (RepeatControl(2, 2), None):
+        header = manifest if control else replace(manifest, repeat_control=0)
+        write_run(source, header, (replace(row, repeat_control=control),))
+        assert main([*check, "target"]) == 3
+        hint = "--require-repeatable batch" if control else "--repeat-control 1"
+        assert hint in capsys.readouterr().err
+    write_run(source, replace(manifest, slots="0,last"), (row,))
+    assert main([*check, "batch"]) == 3
+    assert "Missing or duplicate placements" in capsys.readouterr().err
 
 
 def test_run_writes_a_diverging_sweep(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

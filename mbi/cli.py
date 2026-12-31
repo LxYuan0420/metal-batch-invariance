@@ -22,7 +22,13 @@ from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
-from mbi.batch import assemble_batch, parse_batch_sizes, plan_batches
+from mbi.batch import (
+    assemble_batch,
+    complete_placements,
+    parse_batch_sizes,
+    plan_batches,
+    slots_for,
+)
 from mbi.bisect import FakeLayerSource, LayerActivation, compare_ops, first_diverging_layer
 from mbi.hooks import capture_mlx_prefill
 from mbi.invariant.ops import parse_ops
@@ -96,6 +102,10 @@ def _parser() -> argparse.ArgumentParser:
         help="positive cap on target prompts. Other prompts may still be sent as fillers.",
     )
     run.add_argument(
+        "--target",
+        help="measure one prompt ID with its original batch neighbors instead of --limit",
+    )
+    run.add_argument(
         "--repeat-control",
         type=int,
         default=0,
@@ -138,6 +148,11 @@ def _parser() -> argparse.ArgumentParser:
     heatmap.add_argument("directory", type=Path)
     report = sub.add_parser("report", help="compare batch sizes inside one run")
     report.add_argument("run", type=Path)
+    report.add_argument(
+        "--require-repeatable",
+        choices=("target", "batch"),
+        help=f"exit {_SEQUENCE_CHECK_FAILED} for missing or unequal repeats in the chosen scope",
+    )
     compare = sub.add_parser("compare", help="compare two run files")
     compare.add_argument("reference", type=Path)
     compare.add_argument("candidate", type=Path)
@@ -340,7 +355,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
     requested = _requested_ops(args)
     corpus = PromptCorpus.read(prompts)
-    plan_batches(corpus.rows, sizes, args.slots, args.limit, args.repeat_control)
+    plan_batches(corpus.rows, sizes, args.slots, args.limit, args.repeat_control, args.target)
     backend = open_backend(
         args.backend,
         model=model,
@@ -363,6 +378,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             slot_spec=str(args.slots),
             sampling=sampling,
             limit=args.limit,
+            target_id=args.target,
             repeat_control=args.repeat_control,
         )
     print(f"wrote {len(records)} generations to {out}")
@@ -825,6 +841,42 @@ def _bisect_ops(
     return 0
 
 
+def _repeat_status(manifest: RunManifest, records: tuple[Generation, ...], scope: str) -> int:
+    """Require repeat evidence for every placement, even in a batch-only run."""
+    shapes = {(b, slot) for b in manifest.batch_sizes for slot in slots_for(manifest.slots, b)}
+    first = records[0].prompt_index if records and manifest.target_id is not None else 0
+    if not complete_placements(records, manifest.prompt_count, shapes, first_index=first):
+        print("Repeat check failed. Missing or duplicate placements.", file=sys.stderr)
+        return _SEQUENCE_CHECK_FAILED
+    matches = 0
+    for row in records:
+        control = row.repeat_control
+        count = None
+        if control is not None:
+            count = control.matches if scope == "batch" else control.target_matches
+        if count is None:
+            hint = (
+                "Run with --repeat-control 1 or more."
+                if control is None
+                else "This file has only whole-batch counts. Use --require-repeatable batch."
+            )
+            print(
+                f"Missing {scope} repeat counts for {row.prompt_id} at batch {row.batch_size}, "
+                f"slot {row.slot}. {hint}",
+                file=sys.stderr,
+            )
+            return _SEQUENCE_CHECK_FAILED
+        matches += count
+    total = manifest.repeat_control * len(records)
+    if matches != total:
+        print(
+            f"Repeat check failed. Identical {scope} repeats: {matches}/{total}.", file=sys.stderr
+        )
+        return _SEQUENCE_CHECK_FAILED
+    print(f"Identical {scope} repeats: {matches}/{total}.")
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     manifest, records = read_run(Path(args.run))
     pairs = compare_to_reference(records)
@@ -837,6 +889,10 @@ def _cmd_report(args: argparse.Namespace) -> int:
         document=args.json,
         plots=args.plots,
     )
+    if args.require_repeatable:
+        status = _repeat_status(manifest, records, args.require_repeatable)
+        if status:
+            return status
     if args.require_identical or args.require_identical_scores:
         selected = sum(row.batch_size != 1 for row in records)
         return _agreement_status(summary, selected, require_scores=args.require_identical_scores)
@@ -950,7 +1006,9 @@ def _emit(
     identical = summary.n_identical
     total = summary.n_pairs
     if not total:
-        if candidate_manifest is None:
+        if candidate_manifest is None and manifest.repeat_control:
+            print(f"No solo comparison. See {report} for repeat counts.")
+        elif candidate_manifest is None:
             print("No comparison pairs. Include solo and batched runs with --batch-sizes 1,8.")
         else:
             print("No comparison pairs. Check that the runs share prompts and compatible slots.")

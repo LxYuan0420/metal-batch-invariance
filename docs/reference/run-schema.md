@@ -21,14 +21,14 @@ token IDs and batch sizes reject decimals, quoted numbers and booleans.
 
 ## Schema versioning
 
-The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.5"`.
+The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.6"`.
 
 Reader rules in `mbi/store.py`:
 
 - **Legacy integer `1` and `"1.0"`:** accepted as minor `0` of major `1` (normalized to `"1.0"`). Missing optional fields (`notes`, `engine`, `fake`) default cleanly (`notes` defaults to `["partial_kl=unavailable"]` for `mlx-lm`, else `[]`; `engine` and `fake` default to `null`).
-- **Versions `"1.1"` through `"1.5"`** are accepted.
+- **Versions `"1.1"` through `"1.6"`** are accepted.
 - **Unknown major version (for example `2`, `"2.0"`):** rejected with `ValueError`.
-- **Newer minor version on major `1` (for example `"1.6"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
+- **Newer minor version on major `1` (for example `"1.7"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
 - **Malformed values (`bool`, `float`, `0`, negative, non-numeric strings):** rejected with `ValueError`.
 
 ## Manifest record (`record_type = "manifest"`)
@@ -36,7 +36,7 @@ Reader rules in `mbi/store.py`:
 | Field | Type | Since | Description |
 | --- | --- | --- | --- |
 | `record_type` | `"manifest"` | 1.0 | Discriminator for line 1. |
-| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.5"` for new runs). |
+| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.6"` for new runs). |
 | `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
 | `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
 | `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`, `"http"`). |
@@ -45,6 +45,7 @@ Reader rules in `mbi/store.py`:
 | `batch_sizes` | `list[int]` | 1.0 | Nonempty list of unique positive integers in execution order. |
 | `slots` | `string` | 1.0 | Slot specification (for example `"0,mid,last"`). |
 | `limit` | `int \| null` | 1.0 | Optional positive cap on target prompts. Fillers can come from anywhere in the file. |
+| `target_id` | `string` (optional) | 1.6 | Exact nonempty `prompt_id` of one target. Requires `limit: null` and `prompt_count: 1`. Writers omit this field when no ID is selected. |
 | `sampling` | `object` | 1.0 | Greedy decoding parameters (`temperature`, `max_tokens`, `top_logprobs`, `seed`). |
 | `prompt_seed` | `int` | 1.0 | LCG seed for the canonical prompt generator. |
 | `prompt_count` | `int` | 1.0 | Number of target prompts measured. |
@@ -136,7 +137,7 @@ stock sampling. See [projection comparisons](invariant-mode.md#compare-projectio
 
 HTTP replay restores the response mode and requires an explicit `--base-url` to select the prompt destination.
 
-`mbi replay RUN.jsonl --out NEW.jsonl [--prompts PATH]` rebuilds `backend`, `model`, `quantization`, `sampling`, `batch_sizes`, `slots`, `limit`, `fake` settings (for `fake`), and `max_num_seqs` (for `vllm-metal`) from line 1 of `RUN.jsonl`:
+`mbi replay RUN.jsonl --out NEW.jsonl [--prompts PATH]` rebuilds `backend`, `model`, `quantization`, `sampling`, `batch_sizes`, `slots`, `limit`, `target_id`, `fake` settings (for `fake`), and `max_num_seqs` (for `vllm-metal`) from line 1 of `RUN.jsonl`:
 
 1. Rejects `RUN.jsonl` and `--out` pointing to the same file (including relative aliases, symlinks, and hard links).
 2. Validates `schema_version` before parsing the rest of the manifest.

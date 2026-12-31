@@ -38,6 +38,34 @@ disagree. The table requires all four answers on the same comparison basis
 with matching prompt checksums and token limits. It omits incomplete targets
 and is unavailable with `--against-solo`.
 
+## Repeat one prompt with the same neighbors
+
+Use the prompt ID from your report. The following example makes one call
+and seven more with the same inputs. It needs the same worker setup and
+model snapshot as your original run. Keep the engine capacity, sampling,
+batch size, slot and prompt corpus unchanged.
+
+```sh
+mbi run --backend vllm-metal --model "$MODEL" --target p003 \
+  --batch-sizes 32 --slots 0 --max-tokens 64 --repeat-control 7 \
+  --out runs/p003.jsonl
+mbi report runs/p003.jsonl --require-repeatable target --report runs/p003.md
+```
+
+`--target` selects one ID from the full prompt file. Its original index
+still determines the neighbors, including wraparound. Use the same
+`--prompts` path for a custom corpus. Replay restores the selection and
+checks the entire file. Choose either `--target` or `--limit`.
+The Markdown report names the target and the JSON report records it in
+`target_id`, even when the run contains only one batch size.
+
+`target` checks the selected output against the first call, including the
+recorded scores. Use `--require-repeatable batch` to include all neighbors.
+Both work without a solo row and return 3 if any requested repeat differs
+or the evidence is incomplete. Older files may have whole-batch counts
+only. These checks compare repeats within a run. Use `mbi compare` to
+check a new run against the earlier one.
+
 ## Use the report in a regression test
 
 ```sh

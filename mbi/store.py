@@ -39,12 +39,14 @@ def same_path(left: Path, right: Path) -> bool:
     )
 
 
-def _check_http_evidence(manifest: RunManifest, records: Sequence[Generation]) -> None:
+def _check_evidence(manifest: RunManifest, records: Sequence[Generation]) -> None:
     http = manifest.http
     required_basis = {"token-ids": "token_ids", "text": "text"}.get(http.mode) if http else None
     if (manifest.backend == "http") != (manifest.http is not None):
         raise ValueError("HTTP backend and manifest settings disagree")
     for row in records:
+        if manifest.target_id is not None and row.prompt_id != manifest.target_id:
+            raise ValueError("generation prompt ID differs from the manifest target_id")
         if isinstance(row.completion, HttpCompletion) != (manifest.http is not None):
             raise ValueError("HTTP output evidence and the run manifest disagree")
         if required_basis is not None and row.completion.comparison_basis != required_basis:
@@ -52,7 +54,7 @@ def _check_http_evidence(manifest: RunManifest, records: Sequence[Generation]) -
 
 
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
-    _check_http_evidence(manifest, records)
+    _check_evidence(manifest, records)
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as tmp:
         temp_path = Path(tmp) / "run.jsonl"
@@ -111,7 +113,7 @@ def _parse_run(text: str, path: Path | str) -> tuple[RunManifest, tuple[Generati
             raise ValueError(f"{path}:{line_no} has record_type {kind!r}")
     if manifest is None:
         raise ValueError(f"{path} has no manifest")
-    _check_http_evidence(manifest, records)
+    _check_evidence(manifest, records)
     if any(
         (row.repeat_control.trials if row.repeat_control else 0) != manifest.repeat_control
         for row in records
@@ -132,6 +134,7 @@ def _manifest_json(manifest: RunManifest) -> dict[str, object]:
         "batch_sizes": list(manifest.batch_sizes),
         "slots": manifest.slots,
         "limit": manifest.limit,
+        **({"target_id": manifest.target_id} if manifest.target_id is not None else {}),
         "repeat_control": manifest.repeat_control,
         "invariant": asdict(manifest.invariant),
         "sampling": {
@@ -223,6 +226,16 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
     slots = _required(raw, "slots")
     if not isinstance(slots, str):
         raise ValueError("slots must be a string")
+    limit = validate_limit(_required(raw, "limit"))
+    prompt_count = _as_int(_required(raw, "prompt_count"), "prompt_count")
+    target_id = raw.get("target_id")
+    if target_id is not None:
+        if parse_schema_version(schema_version) < (1, 6):
+            raise ValueError("target_id requires schema 1.6 or later")
+        if not isinstance(target_id, str) or not target_id:
+            raise ValueError("target_id must be a nonempty string")
+        if limit is not None or prompt_count != 1:
+            raise ValueError("target_id requires a null limit and prompt_count of 1")
     # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
     notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
     if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
@@ -236,7 +249,8 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
         quantization=None if raw["quantization"] is None else str(raw["quantization"]),
         batch_sizes=validate_batch_sizes(_as_list(raw, "batch_sizes")),
         slots=slots,
-        limit=validate_limit(_required(raw, "limit")),
+        limit=limit,
+        target_id=target_id,
         sampling=Sampling(
             temperature=_as_float(sampling_raw["temperature"], "temperature"),
             max_tokens=_as_int(sampling_raw["max_tokens"], "max_tokens"),
@@ -244,7 +258,7 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
             seed=_as_int(sampling_raw["seed"], "seed"),
         ),
         prompt_seed=_as_int(_required(raw, "prompt_seed"), "prompt_seed"),
-        prompt_count=_as_int(_required(raw, "prompt_count"), "prompt_count"),
+        prompt_count=prompt_count,
         prompts_sha256=str(raw["prompts_sha256"]),
         python=str(raw["python"]),
         platform=str(raw["platform"]),

@@ -40,11 +40,13 @@ def sweep(
     slot_spec: str,
     sampling: Sampling,
     limit: int | None = None,
+    target_id: str | None = None,
     repeat_control: int = 0,
     bucket_length: int | None = None,
 ) -> tuple[Generation, ...]:
-    placements = plan_batches(prompts, batch_sizes, slot_spec, limit, repeat_control)
-    targets = tuple(prompts if limit is None else prompts[:limit])
+    targets, placements = plan_batches(
+        prompts, batch_sizes, slot_spec, limit, repeat_control, target_id
+    )
     if isinstance(backend, PreparesSweep):
         backend.prepare(max(batch_sizes), sampling)
     records: list[Generation] = []
@@ -125,6 +127,7 @@ def run_to_path(
     slot_spec: str,
     sampling: Sampling,
     limit: int | None,
+    target_id: str | None = None,
     created_at: str | None = None,
     repeat_control: int = 0,
     bucket_length: int | None = None,
@@ -141,10 +144,10 @@ def run_to_path(
         slot_spec=slot_spec,
         sampling=sampling,
         limit=limit,
+        target_id=target_id,
         repeat_control=repeat_control,
         bucket_length=bucket_length,
     )
-    counted = len(prompts if limit is None else prompts[:limit])
     manifest = collect_manifest(
         backend=backend.name,
         model=model,
@@ -152,8 +155,9 @@ def run_to_path(
         batch_sizes=tuple(batch_sizes),
         slots=slot_spec,
         limit=limit,
+        target_id=target_id,
         sampling=sampling,
-        prompt_count=counted,
+        prompt_count=len({row.prompt_index for row in records}),
         prompts_sha256=corpus.sha256,
         created_at=created_at,
         repeat_control=repeat_control,
