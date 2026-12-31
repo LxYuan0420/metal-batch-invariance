@@ -90,25 +90,22 @@ _GDN = _ProjectionTap(
         "linear_attn.out_proj",
     )
 )
+_LOW_RANK_QUERY = ("self_attn.q_a_proj", "self_attn.q_a_layernorm", "self_attn.q_b_proj")
+_COMPRESSED_KV = ("self_attn.kv_a_proj_with_mqa", "self_attn.kv_a_layernorm")
+_DEEPSEEK_READOUT = (*_COMPRESSED_KV, "self_attn.kv_b_proj", "self_attn.o_proj")
 _MLA = _ProjectionTap(
-    attention=(
-        "self_attn.q_a_proj",
-        "self_attn.q_a_layernorm",
-        "self_attn.q_b_proj",
-        "self_attn.kv_a_proj_with_mqa",
-        "self_attn.kv_a_layernorm",
-        "self_attn.o_proj",
-    ),
+    attention=(*_LOW_RANK_QUERY, *_COMPRESSED_KV, "self_attn.o_proj"),
     feed_forward=("mlp",),
 )
-_ROUTED_MLA = replace(_MLA, feed_forward=("mlp.gate", "mlp"))
 _GLM = "mlx_lm.models.glm4_moe_lite.Glm4MoeLiteDecoderLayer"
+_DEEPSEEK = "mlx_lm.models.deepseek_v2.DeepseekV2DecoderLayer"
 _QWEN35 = "mlx_lm.models.qwen3_5.DecoderLayer"
-_ADAPTERS: dict[str, OpTap] = {
+_ADAPTERS = {
     "mlx_lm.models.qwen2.TransformerBlock": _DENSE,
     "mlx_lm.models.qwen3.TransformerBlock": _DENSE,
     _QWEN35: _DENSE,
     _GLM: _MLA,
+    _DEEPSEEK: replace(_MLA, attention=(*_LOW_RANK_QUERY, *_DEEPSEEK_READOUT)),
     "mlx_lm.models.gemma3_text.TransformerBlock": _DENSE,
     "mlx_lm.models.llama.TransformerBlock": _DENSE,
 }
@@ -119,11 +116,17 @@ def _adapter(layer: Any) -> OpTap:
     qualified = f"{cls.__module__}.{cls.__qualname__}"
     if qualified == _QWEN35 and layer.is_linear:
         return _GDN
-    if qualified == _GLM and type(layer.mlp).__name__ == "Glm4MoeLiteMoE":
-        return _ROUTED_MLA
-    if qualified not in _ADAPTERS:
+    tap = _ADAPTERS.get(qualified)
+    if tap is None:
         raise ValueError(f"unsupported op-tap layer {qualified}; supported: {', '.join(_ADAPTERS)}")
-    return _ADAPTERS[qualified]
+    if qualified == _DEEPSEEK and layer.self_attn.q_lora_rank is None:
+        tap = replace(tap, attention=("self_attn.q_proj", *_DEEPSEEK_READOUT))
+    if qualified in (_GLM, _DEEPSEEK) and type(layer.mlp).__name__ in (
+        "Glm4MoeLiteMoE",
+        "DeepseekV2MoE",
+    ):
+        return replace(tap, feed_forward=("mlp.gate", "mlp"))
+    return tap
 
 
 def _vector(mx: Any, name: str, row: Any, expert_ids: tuple[int, ...] = ()) -> OpVector:
@@ -171,7 +174,7 @@ def capture_mlx_ops(
         if name in captured:
             raise RuntimeError(f"operator executed more than once during prefill: {name}")
         if name.endswith(".mlp.gate"):
-            # GLM's gate returns the unsorted expert IDs and the corresponding
+            # The gate returns the unsorted expert IDs and the corresponding
             # mixture weights. Observe both without recomputing the selection.
             indices, tensor = tensor
             routes[name] = indices[slot, position]

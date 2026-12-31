@@ -34,6 +34,10 @@ def _seeded_model(mx: Any, architecture: Any, args: Any) -> Any:
         mx.random.seed((high << 32) | low)
 
 
+def _bindings(model: Any) -> dict[str, int]:
+    return {name: id(module) for name, module in model.named_modules()}
+
+
 @pytest.mark.parametrize(("family", "dtype"), [("qwen2", "float16"), ("llama", "bfloat16")])
 def test_capture_preserves_logits_and_restores_every_module(
     family: str, dtype: str, monkeypatch: pytest.MonkeyPatch
@@ -66,10 +70,7 @@ def test_capture_preserves_logits_and_restores_every_module(
     target_words = np.asarray(target.view(mx.uint16)).tobytes()
     target_values = tuple(target.astype(mx.float32).tolist())
 
-    def bindings() -> dict[str, int]:
-        return {name: id(module) for name, module in model.named_modules()}
-
-    original_bindings = bindings()
+    original_bindings = _bindings(model)
     before = np.asarray(model(padded).view(mx.uint16)).copy()
     assert before.shape == (2, 4, args.vocab_size)
     original_forward = architecture.Model.__call__
@@ -83,7 +84,7 @@ def test_capture_preserves_logits_and_restores_every_module(
     with monkeypatch.context() as patch:
         patch.setattr(architecture.Model, "__call__", observe_forward)
         trace = capture_mlx_ops(model, token_rows, slot=slot)
-    assert bindings() == original_bindings
+    assert _bindings(model) == original_bindings
     assert len(during) == 1
     np.testing.assert_array_equal(np.asarray(during[0].view(mx.uint16)), before)
     np.testing.assert_array_equal(np.asarray(model(padded).view(mx.uint16)), before)
@@ -96,13 +97,19 @@ def test_capture_preserves_logits_and_restores_every_module(
     assert captured_query.values == target_values
 
 
-def test_glm_captures_the_experts_used_by_the_routed_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("family", "q_lora_rank"),
+    [("glm4_moe_lite", 32), ("deepseek_v2", None), ("deepseek_v2", 32)],
+)
+def test_capture_dense_then_routed_layer(
+    family: str, q_lora_rank: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     available, reason = metal_status()
     if not available:
         pytest.skip(reason)
     mx = importlib.import_module("mlx.core")
-    glm = pytest.importorskip("mlx_lm.models.glm4_moe_lite")
-    args = glm.ModelArgs(
+    architecture = pytest.importorskip(f"mlx_lm.models.{family}")
+    args = architecture.ModelArgs(
         vocab_size=16,
         hidden_size=64,
         intermediate_size=96,
@@ -112,28 +119,45 @@ def test_glm_captures_the_experts_used_by_the_routed_layer(monkeypatch: pytest.M
         num_key_value_heads=2,
         n_routed_experts=8,
         num_experts_per_tok=2,
+        first_k_dense_replace=1,
         kv_lora_rank=32,
-        q_lora_rank=32,
         qk_rope_head_dim=16,
         qk_nope_head_dim=16,
         v_head_dim=32,
+        q_lora_rank=q_lora_rank,
+        rope_scaling={"factor": 1.0} if family == "deepseek_v2" else None,
     )
-    model = _seeded_model(mx, glm, args)
+    model = _seeded_model(mx, architecture, args)
     model.eval()
     mlp = model.layers[1].mlp
     gate = mlp.gate
     # The default zero weights send every token to the same experts.
     gate.weight = mx.random.normal(gate.weight.shape, key=mx.random.key(7))
+    padded = mx.array([[1, 2, 3], [4, 5, 0]])
+    before = np.asarray(model(padded).view(mx.uint32)).copy()
+    original_bindings = _bindings(model)
     received = []
-    switch = glm.SwitchGLU.__call__
+    switch = architecture.SwitchGLU.__call__
 
     def observe(instance: Any, x: Any, indices: Any) -> Any:
         received.append(indices)
         return switch(instance, x, indices)
 
-    monkeypatch.setattr(glm.SwitchGLU, "__call__", observe)
-    trace = capture_mlx_ops(model, ((1, 2, 3), (4, 5)), slot=1)
-    assert mlp.gate is gate and model.layers[1].mlp is mlp
+    with monkeypatch.context() as patch:
+        patch.setattr(architecture.SwitchGLU, "__call__", observe)
+        trace = capture_mlx_ops(model, ((1, 2, 3), (4, 5)), slot=1)
+    assert _bindings(model) == original_bindings
+    np.testing.assert_array_equal(np.asarray(model(padded).view(mx.uint32)), before)
+    vectors = {op.name: op.values for op in trace}
+    assert len(vectors["layers.0.mlp"]) == args.hidden_size
+    if family == "deepseek_v2":
+        query = "q_proj" if q_lora_rank is None else "q_b_proj"
+        q_width = args.num_attention_heads * (args.qk_nope_head_dim + args.qk_rope_head_dim)
+        kv_width = args.num_attention_heads * (args.qk_nope_head_dim + args.v_head_dim)
+        for layer in range(args.num_hidden_layers):
+            prefix = f"layers.{layer}.self_attn"
+            assert len(vectors[f"{prefix}.{query}"]) == q_width
+            assert len(vectors[f"{prefix}.kv_b_proj"]) == kv_width
     (route,) = (op for op in trace if op.expert_ids)
     assert route.name == "layers.1.mlp.gate"
     assert route.expert_ids == tuple(received[0][1, 1].tolist())
