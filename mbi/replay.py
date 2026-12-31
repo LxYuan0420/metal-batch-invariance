@@ -14,6 +14,7 @@ from mbi.backends.base import Backend, ReportsInvariant
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, worker_operators
+from mbi.batch import plan_batches
 from mbi.invariant.ops import MLX_ABLATIONS, validate_ops
 from mbi.manifest import InvariantManifest, PackageRevision, RunManifest, installed_packages
 from mbi.prompts import PromptCorpus, repo_prompts_path
@@ -98,6 +99,13 @@ def replay_run(
     if same_path(prompts, out):
         raise ValueError("replay output path must differ from the prompt corpus")
     corpus = PromptCorpus.read(prompts, expected_sha256=source_manifest.prompts_sha256)
+    plan_batches(
+        corpus.rows,
+        source_manifest.batch_sizes,
+        source_manifest.slots,
+        source_manifest.limit,
+        source_manifest.repeat_control,
+    )
     drifts = detect_version_drift(source_manifest, installed)
     if drifts:
         report_drift(format_drift_warning(drifts))

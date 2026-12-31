@@ -71,6 +71,22 @@ def check_prompt_count(prompts: Sequence[Prompt], batch_size: int) -> None:
         raise ValueError("a batch larger than 1 needs a filler prompt")
 
 
+def plan_batches(
+    prompts: Sequence[Prompt],
+    batch_sizes: Sequence[int],
+    slot_spec: str,
+    limit: int | None,
+    repeat_control: int,
+) -> tuple[tuple[int, tuple[int, ...]], ...]:
+    """Resolve all physical placements before selecting model operations or generating."""
+    if repeat_control < 0:
+        raise ValueError("repeat_control must be nonnegative")
+    validate_limit(limit)
+    sizes = validate_batch_sizes(batch_sizes)
+    check_prompt_count(prompts, max(sizes))
+    return tuple((size, slots_for(slot_spec, size)) for size in sizes)
+
+
 def assemble_batch(
     prompts: Sequence[Prompt],
     target_index: int,

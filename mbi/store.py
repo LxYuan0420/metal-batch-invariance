@@ -194,6 +194,9 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
             )
         )
     env = tuple((str(key), str(value)) for key, value in env_raw.items())
+    slots = _required(raw, "slots")
+    if not isinstance(slots, str):
+        raise ValueError("slots must be a string")
     # Early mlx-lm manifests predate capability notes but also returned chosen logprobs only.
     notes = raw.get("notes", [PARTIAL_KL_UNAVAILABLE] if raw["backend"] == "mlx-lm" else [])
     if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
@@ -206,7 +209,7 @@ def parse_manifest(raw: Mapping[str, object]) -> RunManifest:
         model=None if raw["model"] is None else str(raw["model"]),
         quantization=None if raw["quantization"] is None else str(raw["quantization"]),
         batch_sizes=validate_batch_sizes(_as_list(raw, "batch_sizes")),
-        slots=str(raw["slots"]),
+        slots=slots,
         limit=validate_limit(_required(raw, "limit")),
         sampling=Sampling(
             temperature=_as_float(sampling_raw["temperature"], "temperature"),

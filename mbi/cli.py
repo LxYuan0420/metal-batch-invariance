@@ -22,7 +22,7 @@ from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.open import open_backend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
-from mbi.batch import assemble_batch, parse_batch_sizes
+from mbi.batch import assemble_batch, parse_batch_sizes, plan_batches
 from mbi.bisect import FakeLayerSource, LayerActivation, compare_ops, first_diverging_layer
 from mbi.hooks import capture_mlx_prefill
 from mbi.invariant.ops import parse_ops
@@ -314,6 +314,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
     requested = _requested_ops(args)
     corpus = PromptCorpus.read(prompts)
+    plan_batches(corpus.rows, sizes, args.slots, args.limit, args.repeat_control)
     backend = open_backend(
         args.backend,
         model=model,
