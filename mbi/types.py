@@ -134,14 +134,20 @@ class HttpCompletion(ObservedCompletion):
 
 @dataclass(frozen=True)
 class RepeatControl:
-    """Additional identical-batch calls that matched the original generation bitwise."""
+    """Whole-batch and selected-row matches against the original call."""
 
     matches: int
     trials: int
+    target_matches: int | None = None
 
     def __post_init__(self) -> None:
         if self.trials < 1 or not 0 <= self.matches <= self.trials:
             raise ValueError("repeat control requires 0 <= matches <= trials and trials >= 1")
+        if (
+            self.target_matches is not None
+            and not self.matches <= self.target_matches <= self.trials
+        ):
+            raise ValueError("repeat control requires matches <= target_matches <= trials")
 
 
 @dataclass(frozen=True)

@@ -233,6 +233,7 @@ def test_repeat_control_aggregation_by_run_and_shape() -> None:
             repeat_control=RepeatControl(
                 matches=2 if rec.batch_size == 1 else 1,
                 trials=2,
+                target_matches=None if rec.batch_size == 1 and rec.prompt_index == 0 else 2,
             ),
         )
         for rec in records
@@ -244,6 +245,8 @@ def test_repeat_control_aggregation_by_run_and_shape() -> None:
     ]
     assert rows[0].ci_high == 1.0
     assert rows[1].rate == 0.5
+    assert [row.target_matches for row in rows] == [None, 4]
+    assert summarize_repeat_controls({"run": tagged[::-1]}) == rows
 
 
 def test_compare_runs_falls_back_to_slot_zero() -> None:

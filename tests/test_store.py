@@ -83,7 +83,7 @@ def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:
     [
         (2, "major version 2 is not supported"),
         ("2.0", "major version 2 is not supported"),
-        ("1.5", "minor version 5 is newer than supported"),
+        ("1.6", "minor version 6 is newer than supported"),
         ("0.9", "invalid schema_version"),
         (True, "invalid schema_version"),
     ],

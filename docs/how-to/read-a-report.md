@@ -40,8 +40,15 @@ A reference file with a single batch size can serve other batch sizes. A batch-o
 baseline always uses slot zero. A larger reference batch must contain the
 candidate's slot. The Cells table shows both widths. For a same-shape
 timing comparison, use the same grid in both files. Both report commands require
-one measurement per prompt, batch size and slot. Use `--repeat-control` to
-measure repeated execution of a cell.
+one measurement per prompt, batch size and slot.
+
+Use `--repeat-control 3` to repeat each unchanged batch three times.
+**Target** counts how often the selected row matched its first result.
+**Whole batch** requires every row to match. If the target matches 3/3
+and the batch matches 2/3, a neighbor changed on one repeat. Both checks
+include available token scores, even when the text stays the same.
+Older recordings show `n/a` for the target because they saved only the
+whole-batch count.
 
 Identical means the token ids match, including length. The first divergence
 is the earliest index that differs, or the shorter length when one sequence

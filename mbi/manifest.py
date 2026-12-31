@@ -22,7 +22,7 @@ _COMMIT_PACKAGES = ("vllm", "vllm-metal", "mlx", "mlx-lm")
 _ENV_PREFIXES = ("VLLM_", "MLX_", "MBI_")
 PARTIAL_KL_UNAVAILABLE = "partial_kl=unavailable"
 SCHEMA_MAJOR = 1
-SCHEMA_MINOR = 4
+SCHEMA_MINOR = 5
 SCHEMA_VERSION = f"{SCHEMA_MAJOR}.{SCHEMA_MINOR}"
 
 
