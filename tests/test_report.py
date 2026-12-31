@@ -8,6 +8,7 @@ from mbi.metrics import PairMetric, compare_to_reference, summarize
 from mbi.prompts import build_prompts
 from mbi.report import render_json, render_markdown, write_report
 from mbi.runner import sweep
+from mbi.store import read_run
 from mbi.types import RepeatControl, Sampling
 
 
@@ -128,6 +129,20 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     assert json.loads(document.read_text(encoding="utf-8"))["repeat_control"]
 
 
+def test_write_report_warns_only_about_mismatched_settings(tmp_path: Path) -> None:
+    reference, _ = read_run(Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl")
+    for candidate, field in (
+        (replace(reference, prompts_sha256="0" * 64), "SHA-256"),
+        (replace(reference, sampling=Sampling(max_tokens=2)), "--max-tokens"),
+    ):
+        md, document = write_report(
+            tmp_path, summarize(()), (), manifest=reference, candidate_manifest=candidate
+        )
+        (warning,) = json.loads(document.read_bytes())["warnings"]
+        assert field in warning
+        assert warning in md.read_text()
+
+
 def test_empty_report_renders_cleanly() -> None:
     empty = summarize(())
     md = render_markdown(empty, ())
@@ -144,7 +159,6 @@ def test_real_mlx_fixture_report_and_compare(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from mbi.cli import main
-    from mbi.store import read_run
 
     fixture = Path(__file__).parent / "fixtures" / "mlx-lm-qwen2.5-smoke.jsonl"
     manifest, records = read_run(fixture)

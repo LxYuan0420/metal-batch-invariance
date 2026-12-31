@@ -31,6 +31,11 @@ prompt IDs, batch sizes and slots present in both files. A missing width or
 slot is skipped, even if that prompt has a batch-one reference elsewhere.
 Check the number of pairs when the grids differ.
 
+The default comparison still shows matching pairs if the prompt file
+checksums or `--max-tokens` differ. The terminal, Markdown report and JSON
+`warnings` list show both values. Check the text behind each matching
+prompt ID and use the same token limit before attributing a change to batching.
+
 A reference file with a single batch size can serve other batch sizes. A batch-one
 baseline always uses slot zero. A larger reference batch must contain the
 candidate's slot. The Cells table shows both widths. For a same-shape
