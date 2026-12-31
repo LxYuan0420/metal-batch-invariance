@@ -38,6 +38,9 @@ class InvariantWorker(MetalWorker):
         # leave every projection stock, even on a fully quantized model.
         selected = config.get("mbi_ops")
         decode = selected is None or "paged_decode" in selected
+        prefill = config.get("mbi_fixed_prefill", False)
+        if prefill and not decode:
+            raise ValueError("fixed prefill requires fixed paged decode")
         projections = tuple(name for name in selected or () if name != "paged_decode")
         with ExitStack() as bindings:
             labels: tuple[str, ...] = ()
@@ -51,6 +54,8 @@ class InvariantWorker(MetalWorker):
                 qmm = "qmm" if legacy else f"qmm_tile{tile_rows}"
                 labels = tuple(qmm if name == "qmm" else name for name in names)
             self._operations = (*labels, "paged_decode") if decode else labels
+            if prefill:
+                self._operations += ("paged_prefill",)
             self._bindings = bindings.pop_all()
 
     def mbi_operations(self) -> tuple[str, ...]:
@@ -73,7 +78,7 @@ class InvariantWorker(MetalWorker):
     def execute_model(self, scheduler_output: Any) -> Any:
         if "paged_decode" not in self._operations:
             return super().execute_model(scheduler_output)
-        with paged_scope():
+        with paged_scope(include_prefill="paged_prefill" in self._operations):
             return super().execute_model(scheduler_output)
 
     def shutdown(self) -> None:

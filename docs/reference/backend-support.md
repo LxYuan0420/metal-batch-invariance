@@ -45,6 +45,41 @@ Changing the primer batch changed two of 20 sequences on an M2 Max.
 The invariant worker matched all 20 for these short prompts.
 [Measurements, limitations and rerun instructions](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/kv-reuse-m2-max.md)
 
+### Reproduce a prefix-hit mismatch
+
+Use the [offline worker environment](invariant-mode.md#offline-vllm-metal-workers)
+with a local `mlx-community/Qwen2.5-0.5B-Instruct-4bit` snapshot at
+`a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3`. Set `MODEL` to that directory.
+
+```sh
+python -m examples.staggered --model "$MODEL" --cache-pressure --seed 46 --scenarios 1 --out runs/native.jsonl
+python -m examples.staggered --model "$MODEL" --cache-pressure --seed 46 --scenarios 1 --fixed-prefill --out runs/fixed.jsonl
+```
+
+On an M2 Max with vLLM and vLLM-Metal 0.34.0 and MLX 0.32.4 the first
+command failed as expected. A cold 17-token prompt produced `[271, 13874]`.
+With 16 cached tokens it produced `[271, 220]`. After eviction it produced
+`[271, 13874]` again. Both commands use fixed projections and decode.
+
+`--fixed-prefill` also applies the fixed attention order to each prompt
+token, exposing only the prefix through that position. All three runs
+then produced `[271, 220]`. This option can change the cold answer and
+uses extra page table and reduction storage per query. It is opt-in for
+this experiment. Ordinary worker runs keep native prefill.
+
+Omit `--seed` and `--scenarios` to run seeds 0 through 199. With fixed
+prefill, all 200 probes matched solo after preemption and readmission
+with 48 cached tokens. All 200 short prompts matched before, during
+and after a prefix hit. Use a new output path for each run. A mismatch
+leaves the seed and outputs in the JSONL. An interrupted trial leaves
+the active seed in `<output>.seed`.
+
+Nightly CI separately replays 1,000 randomized page layouts on Metal
+without a model or scheduler. To replay a failing layout, set
+`MBI_CACHE_SEED` to the number in the `cache-failure` artifact and run
+`uv run --frozen --extra metal pytest -m metal tests/test_cache_pages.py`
+with `MBI_CACHE_SCENARIOS=1`.
+
 ## TurboQuant decode on vLLM-Metal
 
 Run `python -m examples.turboquant` from this checkout in a vLLM-Metal

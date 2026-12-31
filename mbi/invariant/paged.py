@@ -3,31 +3,57 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import partial
 from importlib import import_module
 from threading import Lock
-from typing import Any
+from typing import Any, Literal
 
 from mbi.invariant import InvariantRegistry
 from mbi.kernels.paged_decode import fixed_paged_decode
 
-_ACTIVE = ContextVar("mbi_paged_decode", default=False)
+_ACTIVE = ContextVar[Literal["decode", "causal"] | None]("mbi_paged_decode", default=None)
 _SETUP = Lock()
 _REGISTRY = InvariantRegistry()
 _ROUTING_HINTS = {"gqa_disabled", "gqa_length_plan", "nax_split_hint", "nax_prefill_split_hint"}
 
 
-def _expanded_decode(count: int) -> bool:
-    # v0.34 sets the window hint to one even for merged verification with
-    # prefill. Read the active worker's host offsets without syncing MLX.
+def _context() -> Any:
+    """Read the v0.34 worker's host metadata without synchronizing MLX."""
     module = sys.modules.get("vllm_metal.attention.context")
-    ctx = module.get_context() if module is not None else None
+    return module.get_context() if module is not None else None
+
+
+def _expanded_decode(count: int) -> bool:
+    # v0.34 sets the window hint to one even for merged verification with prefill.
+    ctx = _context()
     offsets = ctx.cu_seqlens if ctx is not None else None
     # Each segment is nonempty, so only unit segments end at their own count.
     return offsets is not None and len(offsets) > count and offsets[count] == count
+
+
+def causal_rows(
+    tables: Any, tokens: int, offsets: Sequence[int], lengths: Sequence[int]
+) -> tuple[Any, Any]:
+    """Give every packed query its own visible KV length, including cached tokens."""
+    if (
+        len(offsets) != len(lengths) + 1
+        or len(lengths) != len(tables)
+        or offsets[0] != 0
+        or offsets[-1] != tokens
+    ):
+        raise ValueError("fixed prefill requires aligned packed queries and cache tables")
+    rows, visible = [], []
+    for row, length in enumerate(lengths):
+        count = offsets[row + 1] - offsets[row]
+        if not 0 < count <= length:
+            raise ValueError("fixed prefill requires a positive causal span per request")
+        rows.extend([row] * count)
+        visible.extend(range(length - count + 1, length + 1))
+    mx = import_module("mlx.core")
+    return tables[mx.array(rows, dtype=mx.int32)], mx.array(visible, dtype=mx.int32)
 
 
 def _decode(
@@ -56,7 +82,8 @@ def _decode(
     """Read the post-scatter cache up to each decode token's causal length."""
     count = num_decode_tokens
     if (
-        not 0 < num_decode_requests <= count <= query.shape[0]
+        not 0 <= num_decode_requests <= count <= query.shape[0]
+        or (num_decode_requests == 0 and count != 0)
         or window_seqlen_q != 1
         or (count != num_decode_requests and not _expanded_decode(count))
     ):
@@ -74,6 +101,13 @@ def _decode(
         raise ValueError(f"unsupported invariant paged decode options: {sorted(unsupported)}")
     if key_cache.shape[1:3] != (block_size, num_kv_heads):
         raise ValueError("invariant paged decode requires matching cache and kernel layout")
+    if _ACTIVE.get() == "causal" and count < query.shape[0]:
+        ctx = _context()
+        if ctx is None or ctx.cu_seqlens is None:
+            raise ValueError("fixed prefill requires packed query offsets")
+        count = query.shape[0]
+        block_tables, seq_lens = causal_rows(block_tables, count, ctx.cu_seqlens, ctx.context_lens)
+        max_decode_context_len = max_seq_len
     return fixed_paged_decode(
         query[:count],
         key_cache,
@@ -86,8 +120,9 @@ def _decode(
 
 
 def _dispatch(native: Callable[..., Any], query: Any, *args: Any, **kwargs: Any) -> Any:
-    """Preserve native routing for prefill, including one-token prefill chunks."""
-    if not _ACTIVE.get() or kwargs.get("num_decode_requests") == 0:
+    """Preserve native prefill unless the worker explicitly requests causal rows."""
+    mode = _ACTIVE.get()
+    if mode is None or (mode == "decode" and kwargs.get("num_decode_requests") == 0):
         return native(query, *args, **kwargs)
     decoded = _decode(query, *args, **kwargs)
     count = decoded.shape[0]
@@ -119,15 +154,15 @@ def _bind_native() -> None:
 
 
 @contextmanager
-def paged_scope() -> Generator[None]:
-    """Route decode only in the current worker's execute_model context."""
+def paged_scope(*, include_prefill: bool = False) -> Generator[None]:
+    """Route only the current worker's execution through the selected schedule."""
     # Remove this bridge when Metal exposes a per-runner decode callback.
     with ExitStack() as scope:
         with _SETUP:
             if not _REGISTRY.is_enabled():
                 _bind_native()
             scope.enter_context(_REGISTRY.use_invariant())
-        token = _ACTIVE.set(True)
+        token = _ACTIVE.set("causal" if include_prefill else "decode")
         try:
             yield
         finally:

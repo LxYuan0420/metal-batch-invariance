@@ -51,7 +51,8 @@ one-token decode uses a fixed reduction over uncompressed KV pages.
 It requires native decode routing metadata, blocks of 16 or 32 tokens and
 head widths of 64 or 128. Mixed batches keep the native prefill rows and
 compute the decode rows twice. RMSNorm, the sampler and prefill attention
-stay native. Token equality still needs a comparison with solo generation.
+stay native by default. The [prefix-hit experiment](backend-support.md#reproduce-a-prefix-hit-mismatch)
+can opt into fixed prefill. Token equality still needs a comparison with solo generation.
 
 Speculative verification can use the fixed worker when each query token
 has a separate causal length. Keep `VLLM_METAL_SPEC_VERIFY_WINDOW=0`.

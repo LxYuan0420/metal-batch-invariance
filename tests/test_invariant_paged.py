@@ -65,6 +65,38 @@ def test_prefill_stays_native_even_with_one_token(
     assert ops.paged_attention_primitive is native
 
 
+@pytest.mark.parametrize("decode", [0, 1])
+def test_fixed_prefill_expands_only_visible_context(
+    ops: ModuleType, monkeypatch: pytest.MonkeyPatch, decode: int
+) -> None:
+    args, options = _batch(1, 3, 2, decode=decode)
+    ctx = SimpleNamespace(cu_seqlens=[0, 1, 4, 6], context_lens=[5, 7, 6])
+    module = SimpleNamespace(get_context=lambda: ctx)
+    monkeypatch.setitem(sys.modules, "vllm_metal.attention.context", module)
+    native = ops.paged_attention_primitive
+    with paged.paged_scope(include_prefill=True):
+        output = ops.paged_attention_primitive(*args, **options)
+    np.testing.assert_array_equal(output, 0)
+    fixed: Any = paged.fixed_paged_decode
+    fixed.assert_called_once()
+    np.testing.assert_array_equal(fixed.call_args.args[3][:, 0], [0, 1, 1, 1, 2, 2])
+    np.testing.assert_array_equal(fixed.call_args.args[4], [5, 5, 6, 7, 5, 6])
+    assert fixed.call_args.kwargs["max_context_len"] == 7
+    native.assert_not_called()
+
+
+@pytest.mark.parametrize("offsets", [None, [0, 3], [0, 1, 1], [0, 0, 3]])
+def test_fixed_prefill_rejects_unaligned_metadata(
+    ops: ModuleType, monkeypatch: pytest.MonkeyPatch, offsets: list[int] | None
+) -> None:
+    args, options = _batch(1, 2, decode=0)
+    ctx = SimpleNamespace(cu_seqlens=offsets, context_lens=[5, 6])
+    module = SimpleNamespace(get_context=lambda: ctx)
+    monkeypatch.setitem(sys.modules, "vllm_metal.attention.context", module)
+    with pytest.raises(ValueError, match="fixed prefill"), paged.paged_scope(include_prefill=True):
+        ops.paged_attention_primitive(*args, **options)
+
+
 @pytest.mark.parametrize(("tail", "disable_gqa"), [((), False), ((1,), True), ((3, 1), False)])
 def test_only_decode_prefix_uses_fixed_kernel(
     ops: ModuleType, tail: tuple[int, ...], disable_gqa: bool

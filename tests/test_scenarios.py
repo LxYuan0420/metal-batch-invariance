@@ -12,7 +12,9 @@ from examples.staggered import (
     Step,
     failed_seeds,
     scenario,
+    tracked_seeds,
     verify_layout,
+    verify_pressure,
 )
 from hypothesis import given
 from hypothesis import strategies as st
@@ -88,3 +90,56 @@ def test_saved_worker_traces_replay_from_seeds(tmp_path: Path) -> None:
             for arm, plan in (("solo_steps", (requests[1],)), ("mixed_steps", requests)):
                 steps = [Step(s["prefill"], tuple(s["decode"])) for s in row[arm]]
                 verify_layout(plan, steps, budget)
+
+
+def test_pressure_requires_decoding_before_replaying_the_missing_suffix() -> None:
+    # Seed 0 on the 0.34 scheduler. Three decode steps follow the 60-token prompt.
+    budget, (_, probe) = scenario(0, pressure=True)
+    assert budget == 32 and len(probe.tokens) == 60
+    shared = Step({}, ("early", "probe"))
+    steps = [
+        Step({"probe": 5, "early": 27}, (), {"probe": 0}),
+        Step({"probe": 31}, ("early",)),
+        Step({"probe": 24}, ("early",)),
+        *[shared] * 3,
+        Step({}, ("early",), preempted=("probe",)),
+        Step({"probe": 16}, (), {"probe": 48}),
+    ]
+    verify_pressure(probe, steps)
+    with pytest.raises(ValueError, match="preemption"):
+        verify_pressure(probe, steps[:-1])
+    with pytest.raises(ValueError, match="cached blocks"):
+        verify_pressure(probe, [*steps[:-1], Step({"probe": 16}, (), {"probe": 0})])
+    with pytest.raises(ValueError, match="never decoded"):
+        verify_pressure(probe, steps[:3] + steps[6:])
+    with pytest.raises(ValueError, match="missing suffix"):
+        verify_pressure(probe, [*steps[:-1], Step({"probe": 12}, (), {"probe": 48})])
+
+
+def test_cache_hit_can_diverge_even_when_preempted_generation_matches(tmp_path: Path) -> None:
+    path = tmp_path / "cache.jsonl"
+    cold = {"cached": 0, "tokens": [271, 13874]}
+    warm = {"cached": 16, "tokens": [271, 220]}
+    row = {"seed": 46, "solo": [407], "mixed": [407], "eviction": [cold, warm, cold]}
+    path.write_text(json.dumps(row))
+    assert failed_seeds(path, range(46, 47)) == [46]
+    warm["tokens"] = cold["tokens"]
+    path.write_text(json.dumps(row))
+    assert failed_seeds(path, range(46, 47)) == []
+    warm["cached"] = 0
+    path.write_text(json.dumps(row))
+    with pytest.raises(ValueError, match="cache hit"):
+        failed_seeds(path, range(46, 47))
+
+
+def test_seed_marker_survives_failure_and_preserves_existing_evidence(tmp_path: Path) -> None:
+    marker = tmp_path / "failure.seed"
+    assert list(tracked_seeds(range(3), marker)) == [0, 1, 2]
+    assert not marker.exists()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        for seed in tracked_seeds(range(45, 48), marker):
+            if seed == 46:
+                raise RuntimeError("interrupted")
+    with pytest.raises(FileExistsError):
+        list(tracked_seeds(range(1), marker))
+    assert marker.read_text() == "46\n"
