@@ -175,6 +175,28 @@ creating `ProjectionPlan` so it can find the underlying base layer.
 The example excludes embeddings, vision and expert adapters and leaves
 the serving worker unchanged.
 
+## Check Qwen3-VL images
+
+Set `MBI_VISION_MODEL` to the local directory for
+[`mlx-community/Qwen3-VL-4B-Instruct-4bit`](https://huggingface.co/mlx-community/Qwen3-VL-4B-Instruct-4bit/tree/2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b).
+From this checkout in a vLLM-Metal environment, run
+
+```sh
+MBI_VISION_MODEL=/path/to/checkpoint python -m pytest -m metal tests/test_vision_invariant.py
+```
+
+The [Qwen3-VL adapter](https://github.com/vllm-project/vllm-metal/blob/31d4205a09b9822a03a106f81095bc002d5d2159/vllm_metal/multimodal/qwen3_vl/adapter.py#L227-L287)
+calls the vision tower separately for each image. The test compares the
+final features and all three DeepStack outputs bit for bit with isolated
+encodes. It uses red, blue and green images with 64, 128 and 289 visual
+tokens. It then asks “What color?” about the red image. With that image
+first, last or in the middle, all 151,936 next-token logits matched the
+standalone MLX-VLM result on an M2 Max with MLX 0.32.5 and MLX-VLM 0.7.11.
+
+Only image encoding receives multiple requests. The language model runs
+the target prompt alone. The check does not cover batched text decoding,
+video, or reuse of cached encoder outputs.
+
 ## HTTP completions
 
 ```sh

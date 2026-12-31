@@ -62,3 +62,15 @@ enable new model families in the worker.
 | Full attention up to 16,384 tokens | 88/248 | 0/248 |
 | Gated delta network (GDN) convolution and history | 0/32 | Native retained |
 | GDN recurrent output and state | 0/32 | Native retained |
+
+## Feature isolation
+
+These checks run outside the scheduler. Multimodal serving remains unverified.
+
+| Check | Scope | Result against solo |
+| --- | --- | --- |
+| [Mixed LoRA][lora] | Text projections, 64 tokens | 5/5 layouts matched with one-row gathers |
+| [Qwen3-VL][vision] | Vision tower and DeepStack | 7/7 image placements matched natively |
+
+[lora]: backend-support.md#compare-mixed-lora-adapters
+[vision]: backend-support.md#check-qwen3-vl-images
