@@ -9,6 +9,7 @@ from typing import Any, Literal
 import numpy as np
 import pytest
 from mbi.kernels.quantized import invariant_qmm
+from mbi.kernels.solo_qmv import solo_qmv
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 
@@ -52,6 +53,123 @@ def test_all_row_counts(
             )
 
         assert_projection_rows(mx, inputs, n, project)
+
+
+def test_solo_qmv_rejects_unsafe_kernel_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject malformed storage before Metal can read a partial pack or output tile."""
+    from types import SimpleNamespace
+
+    from mbi.kernels import solo_qmv as module
+
+    dtypes = SimpleNamespace(uint32=np.uint32, float16=np.float16, bfloat16=object())
+    monkeypatch.setattr(module, "import_module", lambda _: dtypes)
+    x = np.zeros((3, 1, 256), dtype=np.float16)
+    w = np.zeros((4, 32), dtype=np.uint32)
+    params = np.ones((4, 4), dtype=np.float16)
+    for activation, weight, biases, message in (
+        (x[:, 0], w, params, "activations"),
+        (x, w[0], params, "weight matrix"),
+        (x[:, :, :128], w, params, "K > 128"),
+        (x, w[:-1], params, "multiple of four"),
+        (x, w[:, :-1], params, "packed uint32"),
+        (x, w, params[:, :-1], "scale and bias"),
+        (x, w, None, "scale and bias"),
+        (x, w, params.astype(np.float32), "matching float16"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            solo_qmv(activation, weight, params, biases, group_size=64)
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize("k", [192, 512])
+def test_solo_qmv_bf16_rescaling(mx: Any, k: int) -> None:
+    """A packed nibble can lose a tiny activation before multiplication on Metal."""
+    with mx.stream(mx.gpu):
+        weights = mx.full((4, k // 8), 0xFFFFFFFF, dtype=mx.uint32)
+        scales = mx.ones((4, k // 64), dtype=mx.bfloat16)
+        biases = mx.zeros_like(scales)
+        rows = [2.0**-126, 2.0**-120, float("nan"), 2.0**-116, 1.0]
+        x = mx.broadcast_to(mx.array(rows, dtype=mx.bfloat16)[:, None, None], (5, 1, k))
+        result = solo_qmv(x, weights, scales, biases, group_size=64)
+        for i, value in enumerate(rows):
+            if np.isnan(value):
+                continue
+            solo = mx.quantized_matmul(x[i : i + 1], weights, scales, biases, group_size=64, bits=4)
+            np.testing.assert_array_equal(output_bits(mx, result[i : i + 1]), output_bits(mx, solo))
+
+
+@pytest.mark.metal
+def test_solo_qmv_falls_back_after_device_change(mx: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plan prepared on Metal must still run native Q4 when the stream changes."""
+    from mbi.backends.mlx_unpad import SoloQMM
+
+    nn = import_module("mlx.nn")
+    with mx.stream(mx.gpu):
+        schedule = SoloQMM()
+    with mx.stream(mx.cpu):
+        layer = nn.Linear(256, 32, bias=False)
+        layer.weight = mx.random.normal((32, 256), key=mx.random.key(1), dtype=mx.float16)
+        projection = nn.QuantizedLinear.from_linear(layer, group_size=64, bits=4)
+        x = mx.random.normal((3, 1, 256), key=mx.random.key(2), dtype=mx.float16)
+        solo = mx.concatenate([projection(x[i : i + 1]) for i in range(len(x))])
+        np.testing.assert_array_equal(
+            output_bits(mx, schedule(projection, x)), output_bits(mx, solo)
+        )
+    with mx.stream(mx.gpu):
+        monkeypatch.setattr(mx, "__version__", "unverified")
+        solo = mx.concatenate([projection(x[i : i + 1]) for i in range(len(x))])
+        np.testing.assert_array_equal(
+            output_bits(mx, schedule(projection, x)), output_bits(mx, solo)
+        )
+
+
+@pytest.mark.metal
+def test_solo_qmv_vocabulary_readout(mx: Any) -> None:
+    """Exercise the tied embedding path with many more outputs than inputs."""
+    from mbi.backends.mlx_unpad import SoloQMM
+
+    nn = import_module("mlx.nn")
+    with mx.stream(mx.gpu):
+        width, vocab = 256, 32768
+        layer = nn.Embedding(vocab, width)
+        layer.weight = mx.random.normal((vocab, width), key=mx.random.key(42), dtype=mx.float16)
+        head = nn.QuantizedEmbedding.from_embedding(layer, group_size=64, bits=4)
+        x = mx.random.normal((5, 1, width), key=mx.random.key(43), dtype=mx.float16)
+        solo = mx.concatenate([head.as_linear(x[i : i + 1]) for i in range(len(x))])
+        np.testing.assert_array_equal(output_bits(mx, SoloQMM()(head, x)), output_bits(mx, solo))
+
+
+@pytest.mark.metal
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("group", [32, 64, 128])
+@pytest.mark.parametrize(("k", "n"), [(896, 32), (512, 36), (1024, 32)])
+def test_solo_qmv_matches_native_rows(mx: Any, dtype: str, group: int, k: int, n: int) -> None:
+    """Compare both lane widths against native decode with shared rank-two weights."""
+    rng = np.random.default_rng(193)
+    rows = 17
+    shape = (rows, 1, 2 * k)
+    values = np.ldexp(rng.normal(size=shape), rng.integers(-8, 5, size=shape))
+    with mx.stream(mx.gpu):
+        scalar = getattr(mx, dtype)
+        weight = mx.array(rng.normal(size=(n, k)), dtype=scalar)
+        packed = mx.quantize(weight, group_size=group, bits=4)
+        inputs = mx.array(values, dtype=scalar)[:, :, ::2]
+        native = [
+            mx.quantized_matmul(
+                inputs[i : i + 1], *packed, transpose=True, group_size=group, bits=4
+            )
+            for i in range(rows)
+        ]
+        solo = np.asarray(output_bits(mx, mx.concatenate(native, axis=0)))
+        order = rng.permutation(rows)[:-1].astype(np.int32)
+        for x, expected in (
+            (inputs[:1], solo[:1]),
+            (inputs, solo),
+            (inputs[mx.array(order)], solo[order]),
+        ):
+            result = solo_qmv(x, *packed, group_size=group)
+            assert result.dtype == scalar and result.shape == (x.shape[0], 1, n)
+            np.testing.assert_array_equal(output_bits(mx, result), expected)
 
 
 @pytest.mark.metal
