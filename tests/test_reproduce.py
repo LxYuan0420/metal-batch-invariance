@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from scripts import result_sources
-from scripts.reproduce import EMBEDDED, REPORTS, reproduce
+from scripts.reproduce import EMBEDDED, REPORTS, history, reproduce
 from scripts.reproduce_engine import families, kv_reuse
 from scripts.reproduce_operators import qsa_schedules
 from scripts.reproduce_studies import quant_formats, teacher_forward, training_chart
@@ -41,6 +41,23 @@ def snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return results
 
 
+def test_dashboard_separates_placements_worker_runs_and_solo_changes() -> None:
+    from scripts.dashboard import render
+
+    archived = json.loads(history(ROOT / "results"))
+    baseline = archived["baseline"]
+    assert baseline["recorded_at"] is None
+    assert sum(row["pairs"] for row in baseline["checkpoints"]) == 9180
+    assert sum(row["matches"] for row in baseline["checkpoints"]) == 9079
+    stock, fixed, worker = archived["workers"]
+    assert (stock["matches"], fixed["matches"], worker["matches"]) == (82, 100, 100)
+    assert fixed["changed_solo"] == worker["changed_solo"] == 11
+    assert worker["time_vs_stock"] == pytest.approx(worker["seconds"] / stock["seconds"])
+    page = render((ROOT / "docs/dashboard/index.md").read_text())
+    assert page.count("data:image/png;base64,") == 2
+    assert "| Fixed 16 | 100/100 | 11/100 | 211.90 s |" in page
+
+
 def test_rebuild_recovers_tables_and_preserves_prose(snapshot: Path) -> None:
     qsa = snapshot / "qsa-m2-max.md"
     control = snapshot.parent / "tests/fixtures/fake-v1-1.md"
@@ -49,12 +66,16 @@ def test_rebuild_recovers_tables_and_preserves_prose(snapshot: Path) -> None:
     changed = original.replace("| 16 | 8 | 1 |", "| 16 | 0 | 0 |")
     assert changed != original
     note = "Local explanation.\n\n"
+    metrics = snapshot / "history/m2-max.json"
+    metrics.parent.rename(snapshot / "previous-history")
     qsa.write_text(note + changed)
     control.write_text("outdated report\n")
-    assert set(reproduce(snapshot, check=True)) == {control, qsa}
+    assert set(reproduce(snapshot, check=True)) == {control, qsa, metrics}
+    assert not metrics.parent.exists()
     assert qsa.read_text() == note + changed
     assert control.read_text() == "outdated report\n"
-    assert set(reproduce(snapshot, check=False)) == {control, qsa}
+    assert set(reproduce(snapshot, check=False)) == {control, qsa, metrics}
+    assert metrics.read_bytes() == (snapshot / "previous-history/m2-max.json").read_bytes()
     assert qsa.read_text() == note + original
     assert control.read_bytes() == expected
 

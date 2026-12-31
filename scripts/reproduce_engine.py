@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from mbi.manifest import RunManifest
 from mbi.metrics import first_divergence, wilson_interval
 from mbi.microbench.paired import PairedLatency
 from mbi.store import read_run
@@ -42,7 +43,7 @@ _ARMS = {
 class _Run:
     seconds: dict[tuple[str, int], float]
     solo_ids: dict[str, tuple[int, ...]]
-    corpus: str
+    manifest: RunManifest
     positions: Counter[int]
     tokens: int
     chosen: int
@@ -60,7 +61,7 @@ class _Run:
         return sum(t for (_, b), t in self.seconds.items() if b == batch)
 
 
-def _paired(path: Path) -> tuple[str, dict[tuple[str, int], Generation]]:
+def _paired(path: Path) -> tuple[RunManifest, dict[tuple[str, int], Generation]]:
     """Pair by prompt ID even if the archive stores rows out of order."""
     with TemporaryDirectory() as temp:
         source = Path(temp) / path.stem
@@ -76,12 +77,12 @@ def _paired(path: Path) -> tuple[str, dict[tuple[str, int], Generation]]:
         or any(r.slot != 0 for r in rows)
     ):
         raise ValueError(f"expected one solo and one slot-zero batch record per prompt in {path}")
-    return manifest.prompts_sha256, indexed
+    return manifest, indexed
 
 
 def _run(path: Path) -> _Run:
     """Count exact matches and first token changes for a worker."""
-    corpus, indexed = _paired(path)
+    manifest, indexed = _paired(path)
     prompts = {prompt for prompt, _ in indexed}
     positions: Counter[int] = Counter()
     tokens = chosen = top = 0
@@ -98,7 +99,7 @@ def _run(path: Path) -> _Run:
         top += sum(a == b for a, b in zip(solo.top_logprobs, mixed.top_logprobs, strict=True))
     times = {key: row.latency_s for key, row in indexed.items()}
     ids = {p: indexed[p, 1].completion.token_ids for p in prompts}
-    return _Run(times, ids, corpus, positions, tokens, chosen, top)
+    return _Run(times, ids, manifest, positions, tokens, chosen, top)
 
 
 def kv_reuse(root: Path) -> list[str]:
@@ -208,7 +209,7 @@ def worker_ablation(root: Path) -> list[str]:
         runs = {name: _run(study / directory / f"{arm}.jsonl.gz") for name, arm in _ARMS.items()}
         stock = runs["Stock"].solo_ids
         for name, run in runs.items():
-            if run.corpus != digest or run.solo_ids.keys() != stock.keys():
+            if run.manifest.prompts_sha256 != digest or run.solo_ids.keys() != stock.keys():
                 raise ValueError(f"worker corpus mismatch in {directory}/{name}")
             same = sum(tokens == stock[p] for p, tokens in run.solo_ids.items())
             rows.append(
@@ -290,10 +291,55 @@ def evidence(root: Path) -> list[str]:
     ]
 
 
+def _measured_workers(root: Path) -> dict[str, _Run]:
+    """Return only schedules with their own generation records, in measurement order."""
+    return {
+        "Stock": _run(root / _STOCK),
+        "Fixed 16": _run(root / _FIXED),
+        "Fixed 32 worker": _run(root / _WORKER),
+    }
+
+
+def worker_history(root: Path) -> list[dict[str, Any]]:
+    """Compare the time for all batch-32 calls and preserve the stock solo comparison."""
+    runs = _measured_workers(root)
+    stock = runs["Stock"]
+    rows = []
+    for name, run in runs.items():
+        manifest = run.manifest
+        if (
+            manifest.prompts_sha256 != stock.manifest.prompts_sha256
+            or run.solo_ids.keys() != stock.solo_ids.keys()
+            or manifest.model != stock.manifest.model
+            or manifest.sampling != stock.manifest.sampling
+            or manifest.chip != stock.manifest.chip
+        ):
+            raise ValueError(f"worker workloads differ for {name}")
+        packages = dict(manifest.packages)
+        elapsed = run.elapsed(_BATCH)
+        rows.append(
+            {
+                "name": name,
+                "recorded_at": manifest.created_at,
+                "chip": manifest.chip,
+                "mlx": packages["mlx"].version,
+                "vllm_metal": packages["vllm-metal"].version,
+                "model": manifest.model,
+                "batch": _BATCH,
+                "pairs": run.prompts,
+                "matches": run.matches,
+                "changed_solo": sum(ids != stock.solo_ids[p] for p, ids in run.solo_ids.items()),
+                "seconds": round(elapsed, 6),
+                "time_vs_stock": round(elapsed / stock.elapsed(_BATCH), 6),
+            }
+        )
+    return rows
+
+
 def generation(root: Path) -> list[str]:
     """Sum the full solo and batched calls for each projection schedule."""
-    stock = _run(root / _STOCK)
-    fixed = _run(root / _FIXED)
+    measured = _measured_workers(root)
+    stock, fixed = measured["Stock"], measured["Fixed 16"]
     trial = read_json(root / _SCHEDULES)["engine_trial"]
     times = {(r["prompt_id"], r["batch_size"]): r["latency_s"] for r in trial["latencies"]}
     # The trial stores timing overrides and refers to the 16-row control's generations.
@@ -307,7 +353,7 @@ def generation(root: Path) -> list[str]:
         "Stock": stock,
         "Fixed 16": fixed,
         f"Fixed {trial['tile_rows']} trial": replace(fixed, seconds=times),
-        "Fixed 32 worker": _run(root / _WORKER),
+        "Fixed 32 worker": measured["Fixed 32 worker"],
     }
     return [
         f"| {name} | {run.elapsed(1):.2f} s | {run.elapsed(_BATCH):.2f} s | "

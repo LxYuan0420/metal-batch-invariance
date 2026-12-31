@@ -80,10 +80,15 @@ def _packages(runtimes: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def summary(root: Path) -> dict[str, Any]:
+    """Read the verified baseline counts and measured runtime versions."""
+    return read_json(root / _BASELINE / "summary.json")
+
+
 def documents(root: Path) -> Iterator[tuple[Path, str]]:
     """Render the headline tables and both detailed reports from the same inputs."""
     destination = root / _BASELINE
-    report = read_json(destination / "summary.json")
+    report = summary(root)
     cells = [CellResult.from_dict(row) for row in read_json(destination / "sweep-report.json.gz")]
     rows = report["comparisons"]
     tables = (

@@ -13,6 +13,10 @@ def on_page_markdown(markdown: str, *, page: Page, **_: object) -> str:
     """Check each page before rendering and append current help to the CLI reference."""
     if page.meta.get("quadrant") not in _QUADRANTS:
         raise PluginError(f"{page.file.src_uri}: declare a valid quadrant in the front matter")
+    if page.file.src_uri == "dashboard/index.md":
+        from scripts.dashboard import render
+
+        return render(markdown)
     if page.file.src_uri != "reference/cli.md":
         return markdown
 

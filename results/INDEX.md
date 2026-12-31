@@ -22,6 +22,14 @@ links for the hardware, version and live rerun instructions. Rebuilding
 recovers the published statistics from the samples or aggregates that were
 saved. It cannot establish that a new device produces the same bits or costs.
 
+## Performance history
+
+The [M2 Max summary](history/m2-max.json) combines the verified baseline
+counts with the three independently recorded worker schedules. Run
+`make check-docs` and open `.cache/doc-site/dashboard/index.html` to
+see the charts. `make check-results` verifies the summary against the
+archives, and `make reproduce` rebuilds it.
+
 ## Apple Silicon baseline
 
 The [checkpoint comparison, length breakdown, 512-token boundary and

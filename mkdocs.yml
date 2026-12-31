@@ -13,6 +13,7 @@ hooks:
   - scripts/docs_hooks.py
 nav:
   - Home: index.md
+  - Performance history: dashboard/index.md
   - Tutorials:
       - tutorials/index.md
       - First measurement: tutorials/getting-started.md
