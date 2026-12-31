@@ -12,7 +12,7 @@ import numpy as np
 from mbi.metal_probe import metal_status
 from mbi.microbench.paired import measure_group
 
-_SHARDS = 4  # Keep the same leaves and pairings at world sizes 1, 2 and 4.
+SHARDS = 4  # Keep the same leaves and pairings at world sizes 1, 2 and 4.
 _ROWS, _WIDTH = 32, 256
 
 
@@ -78,7 +78,7 @@ def compare(batch: np.ndarray, solo: dict[int, np.ndarray], expected: np.ndarray
 def inputs(rank: int, size: int, dtype: str) -> tuple[np.ndarray, np.ndarray]:
     """Generate the same partial products on every host without exchanging model data."""
     rng = np.random.default_rng(255)
-    parts = rng.standard_normal((_SHARDS, _ROWS, _WIDTH)).astype(dtype)
+    parts = rng.standard_normal((SHARDS, _ROWS, _WIDTH)).astype(dtype)
     a, b, c, d = parts
     local = pairwise(parts.reshape(size, -1, _ROWS, _WIDTH)[rank])
     return local, (a + b) + (c + d)
