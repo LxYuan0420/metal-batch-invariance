@@ -26,6 +26,9 @@ results/**
 !results/INDEX.md
 !results/history/
 !results/history/*.json
+!results/submissions/
+!results/submissions/*.json
+!results/submissions/*.jsonl.gz
 !results/sources.sha256
 !results/qsa-m2-max.md
 !results/qsa-m2-max.json

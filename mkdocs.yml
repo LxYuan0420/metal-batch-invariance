@@ -14,6 +14,7 @@ hooks:
 nav:
   - Home: index.md
   - Performance history: dashboard/index.md
+  - Determinism leaderboard: leaderboard/index.md
   - Tutorials:
       - tutorials/index.md
       - First measurement: tutorials/getting-started.md
@@ -23,6 +24,7 @@ nav:
       - how-to/index.md
       - Run a sweep: how-to/run-a-sweep.md
       - Read a report: how-to/read-a-report.md
+      - Submit a run: how-to/submit-a-run.md
       - Measure performance: how-to/measure-performance.md
       - Compare sampler and trainer scores: how-to/check-token-scores.md
       - Check Qwen sparse attention: how-to/check-qsa.md
