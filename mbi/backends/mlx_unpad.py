@@ -8,14 +8,15 @@ from importlib import import_module
 from threading import Lock, get_ident
 from typing import Any
 
+from mbi.kernels import _align_kv
 from mbi.kernels.solo_qmv import solo_qmv, supports_solo_qmv
 
 _lock = Lock()
 
-# The solo reduction belongs to MLX. Keep using its native vector call on
-# unaudited releases until the singleton word comparisons pass there.
-# For M=1 these releases bypass qmv_wide and qmv_mma even on large heads.
-_Q4_VECTOR_RELEASES = {"0.32.4", "0.32.5", "0.33.0"}
+# The solo reductions belong to MLX. These releases bypass qmv_wide and
+# qmv_mma for M=1 and use a single-pass vector SDPA for short decode rows.
+# Keep native per-row scheduling until the singleton bit checks pass on new versions.
+_VECTOR_RELEASES = {"0.32.4", "0.32.5", "0.33.0"}
 
 
 class SoloQMM:
@@ -24,19 +25,54 @@ class SoloQMM:
     def __init__(self) -> None:
         self._mx = import_module("mlx.core")
         self._embedding = import_module("mlx.nn").QuantizedEmbedding
-        self._prefixes: list[int] = []
+        self._prefill: Callable[..., Any]
         self._offsets: dict[int, int] = {}
 
     def prepare(self, encoded: Sequence[Sequence[int]]) -> None:
         """MLX-LM holds the final prompt token back for the first decode step."""
-        self._prefixes = [len(row) - 1 for row in encoded]
+        prefixes = [len(row) - 1 for row in encoded]
         self._offsets.clear()
+        mx = self._mx
+
+        # Trace the slices once per projection shape in this batch. Only lengths
+        # are captured. Same-shaped layers must supply their own weights and biases.
+        @mx.compile
+        def prefill(
+            x: Any,
+            params: dict[str, Any],
+            group_size: int,
+            bits: int,
+            mode: str,
+            offset: int,
+        ) -> Any:
+            width = x.shape[1]
+            rows = []
+            for i, length in enumerate(prefixes):
+                valid = min(width, length - offset)
+                result = mx.quantized_matmul(
+                    x[i : i + 1, :valid],
+                    params["weight"],
+                    params["scales"],
+                    params.get("biases"),
+                    transpose=True,
+                    group_size=group_size,
+                    bits=bits,
+                    mode=mode,
+                )
+                if "bias" in params:
+                    result = result + params["bias"]
+                if valid < width:
+                    result = mx.pad(result, [(0, 0), (0, width - valid), (0, 0)])
+                rows.append(result)
+            return mx.concatenate(rows, axis=0)
+
+        self._prefill = prefill
 
     def _decode(self, layer: Any, x: Any) -> Any:
         """Keep the solo reduction for each active decode row."""
         mx = self._mx
         if (
-            mx.__version__ in _Q4_VECTOR_RELEASES
+            mx.__version__ in _VECTOR_RELEASES
             and mx.default_device() == mx.gpu
             and layer.mode == "affine"
             and layer.bits == 4
@@ -66,11 +102,9 @@ class SoloQMM:
         )
 
     def __call__(self, layer: Any, x: Any) -> Any:
-        mx = self._mx
         batch, width, _ = x.shape
-        native = layer.as_linear if isinstance(layer, self._embedding) else layer
         if batch <= 1:
-            return native(x)
+            return layer.as_linear(x) if isinstance(layer, self._embedding) else layer(x)
         if width == 1:
             result = self._decode(layer, x)
             return result + layer.bias if "bias" in layer else result
@@ -79,14 +113,7 @@ class SoloQMM:
         # its original M, including a shorter last chunk, before repacking.
         offset = self._offsets.get(id(layer), 0)
         self._offsets[id(layer)] = offset + width
-        rows = []
-        for i, length in enumerate(self._prefixes):
-            valid = min(width, length - offset)
-            result = native(x[i : i + 1, :valid])
-            if valid < width:
-                result = mx.pad(result, [(0, 0), (0, width - valid), (0, 0)])
-            rows.append(result)
-        return mx.concatenate(rows, axis=0)
+        return self._prefill(x, layer, layer.group_size, layer.bits, layer.mode, offset)
 
 
 def _attend(
@@ -103,6 +130,17 @@ def _attend(
     prefill: bool,
 ) -> Any:
     """Remove right padding during prefill or left padding during decode."""
+    # MLX assigns keys to reduction lanes by position. A mask alone leaves
+    # real keys shifted. Rotate the inputs together, then call native SDPA once.
+    if (
+        not prefill
+        and mx.__version__ in _VECTOR_RELEASES
+        and mx.default_device() == mx.gpu
+        and mask.dtype == mx.bool_
+        and _align_kv.supports(q, k, v, mask)
+    ):
+        k, v, mask = _align_kv.align(k, v, mask, cache.left_padding)
+        return sdpa(q, k, v, cache=cache, scale=scale, mask=mask)
     outputs = []
     for i, pad in enumerate(padding):
         row = slice(i, i + 1)

@@ -145,6 +145,33 @@ def test_solo_qmv_falls_back_after_device_change(mx: Any, monkeypatch: pytest.Mo
 
 
 @pytest.mark.metal
+@pytest.mark.parametrize(("k", "group"), [(192, 32), (896, 128), (1088, 64)])
+def test_solo_qmv_complete_tiles_match_native_during_cancellation(
+    mx: Any, k: int, group: int
+) -> None:
+    """Exercise two full request tiles and the short final K stripe with nonuniform exponents."""
+    from mbi.kernels import _solo_tile
+
+    rows, n = 32, k + 32
+    assert _solo_tile.supports_tile(rows, k, n)
+    rng = np.random.default_rng(430)
+    shape = (rows, 1, 2 * k)
+    values = np.ldexp(rng.normal(size=shape), rng.integers(-26, 5, size=shape))
+    with mx.stream(mx.gpu):
+        x = mx.array(values, dtype=mx.float16)[:, :, ::2]
+        weight = mx.array(rng.normal(scale=0.001, size=(n, k)), dtype=x.dtype)
+        packed = mx.quantize(weight, group_size=group, bits=4)
+        expected = mx.concatenate(
+            [
+                mx.quantized_matmul(x[i : i + 1], *packed, group_size=group, bits=4)
+                for i in range(rows)
+            ]
+        )
+        actual = solo_qmv(x, *packed, group_size=group)
+        np.testing.assert_array_equal(output_bits(mx, actual), output_bits(mx, expected))
+
+
+@pytest.mark.metal
 def test_solo_qmv_vocabulary_readout(mx: Any) -> None:
     """Exercise the tied embedding path with many more outputs than inputs."""
     from mbi.backends.mlx_unpad import SoloQMM

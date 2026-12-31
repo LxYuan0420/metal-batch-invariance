@@ -222,19 +222,29 @@ uv run --frozen mbi compare runs/qwen.jsonl runs/solo.jsonl \
 Use [`mbi perf --compare --ops solo_qmm,unpad`](../how-to/measure-performance.md#mlx-lm)
 to measure the latency and memory cost on your Mac.
 
-For affine 4-bit decode on Metal, `solo_qmm` can reuse each packed weight
-across four requests. Each request keeps its own FP32 sum and follows
-the solo kernel's order of additions. This path covers matching FP16 or
-BF16 activations and scales, input widths above 128 and output widths
-divisible by four on MLX 0.32.4, 0.32.5 and 0.33.0. Other shapes and
-releases keep the native one-row projections with broadcast weights.
-Prefill and batch one still use the original layer.
+Batch one keeps the original layer. During batched prefill, `solo_qmm`
+preserves each prompt's projection width. MLX compiles those slices once
+per shape and batch. Weights and biases remain inputs to each call.
 
-The cost depends on decode length. On the M2 Max, `solo_qmm,unpad`
-stayed within 1.5× stock time for 4-bit Qwen2.5-0.5B-Instruct at batch
-8 through 128 tokens. At batch 32 the median was 1.24× for 16 tokens,
-1.77× for 64 and 2.01× for 128. The [longer runs](https://github.com/LxYuan0420/metal-batch-invariance/issues/430)
-still exceed the budget. Check the length you deploy.
+On MLX 0.32.4, 0.32.5 and 0.33.0, affine 4-bit decode can share weights
+across four rows on Metal. This requires matching FP16 or BF16 inputs
+and scales, more than 128 input channels and a multiple of four outputs.
+Other layouts keep native one-row projections with broadcast weights.
+
+The M2 Max (`applegpu_g14s`) can also use 16-row FP16 tiles for square
+or expanding projections. They require complete tiles of 16 requests
+and 32 outputs, and a single packed word per lane. Other GPUs keep
+the vector path because the tile depends on the GPU's sum order.
+
+For short decode, `unpad` can move padding behind the real keys and
+values before one native attention call. The cache and request order
+stay unchanged. At 1,024 keys and above, MLX can switch to a different
+reduction. Unequal rows then use separate calls.
+
+At batch 32 on the M2 Max, 4-bit Qwen2.5-0.5B-Instruct took 1.02× stock
+time for 16 tokens and 1.46× for 64. At 128 tokens it still exceeded
+the 1.5× budget (1.75×). Batch 8 stayed within budget at all three
+lengths. Check the length you deploy.
 See the [paired timings and projection costs](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/solo-decode-m2-max.md).
 
 On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, the combination matched a
