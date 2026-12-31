@@ -20,7 +20,7 @@ from mbi import invariant, perf_budget
 from mbi.ablate import ablate
 from mbi.backends.base import Backend
 from mbi.backends.mlx_lm import MlxLmBackend
-from mbi.backends.open import open_backend
+from mbi.backends.open import open_backend, resolve_checkpoint
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS
 from mbi.batch import (
     assemble_batch,
@@ -344,7 +344,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         seed=int(args.seed),
     )
     diverge_at = None if args.diverge_at is None else int(args.diverge_at)
-    model = None if args.model is None else str(args.model)
+    model = None if args.model is None else resolve_checkpoint(args.backend, args.model)
     sizes = parse_batch_sizes(str(args.batch_sizes))
     capacity = args.max_num_seqs
     if args.backend == "vllm-metal":

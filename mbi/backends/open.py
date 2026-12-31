@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from mbi.backends.base import Backend
 from mbi.backends.fake import FakeBackend
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.vllm_metal import DEFAULT_MAX_NUM_SEQS, VllmLimits, VllmMetalBackend
+
+
+def resolve_checkpoint(backend: str, model: str) -> str:
+    """Pin an existing local directory before loading it and recording its identity."""
+    if model and backend in ("mlx-lm", "vllm-metal"):
+        path = Path(model)
+        if path.is_dir():
+            return str(path.resolve(strict=True))
+    return model
 
 
 def open_backend(
