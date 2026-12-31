@@ -73,11 +73,18 @@ mbi report run.jsonl --require-identical --report result.md
 ```
 
 Both `report` and `compare` accept `--require-identical`. They write the
-reports and exit with status 3 if any answer differs, a selected row
-has no reference, or no pairs were compared. A successful check returns
+reports and exit with status 3 if any answer differs, the selected
+placements are incomplete, a selected row has no reference, or no
+pairs were compared. A successful check returns
 0. Input and runtime errors keep their usual exit codes. The check uses
 the recorded token IDs, token pieces or text. Score differences and
 repeat controls remain separate measurements.
+
+For example, a file can end after three matching batch rows even though
+the manifest requested 100. The report shows the three observed pairs
+and warns about missing placements. A strict check fails. A smaller run
+declared with `--limit` or `--target` is valid. With `--against-solo`,
+only the candidate's declared batches larger than one need coverage.
 
 Use `--require-identical-scores` to check both the answer and every chosen
 token's logprob. It returns 3 after saving the reports if any answer differs,

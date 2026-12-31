@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Generator, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -841,13 +841,24 @@ def _bisect_ops(
     return 0
 
 
+def _placement_mismatch(
+    manifest: RunManifest, records: tuple[Generation, ...], *, batched_only: bool = False
+) -> tuple[int, int] | None:
+    """Check the selected grid even when a file ends at a valid JSONL boundary."""
+    shapes = {
+        (b, slot)
+        for b in manifest.batch_sizes
+        if not batched_only or b > 1
+        for slot in slots_for(manifest.slots, b)
+    }
+    first = records[0].prompt_index if records and manifest.target_id is not None else 0
+    if complete_placements(records, manifest.prompt_count, shapes, first_index=first):
+        return None
+    return len(records), manifest.prompt_count * len(shapes)
+
+
 def _repeat_status(manifest: RunManifest, records: tuple[Generation, ...], scope: str) -> int:
     """Require repeat evidence for every placement, even in a batch-only run."""
-    shapes = {(b, slot) for b in manifest.batch_sizes for slot in slots_for(manifest.slots, b)}
-    first = records[0].prompt_index if records and manifest.target_id is not None else 0
-    if not complete_placements(records, manifest.prompt_count, shapes, first_index=first):
-        print("Repeat check failed. Missing or duplicate placements.", file=sys.stderr)
-        return _SEQUENCE_CHECK_FAILED
     matches = 0
     for row in records:
         control = row.repeat_control
@@ -885,11 +896,14 @@ def _cmd_report(args: argparse.Namespace) -> int:
         pairs,
         manifest,
         controls={"run": records},
+        placement_mismatch=_placement_mismatch(manifest, records),
         inputs=[args.run],
         document=args.json,
         plots=args.plots,
     )
     if args.require_repeatable:
+        if summary.placement_mismatch is not None:
+            return _SEQUENCE_CHECK_FAILED
         status = _repeat_status(manifest, records, args.require_repeatable)
         if status:
             return status
@@ -914,7 +928,7 @@ def _cmd_compare(args: argparse.Namespace) -> int:
                 f"(reference {ref_limit}, candidate {cand_limit})"
             )
         candidate = tuple(row for row in candidate if row.batch_size > 1)
-        if not candidate:
+        if not any(b > 1 for b in cand_manifest.batch_sizes):
             raise ValueError("--against-solo requires a candidate batch larger than one")
         prompts = {row.prompt_id for row in candidate}
         reference = tuple(
@@ -923,7 +937,12 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         missing = prompts.difference(row.prompt_id for row in reference)
         if missing:
             raise ValueError(f"--against-solo needs a batch size 1 reference for {min(missing)}")
-    pairs = compare_runs(reference, candidate, text_only=args.text)
+    pairs = compare_runs(
+        reference,
+        candidate,
+        text_only=args.text,
+        reference_batch_sizes=(1,) if args.against_solo else ref_manifest.batch_sizes,
+    )
     changes = ()
     if (
         not args.against_solo
@@ -937,6 +956,9 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         ref_manifest,
         cand_manifest,
         n_candidates=len(candidate),
+        placement_mismatch=_placement_mismatch(
+            cand_manifest, candidate, batched_only=args.against_solo
+        ),
         controls={"reference": reference, "candidate": candidate},
         answer_changes=changes,
         inputs=[args.reference, args.candidate],
@@ -952,6 +974,8 @@ def _cmd_compare(args: argparse.Namespace) -> int:
 
 def _agreement_status(summary: Summary, selected: int, *, require_scores: bool) -> int:
     """Check selected answers and optionally their scores after saving the report."""
+    if summary.placement_mismatch is not None:
+        return _SEQUENCE_CHECK_FAILED
     if not summary.n_pairs or summary.n_pairs != selected:
         reason = f"Matched {summary.n_pairs}/{selected} selected rows."
     elif differences := selected - summary.n_identical:
@@ -976,6 +1000,7 @@ def _emit(
     controls: dict[str, tuple[Generation, ...]],
     answer_changes: tuple[AnswerChanges, ...] = (),
     n_candidates: int | None = None,
+    placement_mismatch: tuple[int, int] | None = None,
     inputs: Sequence[Path] = (),
     document: Path | None = None,
     plots: Path | None = None,
@@ -989,6 +1014,8 @@ def _emit(
         outputs.extend(plot_paths(plots))
     _check_destinations(inputs, outputs)
     summary = summarize(pairs, n_candidates=n_candidates)
+    if placement_mismatch is not None:
+        summary = replace(summary, placement_mismatch=placement_mismatch)
     write_report_files(
         report,
         document,

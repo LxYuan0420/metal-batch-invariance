@@ -117,6 +117,8 @@ class Summary:
     n_candidates: int | None = None
     n_scored: int = 0
     n_identical_scores: int = 0
+    # Observed and declared row counts when the placement grid differs.
+    placement_mismatch: tuple[int, int] | None = None
 
 
 def wilson_interval(
@@ -297,10 +299,12 @@ def compare_runs(
     candidate: Sequence[Generation],
     *,
     text_only: bool = False,
+    reference_batch_sizes: Sequence[int] | None = None,
 ) -> tuple[PairMetric, ...]:
     """Match physical cells, allowing a single reference width to serve other widths."""
     indexed = _index_cells(reference, "reference")
-    widths = {row.batch_size for row in reference}
+    # Losing all rows of one width must not turn a mixed run into a solo baseline.
+    widths = reference_batch_sizes or {row.batch_size for row in reference}
     single_width = next(iter(widths)) if len(widths) == 1 else None
     pairs: list[PairMetric] = []
     for (prompt_id, width, slot), row in _index_cells(candidate, "candidate").items():

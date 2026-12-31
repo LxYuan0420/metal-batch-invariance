@@ -467,6 +467,7 @@ def test_compare_text_ignores_token_evidence_but_preserves_whitespace(
 ) -> None:
     manifest, rows = read_run(Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl")
     solo, batched = rows[0], rows[2]
+    manifest = replace(manifest, prompt_count=1, limit=1, slots="0", batch_sizes=(1,))
     assert solo.completion.token_ids != batched.completion.token_ids
     reference = tmp_path / "reference.jsonl"
     write_run(
@@ -474,7 +475,11 @@ def test_compare_text_ignores_token_evidence_but_preserves_whitespace(
     )
     changed = replace(batched.completion, text=solo_text + suffix)
     candidate = tmp_path / "candidate.jsonl"
-    write_run(candidate, manifest, [replace(batched, completion=changed)])
+    write_run(
+        candidate,
+        replace(manifest, batch_sizes=(batched.batch_size,)),
+        [replace(batched, completion=changed)],
+    )
     report, output = tmp_path / "report.md", tmp_path / "report.json"
     args = ["compare", "--text", str(reference), str(candidate), "--against-solo"]
     assert (
@@ -527,6 +532,52 @@ def test_compare_discloses_unmatched_batches(
         assert main([*args, "--against-solo", flag]) == 3
         assert "Different answers in 2/2" in capsys.readouterr().err
     assert main(["compare", str(reference), str(reference), *args[3:], "--require-identical"]) == 0
+
+
+@pytest.mark.parametrize(("mode", "pairs"), [("report", 3), ("compare", 5), ("against-solo", 3)])
+@pytest.mark.parametrize("flag", [None, "--require-identical", "--require-identical-scores"])
+def test_missing_last_placement_warns_and_fails_strict_checks(
+    tmp_path: Path, mode: str, pairs: int, flag: str | None
+) -> None:
+    full = Path(__file__).parent / "fixtures" / "fake-v1-0.jsonl"
+    partial = tmp_path / "partial.jsonl"
+    # Stop at a complete JSONL boundary just before p001 at batch 4, slot 3.
+    partial.write_bytes(b"".join(full.read_bytes().splitlines(keepends=True)[:-1]))
+    report, output = tmp_path / "report.md", tmp_path / "report.json"
+    args = ["report", str(partial)] if mode == "report" else ["compare", str(full), str(partial)]
+    if mode == "against-solo":
+        args.append("--against-solo")
+    if flag:
+        args.append(flag)
+    status = main([*args, "--report", str(report), "--json", str(output)])
+    assert status == (3 if flag else 0)
+    result = json.loads(output.read_bytes())
+    assert result["summary"]["n_pairs"] == result["summary"]["n_identical_scores"] == pairs
+    markdown = report.read_text()
+    assert any("placements" in warning and warning in markdown for warning in result["warnings"])
+
+
+def test_truncated_reference_does_not_silently_switch_to_solo(tmp_path: Path) -> None:
+    full = Path(__file__).parent / "fixtures" / "fake-v1-0.jsonl"
+    manifest, rows = read_run(full)
+    partial = tmp_path / "partial.jsonl"
+    write_run(partial, manifest, [row for row in rows if row.batch_size == 1])
+    report = tmp_path / "check.md"
+    args = ["compare", str(partial), str(full), "--report", str(report), "--require-identical"]
+    assert main(args) == 3
+    assert "Matched 2/6 candidate rows" in report.read_text()
+    assert main([*args, "--against-solo"]) == 0
+
+
+def test_strict_check_uses_slots_and_target_index(tmp_path: Path) -> None:
+    path = tmp_path / "target.jsonl"
+    selection = ["--target", "p003", "--batch-sizes", "1,4", "--slots", "last"]
+    assert main(["run", *selection, "--out", str(path)]) == 0
+    args = ["report", str(path), "--report", str(tmp_path / "report.md"), "--require-identical"]
+    assert main(args) == 0
+    manifest, (solo, batch) = read_run(path)
+    write_run(path, manifest, (solo, replace(batch, slot=0)))
+    assert main(args) == 3
 
 
 def test_require_identical_keeps_reports_and_ignores_score_only_drift(tmp_path: Path) -> None:
@@ -611,7 +662,7 @@ def test_compare_against_solo_uses_only_the_selected_rows(
     report = tmp_path / "comparison.md"
     output = tmp_path / "comparison.json"
     args = ["--against-solo", "--report", str(report), "--json", str(output)]
-    assert main(["compare", str(stock), str(candidate), *args]) == 0
+    assert main(["compare", str(stock), str(candidate), *args, "--require-identical-scores"]) == 0
     result = json.loads(output.read_bytes())
     assert result["summary"]["n_pairs"] == result["summary"]["n_identical"] == 4
     assert result["summary"]["n_candidates"] == 4

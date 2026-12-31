@@ -405,6 +405,12 @@ def comparison_warnings(
 ) -> list[str]:
     """Flag partial matches and settings that can change the meaning of a comparison."""
     messages: list[str] = []
+    if summary.placement_mismatch is not None:
+        actual, expected = summary.placement_mismatch
+        messages.append(
+            f"Missing or duplicate placements. Found {actual} rows for {expected} declared "
+            "placements. Check prompt indices, batch sizes and slots."
+        )
     if reference is None or candidate is None:
         return messages
     if summary.n_candidates is not None and summary.n_pairs < summary.n_candidates:
