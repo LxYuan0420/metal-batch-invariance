@@ -81,3 +81,29 @@ alone cannot recover that value.
 
 To see what fixed the score differences in a separate single-request
 experiment, see [Matching the solo sampler](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/results/rl-parity-m2-max.md#matching-the-solo-sampler).
+
+## Check scores after a weight update
+
+Run this from a checkout on Apple Silicon. The test builds a two-layer
+Qwen2 locally and keeps the same sampler alive for ten optimizer steps.
+
+```sh
+uv run --frozen --extra metal pytest -m metal tests/test_teacher_forward.py -k refit
+```
+
+1. Keep the optimizer weights in FP32. Cast a copy to FP16 and use MLX
+   affine quantization with four bits per weight and groups of 64.
+2. Dequantize that snapshot to compute next-token gradients at the values
+   the sampler saw. Apply those gradients to the FP32 weights with SGD.
+   This straight-through update retains changes smaller than one quantization step.
+3. Pack the updated weights once. Give the sampler the teacher's entire
+   parameter tree, including scales, biases and the tied embedding.
+   Start a new KV cache because the weights changed.
+4. Decode eight tokens. Score the same sequence with the packed teacher
+   in one forward pass. Compare every FP16 logprob bit across the 128-token
+   vocabulary, including tokens the sampler did not choose.
+
+Each update must change the packed embedding and the first score vector on
+the same prompt. This catches a stale sampler even if its answer looks right.
+The equality check covers the two quantized scoring paths. It makes no
+claim about the FP32 training loss or gradient reproducibility.

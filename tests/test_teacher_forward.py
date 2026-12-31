@@ -1,8 +1,10 @@
 """Check solo shapes and compare a real cached Qwen2 decode with one uncached pass."""
 
 import importlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import closing
+from copy import deepcopy
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,6 +13,10 @@ from mbi.invariant.ops import ProjectionPlan
 from mbi.metal_probe import metal_status
 from mbi.rl.forward import _attention, _project, teacher_scores
 from mbi.types import Sampling
+
+_PROMPT = list(range(1, 18))
+_DECODE_STEPS = 8
+_REFIT_STEPS = 10
 
 
 class _TokenIds:
@@ -52,13 +58,13 @@ def test_replay_preserves_row_order_and_causal_prefixes(prefix: int) -> None:
     np.testing.assert_array_equal(visible, expected)
 
 
-@pytest.mark.metal
-def test_teacher_matches_decode_bits_and_restores_the_stock_model() -> None:
+@pytest.fixture
+def tiny_qwen() -> Iterator[Any]:
+    """Build a trainable Qwen2 and isolate the random state used during quantization."""
     available, reason = metal_status()
     if not available:
         pytest.skip(reason)
     mx = importlib.import_module("mlx.core")
-    nn = importlib.import_module("mlx.nn")
     qwen = importlib.import_module("mlx_lm.models.qwen2")
     args = qwen.ModelArgs(
         model_type="qwen2",
@@ -74,28 +80,85 @@ def test_teacher_matches_decode_bits_and_restores_the_stock_model() -> None:
     high, low = mx.random.state[0].tolist()
     try:
         mx.random.seed(257)
-        model = qwen.Model(args)
-        model.set_dtype(mx.float16)
-        nn.quantize(model, group_size=64, bits=4)
-        model.eval()
-        mx.eval(model.parameters())
+        yield qwen.Model(args)
     finally:
         mx.random.seed((high << 32) | low)
-    prompt = list(range(1, 18))
-    with closing(generation_steps(model, _TokenIds(), [prompt], Sampling(max_tokens=8))) as steps:
+
+
+def _snapshot(master: Any) -> Any:
+    """Pack one evaluation copy while retaining the optimizer's FP32 weights."""
+    mx = importlib.import_module("mlx.core")
+    nn = importlib.import_module("mlx.nn")
+    model = deepcopy(master)
+    model.set_dtype(mx.float16)
+    nn.quantize(model, group_size=64, bits=4)
+    model.eval()
+    mx.eval(model.parameters())
+    return model
+
+
+def _sample(model: Any) -> tuple[list[int], Any]:
+    """Start a new KV cache for each version of the weights."""
+    mx = importlib.import_module("mlx.core")
+    sampling = Sampling(max_tokens=_DECODE_STEPS)
+    with closing(generation_steps(model, _TokenIds(), [_PROMPT], sampling)) as steps:
         samples = [(token, scores) for _, token, scores in steps]
-    assert len(samples) == 8
-    expected = mx.stack([scores for _, scores in samples])
-    emitted = [token for token, _ in samples]
+    assert len(samples) == _DECODE_STEPS
+    return [token for token, _ in samples], mx.stack([scores for _, scores in samples])
+
+
+@pytest.mark.metal
+def test_teacher_matches_decode_bits_and_restores_the_stock_model(tiny_qwen: Any) -> None:
+    mx = importlib.import_module("mlx.core")
+    qwen = importlib.import_module("mlx_lm.models.qwen2")
+    model = _snapshot(tiny_qwen)
+    emitted, expected = _sample(model)
     native = qwen.scaled_dot_product_attention
     embedding = model.model.embed_tokens
     plan = ProjectionPlan(model)
     with pytest.raises(ValueError, match="one prefill chunk"):
         teacher_scores(model, plan, [1] * (PREFILL_STEP_SIZE + 2), emitted)
     with pytest.raises(ValueError, match="emitted tokens"):
-        teacher_scores(model, plan, prompt, [])
-    result = teacher_scores(model, plan, prompt, emitted)
-    assert result.shape == expected.shape == (8, args.vocab_size)
+        teacher_scores(model, plan, _PROMPT, [])
+    result = teacher_scores(model, plan, _PROMPT, emitted)
+    assert result.shape == expected.shape == (_DECODE_STEPS, model.args.vocab_size)
     assert mx.array_equal(result.view(mx.uint16), expected.view(mx.uint16)).item()
     assert qwen.scaled_dot_product_attention is native
     assert not plan.active and model.model.embed_tokens is embedding
+
+
+@pytest.mark.metal
+def test_refit_parity(tiny_qwen: Any) -> None:
+    """A persistent sampler must follow ten updates, including the tied readout."""
+    mx = importlib.import_module("mlx.core")
+    nn = importlib.import_module("mlx.nn")
+    dequantize = importlib.import_module("mlx_lm.utils").dequantize_model
+    loss = importlib.import_module("mlx_lm.tuner.trainer").default_loss
+    optimizer = importlib.import_module("mlx.optimizers").SGD(learning_rate=0.01)
+    batch = mx.array([_PROMPT])
+    lengths = mx.array([[1, batch.shape[1] - 1]])
+    teacher = _snapshot(tiny_qwen)
+    sampler = deepcopy(teacher)
+    _, previous = _sample(sampler)
+
+    for step in range(1, _REFIT_STEPS + 1):
+        # Straight-through update: differentiate at the deployed values and
+        # accumulate the gradient on the unrounded master weights.
+        dequantize(teacher)
+        teacher.set_dtype(mx.float32)
+        teacher.train()
+        _, gradients = nn.value_and_grad(teacher, loss)(teacher, batch, lengths)
+        optimizer.update(tiny_qwen, gradients)
+        mx.eval(tiny_qwen.parameters(), optimizer.state)
+
+        teacher = _snapshot(tiny_qwen)
+        old = sampler.model.embed_tokens.weight
+        assert not mx.array_equal(old, teacher.model.embed_tokens.weight).item(), step
+        sampler.update(teacher.parameters())
+        emitted, scores = _sample(sampler)
+        expected = teacher_scores(teacher, ProjectionPlan(teacher), _PROMPT, emitted)
+        assert not mx.array_equal(scores[0], previous[0]).item(), step
+        assert mx.all(mx.isfinite(scores)).item(), step
+        assert scores.dtype == expected.dtype == mx.float16
+        assert mx.array_equal(scores.view(mx.uint16), expected.view(mx.uint16)).item(), step
+        previous = scores
