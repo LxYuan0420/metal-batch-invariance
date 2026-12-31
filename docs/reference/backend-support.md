@@ -199,17 +199,52 @@ video, or reuse of cached encoder outputs.
 
 ## Check MLX ring reductions
 
-Run four local processes on one Mac. No model download is needed.
+Check a seeded two-layer FP16 Qwen2 on one Mac. No download of model
+weights is needed. Run this from the checkout.
 
 ```sh
-uv run --frozen --extra metal mlx.launch -n 4 -- python -m mbi bench --op all_sum --out runs/ring4.json
+uv run --frozen --extra metal python -m examples.verify_tensor_parallel
+```
+
+Each PASS line means every worker finished and the batch of 32 prompts
+matched all 32 solo runs. The verifier also compares the SHA-256 of all
+20,480 logit words with the one-rank result. It allows two minutes per
+rank count. MLX 0.32.5 can exit zero after a worker fails, so the verifier
+requires the launcher's verbose completion message for every worker.
+
+On an M2 Max with MLX 0.32.5 and MLX-LM 0.32.2, four ranks with fixed
+local projections still changed 15,110 logits between solo and batch.
+Adding adjacent pairs in a fixed order brought that to zero. Changing
+the rank count still moved the point where each dot product rounded.
+
+| Local ranks | Fixed sum only vs one rank | Fixed sum and fixed dot-product boundaries vs one rank |
+| ---: | ---: | ---: |
+| 1 | 0 | 0 |
+| 2 | 15,453 | 0 |
+| 4 | 15,900 | 0 |
+
+Both columns use fixed local projections. The second divides each
+row-parallel input into four equal parts even on one rank. Each part
+rounds to FP16 before addition. This reference differs from a single
+unsplit dot product in 15,900 logits. The check covers this seeded model
+over loopback. It does not cover separate machines or pipeline stages.
+
+The split uses up to four local products and stores their partials.
+For 160 rows and 256 outputs, median split/unsplit time ratios were
+0.98 and 0.98 at input widths 256 and 512. With half the input per rank
+the ratios were 1.03 and 0.98. These are 30 alternating pairs per shape
+on one GPU, excluding communication and the rest of the model.
+
+For the individual controls or the reduction benchmark, run
+
+```sh
 uv run --frozen --extra metal mlx.launch -n 4 -- python -m examples.tensor_parallel
+uv run --frozen --extra metal mlx.launch -n 4 -- python -m mbi bench --op all_sum --out runs/ring4.json
 ```
 
 Use `-n 2` and a fresh output path for two ranks. For one rank, omit
 `mlx.launch -n 4 --` and run Python directly. Rank zero writes the JSON.
-Check its `world_size` and watch for launcher warnings. MLX 0.32.5 can
-return success even when a child fails.
+Check its `world_size` and watch for launcher warnings on these direct runs.
 
 The benchmark gives each rank a contiguous share of four seeded arrays.
 It compares the first, middle and last rows of a 32 × 256 sum with their
@@ -227,15 +262,6 @@ On an M2 Max with MLX 0.32.5, all 8,192 fixed values also matched the
 four-leaf reference at every rank count. Across 30 alternating pairs
 on four ranks, median fixed/native timing ratios were 1.38 for FP16
 and 1.33 for FP32. These are rank-zero times over loopback.
-
-The second command shards a seeded two-layer Qwen2. With four ranks,
-fixed local projections alone left 15,110 of 20,480 FP16 logits different
-between 32 individual prompts and their batch. Adding the fixed sum
-reduced this to zero. The result still differed from the unsharded
-fixed model in 15,900 logits. Splitting a matrix product changes where
-its partial results round. The check covers tensor parallelism at each
-fixed rank count. It does not establish equality across rank counts,
-pipeline stages or physical machines.
 
 ## HTTP completions
 

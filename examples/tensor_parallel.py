@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
 from importlib import import_module
 from typing import Any
 
+import numpy as np
 from mbi.invariant.ops import ProjectionPlan
 from mbi.kernels.metal_ops import locked_matmul
-from mbi.microbench.collectives import fixed_sum, require_all, ring
+from mbi.microbench.collectives import SHARDS, fixed_sum, pairwise, require_all, ring
+
+
+def project_rows(mx: Any, x: Any, weight: Any, parts: int) -> Any:
+    """Round every logical dot product before combining adjacent partials."""
+    rows = x.reshape(-1, x.shape[-1])
+    if parts == 1:
+        return locked_matmul(rows, weight.T)
+    xs = mx.split(rows, parts, axis=1)
+    ws = mx.split(weight, parts, axis=1)
+    return pairwise(mx.stack([locked_matmul(a, b.T) for a, b in zip(xs, ws, strict=True)]))
 
 
 def main() -> None:
@@ -36,10 +48,10 @@ def main() -> None:
     with ProjectionPlan(model).use(("matmul",)):
         locked = model(tokens)
     mx.eval(stock, locked)
-    if group.size() > 1:
-        model.shard(group)
+    # At one rank this still identifies the two projections that split K.
+    model.shard(group)
 
-    def check(name: str, reference: Any) -> int:
+    def check(name: str, reference: Any, *, enforce: bool = False) -> Any:
         # Materialize on all ranks, including ranks that do not print the report.
         batch = model(tokens)
         mx.eval(batch)
@@ -62,7 +74,9 @@ def main() -> None:
                 f"{group.size()} ranks {name}  changed words vs solo {drift}/{words.size}, "
                 f"vs unsharded {unsharded}, across ranks {disagreement}"
             )
-        return drift + disagreement
+        if enforce:
+            require_all(mx, group, drift + disagreement == 0, f"{name} logits differed")
+        return words
 
     check("native", stock)
     plan = ProjectionPlan(model)
@@ -70,16 +84,18 @@ def main() -> None:
     class LocalProjection(nn.Module):
         """Use a fixed dot product on each shard. Only row-parallel layers sum results."""
 
-        def __init__(self, layer: Any, ordered: bool) -> None:
+        def __init__(self, layer: Any, ordered: bool, parts: int) -> None:
             super().__init__()
             self.layer = layer
             self.ordered = ordered
+            self.reduce = isinstance(layer, distributed.ShardedToAllLinear)
+            self.parts = parts if self.reduce else 1
 
         def __call__(self, x: Any) -> Any:
             layer = self.layer
-            y = locked_matmul(x.reshape(-1, x.shape[-1]), layer.weight.T)
+            y = project_rows(mx, x, layer.weight, self.parts)
             y = y.reshape(*x.shape[:-1], -1)
-            if isinstance(layer, distributed.ShardedToAllLinear):
+            if self.reduce:
                 y = (
                     fixed_sum(mx, group, y)
                     if self.ordered
@@ -94,18 +110,21 @@ def main() -> None:
         for name, layer in modules.items()
         if type(layer) in (distributed.AllToShardedLinear, distributed.ShardedToAllLinear)
     }
-    if group.size() > 1 and not any(
-        isinstance(layer, distributed.ShardedToAllLinear) for layer in shards.values()
-    ):
+    if not any(isinstance(layer, distributed.ShardedToAllLinear) for layer in shards.values()):
         raise RuntimeError("no row-parallel Qwen2 projections found")
-    for ordered, name in ((False, "fixed projections"), (True, "fixed projections + tree")):
+    for name, ordered, parts in (
+        ("fixed projections", False, 1),
+        ("fixed projections + tree", True, 1),
+        ("fixed K boundaries + tree", True, SHARDS // group.size()),
+    ):
         for path, layer in shards.items():
             owner, _, key = path.rpartition(".")
-            modules[owner][key] = LocalProjection(layer, ordered)
+            modules[owner][key] = LocalProjection(layer, ordered, parts)
         with plan.use(("matmul",)):
-            failures = check(name, locked)
+            words = check(name, locked, enforce=ordered)
             plan.check_generation()
-    require_all(mx, group, failures == 0, "fixed logits differed")
+    digest = hashlib.sha256(np.asarray(words).tobytes()).hexdigest()
+    print(f"Qwen2 logits {group.size()} {group.rank()} {digest}", flush=True)
 
 
 if __name__ == "__main__":

@@ -129,7 +129,7 @@ These checks run outside the scheduler. Multimodal serving remains unverified.
 | --- | --- | --- |
 | [Mixed LoRA][lora] | Text projections, 64 tokens | 5/5 layouts matched with one-row gathers |
 | [Qwen3-VL][vision] | Vision tower and DeepStack | 7/7 image placements matched natively |
-| [MLX ring][ring] | Qwen2 at 1, 2 and 4 local ranks | Fixed logits matched at each rank count |
+| [MLX ring][ring] | Qwen2, four fixed partials | 20,480 logits matched across 1, 2 and 4 ranks |
 
 [lora]: backend-support.md#compare-mixed-lora-adapters
 [vision]: backend-support.md#check-qwen3-vl-images
