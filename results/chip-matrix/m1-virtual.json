@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "chip": "Apple M1 (Virtual)",
+  "macos_version": "15.8.3",
+  "runtime": {
+    "mlx_version": "0.32.5",
+    "source_sha": "cfc675e9e59cb6ee29a647cf8fe87ef844eff879",
+    "source_kind": "release_tag",
+    "architecture": "air64_v27",
+    "device_name": "Apple Paravirtual device",
+    "mlx_metal_version": "0.32.5"
+  },
+  "probes": [
+    {
+      "op": "dense.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 0,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "bd9e4099ee2a40a8cf8797ee2835fd90f044bec301a626fdd7c9102bb07dd5b3",
+      "batch_sha256": "0d793adde4b66ab7f1e90fd28a61217e5798aea07d11da7695ec2136b9065402",
+      "changed_words": 3,
+      "output_words": 896
+    },
+    {
+      "op": "dense.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 16,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "bd9e4099ee2a40a8cf8797ee2835fd90f044bec301a626fdd7c9102bb07dd5b3",
+      "batch_sha256": "0d793adde4b66ab7f1e90fd28a61217e5798aea07d11da7695ec2136b9065402",
+      "changed_words": 3,
+      "output_words": 896
+    },
+    {
+      "op": "dense.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 31,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "bd9e4099ee2a40a8cf8797ee2835fd90f044bec301a626fdd7c9102bb07dd5b3",
+      "batch_sha256": "0d793adde4b66ab7f1e90fd28a61217e5798aea07d11da7695ec2136b9065402",
+      "changed_words": 3,
+      "output_words": 896
+    },
+    {
+      "op": "dense.locked",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 0,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "batch_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "dense.locked",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 16,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "batch_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "dense.locked",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 31,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "batch_sha256": "01511390a55deebff3ef668fbcbd304093a542547d63142eb4e6b5a35c5924ed",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "dense.split_k",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 0,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "batch_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "dense.split_k",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 16,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "batch_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "dense.split_k",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 31,
+      "input_sha256": "5447a7012ca1a40bbf33d1c32b171e56e5b3f3f7704ea3472094e1295082b149",
+      "solo_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "batch_sha256": "26e6eb35fbd2ee323e6ba5909732e705bb2c82237bb6b741425661b2ef243476",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "paged_decode.fixed",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 0,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "batch_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "changed_words": 0,
+      "output_words": 512
+    },
+    {
+      "op": "paged_decode.fixed",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 2,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "batch_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "changed_words": 0,
+      "output_words": 512
+    },
+    {
+      "op": "paged_decode.fixed",
+      "dtype": "float16",
+      "shape": [
+        4,
+        513,
+        4,
+        2,
+        128,
+        16
+      ],
+      "slot": 3,
+      "input_sha256": "f40e989e01a4683651f160b40cb9062ee4d7ffc0888c301eb86209321f8e2d31",
+      "solo_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "batch_sha256": "b0785b1b8bc84ec8059eb2cd7f959e3ddab74e64228c477ee53a17f7e38ace14",
+      "changed_words": 0,
+      "output_words": 512
+    }
+  ]
+}
