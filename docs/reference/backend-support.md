@@ -301,6 +301,8 @@ Use the model name advertised by your server. A host by itself selects `/v1/comp
 | `token-ids` | Numeric model IDs from a server that implements the vLLM token-ID extensions. |
 | `text` | Exact decoded text. The server must return `usage.completion_tokens` to measure throughput. |
 
+If the server returns `finish_reason: "content_filter"`, the run stops before saving results. Two filtered replies can look identical even when the model produced different answers. An empty reply with a normal stop remains valid.
+
 The run manifest records the destination and any server header or system fingerprint returned with completions. Its chip, packages and invariant settings describe the client process.
 
 ### Compare LM Studio with direct MLX-LM
