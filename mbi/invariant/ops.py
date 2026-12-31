@@ -8,11 +8,12 @@ from importlib import import_module
 from typing import Any
 
 from mbi import invariant
-from mbi.kernels.metal_ops import locked_matmul
+from mbi.kernels.metal_ops import locked_matmul, padded_matmul
 from mbi.kernels.quantized import DEFAULT_TILE_ROWS, TileRows, invariant_qmm, validate_qmm_format
 
 PROJECTIONS = ("matmul", "qmm")
-MLX_ABLATIONS = (*PROJECTIONS, "moe", "solo_qmm", "unpad")
+_ALTERNATIVES = {"solo_qmm": "qmm", "matmul_tile32": "matmul"}
+MLX_ABLATIONS = (*PROJECTIONS, "moe", *_ALTERNATIVES, "unpad")
 _QWEN3_MOE = "mlx_lm.models.qwen3_moe"
 _SUPPORTED_MODELS = {
     "mlx_lm.models.llama",
@@ -40,8 +41,9 @@ def validate_ops(names: tuple[str, ...], *, backend: str) -> tuple[str, ...]:
         raise ValueError(f"{name} has no {backend.upper()} replacement")
     if len(set(names)) != len(names):
         raise ValueError("duplicate operators in selection")
-    if "qmm" in names and "solo_qmm" in names:
-        raise ValueError("choose one projection schedule: qmm or solo_qmm")
+    for alternative, default in _ALTERNATIVES.items():
+        if alternative in names and default in names:
+            raise ValueError(f"choose one projection schedule: {default} or {alternative}")
     return tuple(sorted(names))
 
 
@@ -59,6 +61,8 @@ def project(layer: Any, op: str, x: Any, *, qmm_tile_rows: TileRows = DEFAULT_TI
             bits=layer.bits,
             mode=layer.mode,
         )
+    elif op == "matmul_tile32":
+        result = padded_matmul(rows, layer.weight.T, tile_rows=32)
     else:
         result = locked_matmul(rows, layer.weight.T)
     if "bias" in layer:
@@ -136,13 +140,21 @@ class ProjectionPlan:
     def select(self, requested: tuple[str, ...]) -> tuple[str, ...]:
         """Default to projection leaves for callers that measure only matmul cost."""
         selected = requested or tuple(op for op in self.available if op in PROJECTIONS)
-        missing = set(selected).difference(self.available)
+        self._schedules(selected)
+        return selected
+
+    def _schedules(self, selected: tuple[str, ...]) -> dict[str, str]:
+        """Map each layer type to its selected implementation before replacing any layers."""
+        schedules = {("matmul" if op == "matmul_tile32" else op): op for op in selected}
+        if len(schedules) != len(selected):
+            raise ValueError("choose one projection schedule per layer type")
+        missing = schedules.keys() - self.available
         if missing or not selected:
             raise ValueError(f"no matching projection for {sorted(missing) or 'this model'}")
         mx = import_module("mlx.core")
         for _, _, layer in self._bindings:
             op = self._ops[id(layer)]
-            if op not in selected:
+            if op not in schedules:
                 continue
             if op == "moe":
                 if layer.sharding_group is not None:
@@ -156,7 +168,7 @@ class ProjectionPlan:
             dtype = layer.scales.dtype if op == "qmm" else layer.weight.dtype
             if dtype not in (mx.float16, mx.bfloat16):
                 raise ValueError(f"{op} requires float16 or bfloat16, got {dtype}")
-        return selected
+        return schedules
 
     @contextmanager
     def use(
@@ -187,10 +199,10 @@ class ProjectionPlan:
         if not names:
             yield
             return
-        self.select(names)
+        schedules = self._schedules(names)
         nn = import_module("mlx.nn")
         called = self._called
-        ops = self._ops
+        ops = {key: schedules[op] for key, op in self._ops.items() if op in schedules}
 
         class RoutedExperts(nn.Module):
             def __init__(self, block: Any) -> None:
@@ -222,11 +234,11 @@ class ProjectionPlan:
                     return qmm_override(self.original, x)
                 return project(self.original, ops[key], x, qmm_tile_rows=qmm_tile_rows)
 
-        targets = [entry for entry in self._bindings if ops[id(entry[2])] in names]
+        targets = [entry for entry in self._bindings if id(entry[2]) in ops]
         try:
             for owner, key, layer in targets:
                 owner[key] = RoutedExperts(layer) if ops[id(layer)] == "moe" else Projection(layer)
-            self._expected = {key for key, op in ops.items() if op in names}
+            self._expected = set(ops)
             self.active = tuple(sorted(names))
             yield
         finally:

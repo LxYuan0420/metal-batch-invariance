@@ -3,19 +3,23 @@
 import importlib
 import json
 import shutil
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.mlx_unpad import SoloQMM
 from mbi.cli import main
+from mbi.invariant import ops
 from mbi.invariant.ops import ProjectionPlan
 from mbi.kernels.metal_ops import locked_matmul
 from mbi.kernels.quantized import invariant_qmm
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 from mbi.store import read_run
+from mbi.types import Sampling
 
 pytestmark = pytest.mark.metal
 
@@ -111,6 +115,42 @@ def test_model_local_projection_arms_and_exception_restoration(
 
     assert {path: id(module) for path, module in model.named_modules()} == originals
     np.testing.assert_array_equal(words(model(tokens)), stock_logits)
+
+
+def test_dense_tiles_are_opt_in_and_include_the_tied_readout(
+    tiny_llama: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    padded = ops.padded_matmul
+    calls: set[tuple[int, int]] = set()
+
+    def record(rows: Any, weight: Any, *, tile_rows: int) -> Any:
+        calls.add((tile_rows, weight.shape[1]))
+        return padded(rows, weight, tile_rows=tile_rows)
+
+    monkeypatch.setattr(ops, "padded_matmul", record)
+    prompts, sampling = ["red blue", "blue red"], Sampling(max_tokens=2)
+    with closing(MlxLmBackend(str(tiny_llama))) as backend:
+        stock = backend.generate(prompts, sampling=sampling)
+        defaults = backend.select_ops(())
+        assert defaults == ("matmul",)
+        with backend.use_ops(defaults):
+            backend.generate(prompts, sampling=sampling)
+        assert not calls
+
+        with backend.use_ops(("matmul_tile32",)):
+            assert backend.invariant_manifest().swapped_ops == ("mlx_lm.matmul_tile32",)
+            batch = backend.generate(prompts, sampling=sampling)
+            solo = tuple(backend.generate([p], sampling=sampling)[0] for p in prompts)
+            assert batch == solo
+        config = json.loads((tiny_llama / "config.json").read_text())
+        assert calls == {
+            (32, config[key]) for key in ("hidden_size", "intermediate_size", "vocab_size")
+        }
+
+        calls.clear()
+        assert not backend.invariant_manifest().enabled
+        assert backend.generate(prompts, sampling=sampling) == stock
+        assert not calls
 
 
 def _qwen35() -> tuple[Any, dict[str, Any]]:

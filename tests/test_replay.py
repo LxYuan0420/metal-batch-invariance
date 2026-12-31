@@ -151,9 +151,12 @@ def test_replay_rejects_invalid_plan_before_opening_backend(
     assert out.read_bytes() == b"keep existing output"
 
 
-def test_replay_refuses_contradictory_projection_schedules(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schedules", [("qmm", "solo_qmm"), ("matmul", "matmul_tile32")])
+def test_replay_refuses_contradictory_projection_schedules(
+    tmp_path: Path, schedules: tuple[str, str]
+) -> None:
     manifest, records = read_run(V1_1)
-    conflicting = InvariantManifest(True, ("mlx_lm.qmm", "mlx_lm.solo_qmm"))
+    conflicting = InvariantManifest(True, tuple(f"mlx_lm.{name}" for name in schedules))
     run, output = tmp_path / "run.jsonl", tmp_path / "out.jsonl"
     write_run(
         run,
