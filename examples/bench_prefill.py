@@ -25,7 +25,7 @@ from mbi.manifest import apple_chip, installed_packages
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
 from mbi.microbench.runtime import collect_runtime
-from mbi.prompts import build_bucket_prompts, file_sha256, load_prompts, repo_prompts_path
+from mbi.prompts import PromptCorpus, build_bucket_prompts, repo_prompts_path
 
 # Qwen2.5-0.5B, with a nine-token prefix beside a sixteen-token prefix.
 _BATCH, _Q_HEADS, _KV_HEADS, _DIM = 3, 14, 2, 64
@@ -146,13 +146,12 @@ def main(argv: list[str] | None = None) -> None:
         },
     }
     if args.model:
-        source = repo_prompts_path()
-        corpus = load_prompts(source)
-        count = len(corpus) if args.limit is None else args.limit
-        if not 1 <= count <= len(corpus) or args.batch_size < 2 or count % args.batch_size:
+        corpus = PromptCorpus.read(repo_prompts_path())
+        count = len(corpus.rows) if args.limit is None else args.limit
+        if not 1 <= count <= len(corpus.rows) or args.batch_size < 2 or count % args.batch_size:
             parser.error("use complete batches of two or more prompts within the bundled corpus")
         with closing(MlxLmBackend(args.model)) as backend, ExitStack() as stack:
-            model, _, rows = backend.prefill_inputs([p.text for p in corpus[:count]])
+            model, _, rows = backend.prefill_inputs([p.text for p in corpus.rows[:count]])
             if args.fixed_projections:
                 plan = backend.projections()
                 stack.enter_context(plan.use(plan.select(())))
@@ -162,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
             result.update(
                 model=args.model,
                 mlx_lm=asdict(installed_packages()["mlx-lm"]),
-                prompts_sha256=file_sha256(source),
+                prompts_sha256=corpus.sha256,
                 batch_size=args.batch_size,
                 pad_short=args.pad_short,
                 cache=compare_caches(model, prefixes, args.batch_size, pad_short=args.pad_short),

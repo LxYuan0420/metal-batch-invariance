@@ -20,7 +20,7 @@ from mbi.backends.base import (
 from mbi.backends.vllm_metal import VllmMetalBackend
 from mbi.batch import assemble_batch, slots_for
 from mbi.manifest import RunManifest, collect_manifest
-from mbi.prompts import file_sha256, load_prompts
+from mbi.prompts import PromptCorpus
 from mbi.store import write_run
 from mbi.types import (
     Generation,
@@ -119,7 +119,7 @@ def _batch_key(
 def run_to_path(
     backend: Backend,
     *,
-    prompts_path: Path,
+    prompts_path: Path | PromptCorpus,
     out: Path,
     model: str | None,
     quantization: str | None,
@@ -131,7 +131,11 @@ def run_to_path(
     repeat_control: int = 0,
     bucket_length: int | None = None,
 ) -> tuple[RunManifest, tuple[Generation, ...]]:
-    prompts = load_prompts(prompts_path)
+    """Run from a path or reuse a corpus verified before opening the backend."""
+    corpus = (
+        prompts_path if isinstance(prompts_path, PromptCorpus) else PromptCorpus.read(prompts_path)
+    )
+    prompts = corpus.rows
     records = sweep(
         backend,
         prompts,
@@ -152,7 +156,7 @@ def run_to_path(
         limit=limit,
         sampling=sampling,
         prompt_count=counted,
-        prompts_sha256=file_sha256(prompts_path),
+        prompts_sha256=corpus.sha256,
         created_at=created_at,
         repeat_control=repeat_control,
     )

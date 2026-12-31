@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Runs and replays now use the same prompt bytes for generation and checksums. Custom prompt files need unique IDs and consecutive indices starting at zero. `--against-solo` rejects different token limits.
+
 - Compare saved batches with another run's solo answers using `mbi compare --against-solo`. Time selected MLX-LM operations against stock with `mbi perf --compare --ops solo_qmm,unpad`.
 
 - Run one MLX-LM configuration with `mbi run --ops solo_qmm,unpad`. The solo projection and attention experiments now also cover Qwen2, Qwen3 and full-attention Llama checkpoints.

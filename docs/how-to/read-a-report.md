@@ -22,8 +22,9 @@ mbi compare stock.jsonl candidate.jsonl --against-solo --report comparison.md
 
 If both files contain batches of one and eight, this compares only the
 original solo answers with the new batches of eight, across all slots.
-Both runs must use the same prompt file. Every batched candidate prompt
-needs a solo reference. Check that both runs used the same token limit.
+Both runs must use the same prompt file and `--max-tokens`. A shorter
+token limit can cut off an otherwise identical answer. Every batched
+candidate prompt needs a solo reference.
 
 By default, when the reference file contains several batch sizes, compare uses only the
 prompt IDs, batch sizes and slots present in both files. A missing width or

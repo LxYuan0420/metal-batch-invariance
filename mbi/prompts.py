@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +121,30 @@ def dumps_prompts(prompts: tuple[Prompt, ...] | list[Prompt]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@dataclass(frozen=True)
+class PromptCorpus:
+    """Prompts and the checksum of the exact bytes they came from."""
+
+    rows: tuple[Prompt, ...]
+    sha256: str
+
+    @classmethod
+    def read(cls, path: Path, *, expected_sha256: str | None = None) -> PromptCorpus:
+        return cls.from_bytes(path.read_bytes(), path, expected_sha256=expected_sha256)
+
+    @classmethod
+    def from_bytes(
+        cls, payload: bytes, path: Path, *, expected_sha256: str | None = None
+    ) -> PromptCorpus:
+        digest = hashlib.sha256(payload).hexdigest()
+        if expected_sha256 is not None and digest != expected_sha256:
+            raise ValueError(
+                f"prompts checksum mismatch: manifest recorded {expected_sha256}, "
+                f"{path} has {digest}"
+            )
+        return cls(parse_prompts(payload, path), digest)
+
+
 def load_prompts(path: Path) -> tuple[Prompt, ...]:
     return parse_prompts(path.read_bytes(), path)
 
@@ -127,20 +152,35 @@ def load_prompts(path: Path) -> tuple[Prompt, ...]:
 def parse_prompts(payload: bytes, path: Path) -> tuple[Prompt, ...]:
     """Parse the exact UTF-8 bytes recorded in a corpus snapshot."""
     prompts: list[Prompt] = []
-    for line_no, line in enumerate(payload.decode("utf-8").splitlines(), start=1):
+    ids: set[str] = set()
+    # Unicode line separators can be part of the prompt itself.
+    for line_no, line in enumerate(payload.decode("utf-8").split("\n"), start=1):
         if not line.strip():
             continue
-        raw = json.loads(line)
+        location = f"{path}:{line_no}"
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{location}: {exc.msg}") from exc
         if not isinstance(raw, dict):
-            raise ValueError(f"{path}:{line_no} is not an object")
-        prompts.append(
-            Prompt(
-                prompt_id=str(raw["prompt_id"]),
-                index=int(raw["index"]),
-                category=PromptCategory(str(raw["category"])),
-                text=str(raw["text"]),
-            )
-        )
+            raise ValueError(f"{location} is not an object")
+        index = raw.get("index")
+        if type(index) is not int or index != len(prompts):
+            raise ValueError(f"{location}: expected index {len(prompts)}, got {index!r}")
+        for key in ("prompt_id", "category", "text"):
+            if not isinstance(raw.get(key), str) or not raw[key]:
+                raise ValueError(f"{location}: {key} must be a nonempty string")
+        prompt_id = raw["prompt_id"]
+        if prompt_id in ids:
+            raise ValueError(f"{location}: duplicate prompt_id {prompt_id!r}")
+        try:
+            category = PromptCategory(raw["category"])
+        except ValueError as exc:
+            raise ValueError(f"{location}: {exc}") from exc
+        ids.add(prompt_id)
+        prompts.append(Prompt(prompt_id, index, category, raw["text"]))
+    if not prompts:
+        raise ValueError(f"{path}: no prompts to run")
     return tuple(prompts)
 
 

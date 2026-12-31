@@ -17,7 +17,7 @@ from mbi.metal_probe import metal_status
 from mbi.microbench.cost import CostCell, ProjectionCost, ProjectionShape
 from mbi.microbench.paired import PairedLatency, measure_group, measure_pair
 from mbi.microbench.runtime import collect_runtime
-from mbi.prompts import file_sha256, load_prompts, repo_prompts_path
+from mbi.prompts import PromptCorpus, repo_prompts_path
 
 
 @dataclass
@@ -121,8 +121,8 @@ def measure(
     """Measure both arms on the same model with stock sampling and stock attention."""
     if invariant.is_enabled():
         raise ValueError("projection costs require stock sampling and no global replacements")
-    prompts = repo_prompts_path()
-    rows = load_prompts(prompts)
+    corpus = PromptCorpus.read(repo_prompts_path())
+    rows = corpus.rows
     if not sizes or min(sizes) < 1 or max(sizes) > len(rows) or len(set(sizes)) != len(sizes):
         raise ValueError(f"choose distinct batch sizes from 1 to {len(rows)}")
     available, reason = metal_status()
@@ -137,7 +137,7 @@ def measure(
             "model": model_id,
             "mlx_lm": metadata.version("mlx-lm"),
             "runtime": asdict(collect_runtime(mx.device_info(mx.gpu))),
-            "prompts_sha256": file_sha256(prompts),
+            "prompts_sha256": corpus.sha256,
             "prompt_lengths": [len(row) for row in encoded],
             "repeats": repeats,
         }

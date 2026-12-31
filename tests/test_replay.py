@@ -40,6 +40,49 @@ def _token_map(records: tuple[Generation, ...]) -> dict[tuple[str, int, int], tu
     }
 
 
+def test_run_and_replay_keep_the_prompts_they_read(tmp_path: Path) -> None:
+    path = tmp_path / "prompts.jsonl"
+    rows = build_prompts(2)
+    original = ("\r\n" + dumps_prompts(rows)).encode()
+    edited = dumps_prompts([replace(rows[0], text="edited"), rows[1]])
+    path.write_bytes(original)
+    digest = file_sha256(path)
+
+    class EditingBackend(FakeBackend):
+        def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
+            path.write_text(edited)
+            return super().generate(prompts, sampling=sampling)
+
+    source, out = tmp_path / "run.jsonl", tmp_path / "replay.jsonl"
+    manifest, records = run_to_path(
+        EditingBackend(),
+        prompts_path=path,
+        out=source,
+        model=None,
+        quantization=None,
+        batch_sizes=(1, 2),
+        slot_spec="0",
+        sampling=Sampling(max_tokens=4),
+        limit=1,
+    )
+    assert manifest.prompts_sha256 == digest
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        replay_run(source, out=out, prompts_path=path)
+    assert not out.exists()
+
+    path.write_bytes(original)
+
+    def edit_after_verification(_message: str) -> None:
+        path.write_text(edited)
+
+    replayed = replay_run(
+        source, out=out, prompts_path=path, installed={}, report_drift=edit_after_verification
+    )
+    assert path.read_text() == edited
+    assert replayed.manifest.prompts_sha256 == digest
+    assert _token_map(replayed.records) == _token_map(records)
+
+
 def test_detect_version_drift_reports_each_changed_package() -> None:
     manifest = collect_manifest(
         backend="fake",
