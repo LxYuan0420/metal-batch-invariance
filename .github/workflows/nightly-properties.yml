@@ -20,3 +20,25 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync --frozen --group dev
       - run: uv run pytest -m hypothesis --hypothesis-profile=mbi-nightly
+
+  cache-pages:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      MBI_REQUIRE_METAL: '1'
+      MBI_CACHE_SEED: ${{ github.run_id }}
+      MBI_CACHE_SCENARIOS: '1000'
+      MBI_CACHE_FAILURE: cache-failure.seed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen --group dev --extra metal
+      - run: uv run --frozen --extra metal pytest -m metal tests/test_cache_pages.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: cache-failure
+          path: cache-failure.seed

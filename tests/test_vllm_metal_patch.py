@@ -27,6 +27,7 @@ from support_examples import Model
     [
         (("matmul", "paged_decode"), None, {}),
         (("qmm_tile32", "paged_decode"), [32], {}),
+        (("qmm_tile32", "paged_decode", "paged_prefill"), [32], {"mbi_fixed_prefill": True}),
         (("qmm", "paged_decode"), [16, 16], {"mbi_legacy_qmm": True}),
         (("qmm_tile32",), [32], {"mbi_ops": ["qmm"]}),
         (("paged_decode",), None, {"mbi_ops": ["paged_decode"]}),
@@ -147,6 +148,12 @@ def test_scoped_worker_restores_hidden_projection(
     worker.shutdown()
     assert worker.closed and owner["k_proj"] is original
     assert worker.mbi_operations() == ()
+    if not decode:
+        monkeypatch.setitem(options, "mbi_fixed_prefill", True)
+        invalid = worker_type()
+        with pytest.raises(ValueError, match="requires fixed paged decode"):
+            invalid.load_model()
+        assert owner["k_proj"] is original and invalid.mbi_operations() == ()
     config.is_moe = True
     stock = worker_type()
     stock.load_model()

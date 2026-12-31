@@ -13,8 +13,9 @@ import multiprocessing
 import os
 import random
 import sys
+from collections.abc import Iterator
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -22,11 +23,16 @@ from unittest.mock import patch
 
 from mbi import invariant
 from mbi.backends.vllm_metal import _open_engine
+from mbi.cache_probe import BLOCK_SIZE, _submit
 from mbi.manifest import apple_chip, installed_packages
 from mbi.prompts import file_sha256
 
 BUDGETS = (16, 32, 48)
 MODEL_LIMIT = 128
+# One reserved block and four per request. The first decode past 64 needs a victim.
+PRESSURE_BLOCKS = 9
+PRESSURE_BUDGET = 2 * BLOCK_SIZE
+REQUEST_CAPACITY = (PRESSURE_BLOCKS - 1) // 2 * BLOCK_SIZE
 # Allow two minutes for model startup and a minute per paired probe on slower Macs.
 STARTUP_SECONDS = 120
 SECONDS_PER_CASE = 60
@@ -44,13 +50,24 @@ class Request:
     output: int
 
 
-def scenario(seed: int) -> tuple[int, tuple[Request, ...]]:
+def scenario(seed: int, *, pressure: bool = False) -> tuple[int, tuple[Request, ...]]:
     """Generate a self-contained case. Arrivals are zero-based scheduler steps."""
     rng = random.Random(seed)
     budget = BUDGETS[seed % len(BUDGETS)]
 
     def prompt(low: int, high: int) -> tuple[int, ...]:
         return tuple(rng.choice(TOKEN_RANGE) for _ in range(rng.randint(low, high)))
+
+    if pressure:
+        # Leave 4 to 7 tokens in each last block so both requests decode before
+        # the earlier request needs a fifth block. Keep the probe second in FCFS.
+        probe = Request(
+            "probe", 0, prompt(REQUEST_CAPACITY - 7, REQUEST_CAPACITY - 4), PROBE_OUTPUT
+        )
+        early = Request(
+            "early", 0, prompt(REQUEST_CAPACITY - 6, REQUEST_CAPACITY - 4), PROBE_OUTPUT
+        )
+        return PRESSURE_BUDGET, (early, probe)
 
     # The first neighbor takes part of the target's initial token budget. The
     # second consumes at least two steps even if admitted as soon as it arrives.
@@ -67,6 +84,8 @@ class Step:
 
     prefill: dict[str, int]
     decode: tuple[str, ...]
+    admitted: dict[str, int] = field(default_factory=dict)
+    preempted: tuple[str, ...] = ()
 
 
 def verify_layout(requests: tuple[Request, ...], steps: list[Step], budget: int) -> None:
@@ -96,6 +115,46 @@ def verify_layout(requests: tuple[Request, ...], steps: list[Step], budget: int)
         raise ValueError("probe did not finish alone")
 
 
+def verify_pressure(probe: Request, steps: list[Step]) -> None:
+    """Require a cold probe, shared decode, preemption and prefix reuse in order."""
+    admissions = [(i, s.admitted["probe"]) for i, s in enumerate(steps) if "probe" in s.admitted]
+    victims = [i for i, s in enumerate(steps) if "probe" in s.preempted]
+    if len(admissions) != 2 or len(victims) != 1:
+        raise ValueError("expected one probe preemption and readmission")
+    (first, cold), (last, cached) = admissions
+    if cold or not first < victims[0] < last or cached != REQUEST_CAPACITY - BLOCK_SIZE:
+        raise ValueError("expected the probe to resume from three cached blocks")
+    before = steps[first : victims[0]]
+    if not any(set(s.decode) == {"early", "probe"} for s in before):
+        raise ValueError("probe never decoded with the early request before preemption")
+    # The last prefill chunk already produced one token before decode started.
+    generated = 1 + sum("probe" in s.decode for s in before)
+    if steps[last].prefill.get("probe") != len(probe.tokens) + generated - cached:
+        raise ValueError("resume did not recompute the missing suffix")
+
+
+def check_eviction(worker: Any, requests: tuple[Request, ...]) -> list[dict[str, Any]]:
+    """Confirm a full-block hit, evict it with disjoint pages, then require a miss."""
+    params = import_module("vllm").SamplingParams(
+        temperature=0, seed=0, ignore_eos=True, detokenize=False, max_tokens=2
+    )
+    _, probe = requests
+    target = list(probe.tokens[: BLOCK_SIZE + 1])
+    # Two five-block prompts churn more than the eight usable blocks.
+    half = (REQUEST_CAPACITY + BLOCK_SIZE) // 2
+    a, b = (list(r.tokens[-half:]) for r in requests)
+
+    def run(tokens: list[int], hit: int = 0) -> dict[str, Any]:
+        (out,) = _submit(worker, [tokens], params, hit=hit)
+        return {"cached": out.num_cached_tokens, "tokens": list(out.outputs[0].token_ids)}
+
+    cold = run(target)
+    warm = run(target, hit=BLOCK_SIZE)
+    run(a + b)
+    run(b + a)
+    return [cold, warm, run(target)]
+
+
 def generate(engine: Any, requests: tuple[Request, ...], tag: str) -> tuple[list[int], list[Step]]:
     """Submit at step boundaries and drain the entire batch, including the neighbors."""
     vllm = import_module("vllm")
@@ -113,6 +172,11 @@ def generate(engine: Any, requests: tuple[Request, ...], tag: str) -> tuple[list
             Step(
                 {names[p.req_id]: len(p.token_ids) for p in prefill},
                 tuple(names[rid] for rid, _ in decode),
+                {
+                    names[r.req_id]: r.num_computed_tokens
+                    for r in scheduler_output.scheduled_new_reqs
+                },
+                tuple(sorted(names[rid] for rid in scheduler_output.preempted_req_ids or ())),
             )
         )
         forward(worker, batch, prefill, decode, scheduler_output)
@@ -154,7 +218,22 @@ def generate(engine: Any, requests: tuple[Request, ...], tag: str) -> tuple[list
     return output, steps
 
 
-def run_group(model: Path, budget: int, seeds: range, out: Path) -> None:
+def tracked_seeds(seeds: range, marker: Path | None) -> Iterator[int]:
+    """Leave the active seed on disk if a run raises or the worker exits early."""
+    if marker is None:
+        yield from seeds
+        return
+    for seed in seeds:
+        with marker.open("x", encoding="utf-8") as stream:
+            print(seed, file=stream, flush=True)
+            yield seed
+            if os.path.samefile(marker, stream.fileno()):
+                marker.unlink()
+
+
+def run_group(
+    model: Path, budget: int, seeds: range, out: Path, pressure: bool, fixed_prefill: bool
+) -> None:
     """Use one fresh engine per budget, with synchronous steps in this process."""
     os.environ.update(
         HF_HUB_OFFLINE="1",
@@ -175,8 +254,10 @@ def run_group(model: Path, budget: int, seeds: range, out: Path) -> None:
             max_num_seqs=2,
             max_model_len=MODEL_LIMIT,
             max_num_batched_tokens=budget,
-            block_size=16,
-            num_gpu_blocks_override=32,
+            block_size=BLOCK_SIZE,
+            num_gpu_blocks_override=PRESSURE_BLOCKS if pressure else 32,
+            enable_prefix_caching=pressure,
+            additional_config={"mbi_fixed_prefill": fixed_prefill},
             async_scheduling=False,
             enable_chunked_prefill=True,
             skip_tokenizer_init=True,
@@ -186,7 +267,10 @@ def run_group(model: Path, budget: int, seeds: range, out: Path) -> None:
         config = engine.vllm_config.scheduler_config
         if not config.enable_chunked_prefill or config.max_num_batched_tokens != budget:
             raise RuntimeError("engine changed the requested chunking configuration")
-        if set(ops) != {"vllm_metal.qmm_tile32", "vllm_metal.paged_decode"}:
+        expected = {"vllm_metal.qmm_tile32", "vllm_metal.paged_decode"}
+        if fixed_prefill:
+            expected.add("vllm_metal.paged_prefill")
+        if set(ops) != expected:
             raise RuntimeError(f"unexpected worker bindings: {ops}")
         runtime = {
             "chip": apple_chip(),
@@ -198,14 +282,25 @@ def run_group(model: Path, budget: int, seeds: range, out: Path) -> None:
             "max_num_batched_tokens": budget,
         }
         stream = cleanup.enter_context(out.open("a", encoding="utf-8"))
-        for seed in seeds:
+
+        def reset() -> None:
+            if pressure and not worker.reset_prefix_cache():
+                raise RuntimeError("could not clear prefix cache between trials")
+
+        for seed in tracked_seeds(seeds, out.with_name(out.name + ".seed")):
             print(f"budget={budget} seed={seed}", file=sys.stderr, flush=True)
-            _, requests = scenario(seed)
+            _, requests = scenario(seed, pressure=pressure)
             probe = (requests[1],)
+            reset()
             solo, alone = generate(engine, probe, f"{seed}-solo")
+            reset()
             mixed, together = generate(engine, requests, f"{seed}-mixed")
             verify_layout(probe, alone, budget)
-            verify_layout(requests, together, budget)
+            if pressure:
+                verify_pressure(probe[0], together)
+                reset()
+            else:
+                verify_layout(requests, together, budget)
             record = {
                 **runtime,
                 "seed": seed,
@@ -215,6 +310,8 @@ def run_group(model: Path, budget: int, seeds: range, out: Path) -> None:
                 "solo": solo,
                 "mixed": mixed,
             }
+            if pressure:
+                record["eviction"] = check_eviction(worker, requests)
             print(json.dumps(record, allow_nan=False), file=stream, flush=True)
 
 
@@ -229,7 +326,14 @@ def failed_seeds(path: Path, expected: range) -> list[int]:
             if seed in seen or seed not in expected:
                 raise ValueError(f"unexpected or duplicate seed {seed}")
             seen.add(seed)
-            if row["solo"] != row["mixed"]:
+            differs = row["solo"] != row["mixed"]
+            if "eviction" in row:
+                eviction = row["eviction"]
+                if [r["cached"] for r in eviction] != [0, BLOCK_SIZE, 0]:
+                    raise ValueError(f"missing cache hit or eviction for seed {seed}")
+                cold, warm, evicted = (r["tokens"] for r in eviction)
+                differs |= not cold == warm == evicted
+            if differs:
                 failures.append(seed)
     if len(seen) != len(expected):
         raise ValueError("missing scenario seeds")
@@ -242,6 +346,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--scenarios", type=int, default=200)
+    parser.add_argument(
+        "--cache-pressure", action="store_true", help="force preemption and prefix eviction"
+    )
+    parser.add_argument(
+        "--fixed-prefill", action="store_true", help="apply the fixed decode order to prompt tokens"
+    )
     args = parser.parse_args()
     if args.seed < 0 or args.scenarios < 1:
         parser.error("seed must be nonnegative and scenarios must be positive")
@@ -250,12 +360,21 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.touch(exist_ok=False)
     context = multiprocessing.get_context("spawn")
-    for offset in range(min(args.scenarios, len(BUDGETS))):
+    budgets = (PRESSURE_BUDGET,) if args.cache_pressure else BUDGETS
+    for offset in range(min(args.scenarios, len(budgets))):
         first = args.seed + offset
-        seeds = range(first, args.seed + args.scenarios, len(BUDGETS))
-        budget = BUDGETS[first % len(BUDGETS)]
+        seeds = range(first, args.seed + args.scenarios, len(budgets))
+        budget = budgets[first % len(budgets)]
         process = context.Process(
-            target=run_group, args=(args.model.resolve(), budget, seeds, args.out)
+            target=run_group,
+            args=(
+                args.model.resolve(),
+                budget,
+                seeds,
+                args.out,
+                args.cache_pressure,
+                args.fixed_prefill,
+            ),
         )
         process.start()
         process.join(STARTUP_SECONDS + len(seeds) * SECONDS_PER_CASE)
