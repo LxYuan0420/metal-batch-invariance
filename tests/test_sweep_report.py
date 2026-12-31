@@ -41,7 +41,8 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     def read_with_controls(path: Path):
         manifest, records = real_read_run(path)
         tagged = tuple(
-            replace(rec, repeat_control=RepeatControl(matches=2, trials=2)) for rec in records
+            replace(rec, repeat_control=RepeatControl(matches=2, trials=2, target_matches=2))
+            for rec in records
         )
         return manifest, tagged
 
@@ -51,13 +52,20 @@ def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_c
     assert rows_ctrl[0]["repeat_control"]
     assert rows_ctrl[0]["repeat_control"][0]["matches"] == 6
     assert rows_ctrl[0]["repeat_control"][0]["trials"] == 6
+    assert rows_ctrl[0]["repeat_control"][0]["target_matches"] == 6
     md_ctrl = (tmp_path / "sweep-report.md").read_text(encoding="utf-8")
     assert "## Repeat control" in md_ctrl
-    assert "6/6 (95% CI 61.0-100.0)" in md_ctrl
+    assert "| Whole batch | Target |" in md_ctrl
+    assert "6/6 (95% CI 61.0-100.0) | 6/6 (95% CI 61.0-100.0)" in md_ctrl
     restored = [CellResult.from_dict(row) for row in rows_ctrl]
     assert restored[0].repeat_control[0].matches == 6
     assert json.loads(json.dumps([asdict(result) for result in restored])) == rows_ctrl
     assert render_sweep_report(restored) == md_ctrl
+
+    del rows_ctrl[0]["repeat_control"][0]["target_matches"]
+    legacy = CellResult.from_dict(rows_ctrl[0])
+    assert legacy.repeat_control[0].target_matches is None
+    assert "6/6 (95% CI 61.0-100.0) | n/a |" in render_sweep_report([legacy])
 
 
 def test_sweep_report_counts_first_divergence_by_output_index(

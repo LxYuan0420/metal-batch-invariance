@@ -19,6 +19,7 @@ from mbi.metrics import (
     summarize,
     summarize_repeat_controls,
 )
+from mbi.report import repeat_cells
 from mbi.store import read_run
 from mbi.sweep import Cell, complete_cell, manifest_hash
 from mbi.types import Generation
@@ -166,16 +167,15 @@ def render_sweep_report(results: list[CellResult]) -> str:
                 "",
                 "## Repeat control",
                 "",
-                "| Model | Quantization | Prompt tokens | Batch | Slot | Repeat agreement |",
-                "| --- | --- | ---: | ---: | ---: | --- |",
+                "| Model | Quantization | Prompt tokens | Batch | Slot | Whole batch | Target |",
+                "| --- | --- | ---: | ---: | ---: | --- | --- |",
             ]
         )
         for cell, row in repeat_entries:
-            rate = format_rate_ci(row.matches, row.trials)
             lines.append(
                 f"| {markdown_label(cell.model)} | {markdown_label(cell.quantization)} | "
                 f"{cell.length} | "
-                f"{row.batch_size} | {row.slot} | {rate} |"
+                f"{row.batch_size} | {row.slot} | {repeat_cells(row)} |"
             )
     return "\n".join(lines) + "\n"
 

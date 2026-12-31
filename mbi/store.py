@@ -456,4 +456,9 @@ def _repeat_from(raw: object) -> RepeatControl | None:
         return None
     if not isinstance(raw, dict):
         raise ValueError("generation repeat_control must contain matches and trials")
-    return RepeatControl(_repeat_count(raw.get("matches")), _repeat_count(raw.get("trials")))
+    target = raw.get("target_matches")
+    return RepeatControl(
+        matches=_repeat_count(raw.get("matches")),
+        trials=_repeat_count(raw.get("trials")),
+        target_matches=None if target is None else _repeat_count(target),
+    )

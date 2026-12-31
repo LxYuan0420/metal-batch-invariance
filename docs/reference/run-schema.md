@@ -13,14 +13,14 @@ Writers reject non-finite floats (`NaN`, `Infinity`, `-Infinity`). If serializat
 
 ## Schema versioning
 
-The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.4"`.
+The manifest carries `schema_version` as `"MAJOR.MINOR"`. The current version is `"1.5"`.
 
 Reader rules in `mbi/store.py`:
 
 - **Legacy integer `1` and `"1.0"`:** accepted as minor `0` of major `1` (normalized to `"1.0"`). Missing optional fields (`notes`, `engine`, `fake`) default cleanly (`notes` defaults to `["partial_kl=unavailable"]` for `mlx-lm`, else `[]`; `engine` and `fake` default to `null`).
-- **Versions `"1.1"` through `"1.4"`** are accepted.
+- **Versions `"1.1"` through `"1.5"`** are accepted.
 - **Unknown major version (for example `2`, `"2.0"`):** rejected with `ValueError`.
-- **Newer minor version on major `1` (for example `"1.5"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
+- **Newer minor version on major `1` (for example `"1.6"`):** rejected with `ValueError` so a reader does not silently drop newer semantics.
 - **Malformed values (`bool`, `float`, `0`, negative, non-numeric strings):** rejected with `ValueError`.
 
 ## Manifest record (`record_type = "manifest"`)
@@ -28,7 +28,7 @@ Reader rules in `mbi/store.py`:
 | Field | Type | Since | Description |
 | --- | --- | --- | --- |
 | `record_type` | `"manifest"` | 1.0 | Discriminator for line 1. |
-| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.4"` for new runs). |
+| `schema_version` | `string` (legacy `1`) | 1.0 | Schema version (`"1.5"` for new runs). |
 | `created_at` | `string` | 1.0 | UTC ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`). |
 | `mbi_version` | `string` | 1.0 | Installed `metal-batch-invariance` version. |
 | `backend` | `string` | 1.0 | Backend name (`"fake"`, `"mlx-lm"`, `"vllm-metal"`, `"http"`). |
@@ -101,7 +101,15 @@ Legacy `1.0` `fake` manifests predate this object; replaying them uses the origi
 
 HTTP generations record `comparison_basis` as `token_ids`, `token_pieces`, or `text`. A piece-based record includes the exact wire strings in `token_pieces`. When the server keys top alternatives by piece, `top_piece_logprobs` stores one mapping per step. Text-only records cannot locate a divergent token or supply logprob statistics.
 
-When enabled, each generation also stores a `repeat_control` object with integer `matches` and `trials`. Each trial compares all returned rows in order, including text, token IDs, chosen logprobs and top-k entries. Logprob comparisons preserve the bits of their normalized Python floats. `latency_s` measures the original call. The optional repeats run afterward.
+When enabled, each generation stores a `repeat_control` object.
+`trials` counts additional calls with the same inputs. `matches` counts
+trials in which every row matched the original call in order. Since 1.5,
+`target_matches` counts trials in which the selected slot matched.
+Both checks compare text, token IDs, chosen logprobs and top-k entries,
+including the bits of normalized Python floats. The counts satisfy
+`matches <= target_matches <= trials`. Absent or null target counts mean
+that the target was not measured separately. `latency_s` measures only
+the original call.
 
 ## Replaying a run
 

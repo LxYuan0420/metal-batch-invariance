@@ -58,7 +58,7 @@ class CellMetric:
 
 @dataclass(frozen=True)
 class RepeatControlSummary:
-    """Whole-batch repeatability control aggregated for one run and `(batch_size, slot)`."""
+    """Repeat matches for a whole batch and, when measured, its target slot."""
 
     run: str
     batch_size: int
@@ -68,6 +68,7 @@ class RepeatControlSummary:
     rate: float
     ci_low: float
     ci_high: float
+    target_matches: int | None = None
 
 
 @dataclass(frozen=True)
@@ -308,20 +309,24 @@ def summarize_cells(pairs: Sequence[PairMetric]) -> tuple[CellMetric, ...]:
 def summarize_repeat_controls(
     controls: Mapping[str, Sequence[Generation]] | None,
 ) -> tuple[RepeatControlSummary, ...]:
-    """Aggregate whole-batch repeat control matches and trials per run and shape."""
+    """Only report target counts when every trial in a cell measured the target."""
     if not controls:
         return ()
     summaries: list[RepeatControlSummary] = []
     for run_name, records in controls.items():
-        totals: dict[tuple[int, int], list[int]] = {}
+        totals: dict[tuple[int, int], tuple[int, int, int | None]] = {}
         for record in records:
             ctrl = record.repeat_control
             if ctrl is None:
                 continue
-            bucket = totals.setdefault((record.batch_size, record.slot), [0, 0])
-            bucket[0] += ctrl.matches
-            bucket[1] += ctrl.trials
-        for (batch_size, slot), (matches, trials) in sorted(totals.items()):
+            key = (record.batch_size, record.slot)
+            matches, trials, target = totals.get(key, (0, 0, 0))
+            if target is None or ctrl.target_matches is None:
+                target = None
+            else:
+                target += ctrl.target_matches
+            totals[key] = matches + ctrl.matches, trials + ctrl.trials, target
+        for (batch_size, slot), (matches, trials, target) in sorted(totals.items()):
             ci_low, ci_high = wilson_interval(matches, trials)
             summaries.append(
                 RepeatControlSummary(
@@ -329,6 +334,7 @@ def summarize_repeat_controls(
                     batch_size=batch_size,
                     slot=slot,
                     matches=matches,
+                    target_matches=target,
                     trials=trials,
                     rate=matches / trials,
                     ci_low=ci_low,

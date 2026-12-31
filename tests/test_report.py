@@ -88,7 +88,11 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     cand_controls = tuple(
         replace(
             rec,
-            repeat_control=RepeatControl(matches=2 if rec.batch_size == 4 else 3, trials=3),
+            repeat_control=RepeatControl(
+                matches=2 if rec.batch_size == 4 else 3,
+                trials=3,
+                target_matches=3 if rec.slot == 0 else 2,
+            ),
         )
         for rec in records
     )
@@ -101,8 +105,10 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     assert "prompts repeat across cells" in md
     assert "## Cells" in md
     assert "## Repeat control" in md
-    assert "| reference | 1 | 0 | 6/6 (95% CI" in md
-    assert "| candidate | 4 | 0 | 4/6 (95% CI" in md
+    assert "| Whole batch | Target |" in md
+    assert "| reference | 1 | 0 | 6/6 (95% CI 61.0-100.0) | n/a |" in md
+    assert "| candidate | 4 | 0 | 4/6 (95% CI 30.0-90.3) | 6/6" in md
+    assert md.count("only neighboring rows changed") == 1
     assert "non-deterministic repeat" in md
     assert "repeat control below 100%" in md
 
@@ -111,6 +117,7 @@ def test_report_distinguishes_pooled_pairs_and_renders_repeat_controls(tmp_path:
     assert payload["summary"]["n_unique_prompts"] == 2
     assert payload["summary"]["pooled_repeats_prompts"] is True
     assert len(payload["cells"]) == 2
+    assert [r["target_matches"] for r in payload["repeat_control"]] == [None] * 3 + [6, 6, 4]
     assert [
         (r["run"], r["batch_size"], r["slot"], r["matches"], r["trials"])
         for r in payload["repeat_control"]

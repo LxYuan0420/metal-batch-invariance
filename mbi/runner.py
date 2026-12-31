@@ -59,11 +59,12 @@ def sweep(
                 control = None
                 if repeat_control:
                     original = _batch_key(completions)
-                    matches = sum(
-                        _batch_key(_generate(backend, inputs, sampling)) == original
-                        for _ in range(repeat_control)
-                    )
-                    control = RepeatControl(matches, repeat_control)
+                    matches = target_matches = 0
+                    for _ in range(repeat_control):
+                        repeated = _batch_key(_generate(backend, inputs, sampling))
+                        matches += repeated == original
+                        target_matches += repeated[slot] == original[slot]
+                    control = RepeatControl(matches, repeat_control, target_matches)
                 chosen = completions[slot]
                 records.append(
                     Generation(

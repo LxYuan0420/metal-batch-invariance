@@ -70,6 +70,12 @@ def render_perf_markdown(run: PerfRun) -> str:
     return "\n".join(lines) + "\n"
 
 
+def repeat_cells(row: RepeatControlSummary) -> str:
+    """Render whole-batch and target agreement with the same trial denominator."""
+    target = "n/a" if row.target_matches is None else format_rate_ci(row.target_matches, row.trials)
+    return f"{format_rate_ci(row.matches, row.trials)} | {target}"
+
+
 def render_markdown(
     summary: Summary,
     pairs: Sequence[PairMetric],
@@ -139,12 +145,15 @@ def render_markdown(
     if repeat_rows:
         lines.append("## Repeat control")
         lines.append("")
-        lines.append("| Run | Batch | Slot | Repeat agreement | Note |")
-        lines.append("| --- | --- | --- | --- | --- |")
+        lines.append("| Run | Batch | Slot | Whole batch | Target | Note |")
+        lines.append("| --- | --- | --- | --- | --- | --- |")
         for row in repeat_rows:
-            rate = format_rate_ci(row.matches, row.trials)
             note = "non-deterministic repeat" if row.matches < row.trials else ""
-            lines.append(f"| {row.run} | {row.batch_size} | {row.slot} | {rate} | {note} |")
+            if row.matches < row.trials and row.target_matches == row.trials:
+                note = "only neighboring rows changed"
+            lines.append(
+                f"| {row.run} | {row.batch_size} | {row.slot} | {repeat_cells(row)} | {note} |"
+            )
         lines.append("")
     lines.append("## Divergence histogram")
     lines.append("")
@@ -233,6 +242,7 @@ def render_json(
                 "batch_size": row.batch_size,
                 "slot": row.slot,
                 "matches": row.matches,
+                "target_matches": row.target_matches,
                 "trials": row.trials,
                 "rate": row.rate,
                 "ci_low": row.ci_low,
@@ -357,7 +367,7 @@ def _report_warnings(
     noisy = [row for row in repeat_rows if row.matches < row.trials]
     if noisy:
         shapes = ", ".join(f"{row.run}(B={row.batch_size},slot={row.slot})" for row in noisy)
-        messages.append(f"repeat control below 100% for {shapes}")
+        messages.append(f"whole-batch repeat control below 100% for {shapes}")
     return messages
 
 
