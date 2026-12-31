@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -425,15 +426,22 @@ def _required(raw: Mapping[str, object], key: str) -> object:
 
 
 def _as_int(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int | float | str):
-        raise ValueError(f"{name} is not an int")
-    return int(value)
+    if type(value) is not int:
+        raise ValueError(f"{name} must be an integer")
+    return value
 
 
 def _as_float(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float | str):
-        raise ValueError(f"{name} is not a float")
-    return float(value)
+    error = f"{name} must be a finite number"
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(error)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(error) from exc
+    if not math.isfinite(number):
+        raise ValueError(f"non-finite {name}")
+    return number
 
 
 def _as_list(raw: Mapping[str, object], key: str) -> list[object]:

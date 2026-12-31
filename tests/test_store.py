@@ -79,6 +79,34 @@ def test_accepts_explicit_older_minor_string(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("update", "field"),
+    [
+        ({"token_ids": [770.9, 993, 580, 859]}, "token_id"),
+        ({"batch_size": 1.9}, "batch_size"),
+        ({"slot": "0"}, "slot"),
+        ({"output_tokens": 4.0}, "output_tokens"),
+        ({"latency_s": float("inf")}, "latency_s"),
+        ({"latency_s": 10**400}, "latency_s"),
+        ({"chosen_logprobs": [float("nan"), -0.1, -0.15, -0.2]}, "logprob"),
+    ],
+)
+def test_compare_rejects_invalid_numbers_before_writing_reports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], update: dict[str, object], field: str
+) -> None:
+    candidate = tmp_path / "candidate.jsonl"
+    lines = V1_0.read_text().splitlines()
+    lines[1] = json.dumps(json.loads(lines[1]) | update).replace("Infinity", "1e999")
+    candidate.write_text("\n".join(lines) + "\n")
+    report, document = tmp_path / "report.md", tmp_path / "report.json"
+    for path in (report, document):
+        path.write_text("keep")
+    args = ["compare", str(V1_0), str(candidate), "--require-identical"]
+    assert main([*args, "--report", str(report), "--json", str(document)]) == 2
+    assert field in capsys.readouterr().err
+    assert report.read_text() == document.read_text() == "keep"
+
+
+@pytest.mark.parametrize(
     ("version", "pattern"),
     [
         (2, "major version 2 is not supported"),
