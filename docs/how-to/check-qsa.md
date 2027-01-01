@@ -157,6 +157,34 @@ largest verification run. This excludes host memory and mapped shards.
 This checks one greedy prediction with the paged runtime. It does not
 measure the frequency of changed answers in server traffic.
 
+### Compare with the original solo result
+
+```sh
+PYTHONPATH="$METAL" python -m examples.qsa_checkpoint --model "$MODEL" --isolate
+```
+
+This prints both the native comparison and a control against the same
+unmodified solo run. The control keeps the cache updates packed. It runs
+quantized projections, expert blocks and sparse reads at each request's
+own width, then reads the target's last token alone. The command exits
+with code 3 if the control differs. Add `--require-invariant` to fail
+on native drift as well.
+
+On the same M2 Max replay, both neighbor schedules now matched native
+solo at every expert and sparse layer. All 248,320 logits matched bit
+for bit. Token 18 had the same log probability of −0.01398736.
+Peak MLX allocation in the four-layer control runs was 3.54 GiB.
+
+Why include sparse reads if the first expert change happens earlier?
+In the first four layers, separating projections and expert blocks
+restored the routing choices for both neighbors. The input to the
+attention output projection still differed in 14 values for each.
+Using the target's solo sparse schedule restored those values too.
+
+The control uses temporary call hooks in the example process. Run it
+separately from any server. It works with the stock checkout and with
+the optional QSA patch below.
+
 ## Reproduce the model cases without a patch
 
 Use a vLLM-Metal checkout at `e9015f6c` with its test dependencies,

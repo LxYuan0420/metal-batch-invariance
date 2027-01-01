@@ -147,10 +147,11 @@ def _next_input(row: np.ndarray, reference: _Trace | None, step: int) -> int:
 
 def _new_runtime(fixture: Any, args: Any, dtype: Any, pages: int, page: int) -> tuple[Any, Any]:
     """Reserve disjoint cache pages for two requests and their recurrent states."""
+    bridge = import_module("vllm_metal.tensor_bridge")
     plan = fixture.build_hybrid_runtime_plan(
         asdict(args),
         args.num_hidden_layers,
-        (fixture.MLX_TO_TORCH_DTYPE[dtype], fixture.torch.float32),
+        (bridge.MLX_TO_TORCH_DTYPE[dtype], fixture.torch.float32),
     )
     runtime = fixture.HybridPagedAttentionRuntime(hybrid_plan=plan, dtype=dtype)
     # Each request gets a contiguous, disjoint range in every cache group.

@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass, field
+from functools import partial
 from importlib import import_module
-from itertools import accumulate
+from itertools import accumulate, pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import numpy as np
-from examples.qsa_model import _capture_experts, _expert_sets, _new_runtime
+from examples.qsa_model import _capture_experts, _expert_sets, _new_runtime, _per_request
 from examples.qwen4_weights import DEPTH, PERIOD, periods
+from mbi.invariant.qsa import QsaBatch
 from mbi.microbench.qsa import BLOCK, GROUP, TOPK
 
 # One cached prefix just at the selection budget. Complete four more groups
@@ -77,6 +81,24 @@ def _context(worker: Any, runtime: Any, lengths: list[int], starts: list[int]) -
     return ctx
 
 
+def _split_calls(scope: ExitStack, model: Any, mx: Any, offsets: list[int]) -> None:
+    """Keep the engine's module types intact while replaying each request's widths."""
+
+    # Replacing QuantizedLinear modules can change the engine's own dispatch.
+    # Intercept calls only in this single-threaded example until the engine
+    # supports per-request projections. Split the entire MoE before expert sorting.
+    def split(cls: type) -> None:
+        original = cls.__call__
+
+        def project(layer: Any, x: Any) -> Any:
+            return _per_request(mx, partial(original, layer), x, offsets)
+
+        scope.enter_context(patch.object(cls, "__call__", project))
+
+    split(type(model.model.layers[0].mlp))
+    split(import_module("mlx.nn").QuantizedLinear)
+
+
 def _run(
     fixture: Any,
     model: Any,
@@ -84,6 +106,8 @@ def _run(
     neighbor: list[int],
     trace: Trace,
     routers: list[list[Any]],
+    *,
+    isolate: bool = False,
 ) -> None:
     """Keep cache writes from the prefix through the final prefill for these four layers."""
     worker = import_module("tests.attention.test_qwen4_hybrid")
@@ -99,7 +123,13 @@ def _run(
         # Observe the selected groups at the actual kernel boundary until the runner
         # exposes them. This also detects a fallback that skips the sparse launcher.
         selected.append(args[5])
-        return native(*args, **kwargs)
+        if not isolate or len(segments) == 1:
+            return native(*args, **kwargs)
+        batch = QsaBatch(*args, **kwargs)
+        launcher = SimpleNamespace(paged_qsa_attention=native)
+        return mx.concatenate(
+            [batch.prepare(mx, launcher, slice(a, b))() for a, b in pairwise(ctx.cu_seqlens)]
+        )
 
     final = [_SUFFIX, neighbor] if neighbor else [_SUFFIX]
     for step, segments in enumerate(([_PREFIX], final)):
@@ -117,7 +147,16 @@ def _run(
             state = mx.tile(model.model.embed_tokens(ids), (1, 1, model.args.hc_count))
         worker.set_context(ctx)
         try:
-            with patch.object(qsa, "paged_qsa_attention", attend):
+            with ExitStack() as scope:
+                # The optional engine patch binds the launcher on the QSA
+                # wrapper at construction. Stock resolves it from the module.
+                sparse = model.model.layers[-1].self_attn
+                if hasattr(sparse, "attend"):
+                    scope.enter_context(patch.object(sparse, "attend", attend))
+                else:
+                    scope.enter_context(patch.object(qsa, "paged_qsa_attention", attend))
+                if isolate and len(segments) > 1:
+                    _split_calls(scope, model, mx, ctx.cu_seqlens)
                 for layer in model.model.layers:
                     state = layer(
                         state,
@@ -138,8 +177,11 @@ def _run(
         experts.append(_expert_sets(routers, lengths, model.args.num_experts_per_tok)[0])
         trace.hidden[step] = state
         if step and start + PERIOD == DEPTH:
-            mixed = model.model.hyper_connection_mixer(state)
-            last = mx.array(ctx.cu_seqlens[1:]) - 1
+            # The mixer and readout run outside the paged context. Only the
+            # target prediction is observed, so keep its native solo width.
+            target = state[:, : lengths[0]] if isolate else state
+            mixed = model.model.hyper_connection_mixer(target)
+            last = mx.array(ctx.cu_seqlens[1:2] if isolate else ctx.cu_seqlens[1:]) - 1
             trace.logits = np.asarray(model.lm_head(mixed[:, last])[0, 0].astype(mx.float32))
     trace.experts.append(np.concatenate(experts))
     trace.groups.append(np.concatenate(selected))
@@ -199,7 +241,16 @@ def report(traces: dict[str, Trace]) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--require-invariant", action="store_true")
+    parser.add_argument(
+        "--require-invariant",
+        action="store_true",
+        help="Fail if native batching changes the target.",
+    )
+    parser.add_argument(
+        "--isolate",
+        action="store_true",
+        help="Check per-request projections, experts and sparse reads against native solo.",
+    )
     args = parser.parse_args()
     for name in ("config.json", "model.safetensors.index.json"):
         if not (args.model / name).is_file():
@@ -212,15 +263,24 @@ def main() -> int:
     if not mx.metal.is_available() or mx.default_device() != mx.gpu:
         parser.error("the checkpoint replay requires Metal as the default device")
     traces = {name: Trace() for name in _SCHEDULES}
+    isolated = {name: Trace() for name, other in _SCHEDULES.items() if other and args.isolate}
     for start, model in periods(mx, args.model):
         routers = _capture_experts(model)
         for name, other in _SCHEDULES.items():
             _run(fixture, model, start, other, traces[name], routers)
+            if name in isolated:
+                _run(fixture, model, start, other, isolated[name], routers, isolate=True)
         print(f"Layers {start + PERIOD}/{DEPTH}", flush=True)
         del model, routers
         mx.clear_cache()
     print(f"Peak MLX allocation {mx.get_peak_memory() / 1024**3:.2f} GiB")
-    return 0 if report(traces) or not args.require_invariant else 3
+    print("Native batching")
+    stable = report(traces)
+    if isolated:
+        print("Per-request control against native solo")
+        if not report(traces | isolated):
+            return 3
+    return 0 if stable or not args.require_invariant else 3
 
 
 if __name__ == "__main__":
