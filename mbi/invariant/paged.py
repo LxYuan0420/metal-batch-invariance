@@ -14,7 +14,8 @@ from typing import Any, Literal
 from mbi.invariant import InvariantRegistry
 from mbi.kernels.paged_decode import fixed_paged_decode
 
-_ACTIVE = ContextVar[Literal["decode", "causal"] | None]("mbi_paged_decode", default=None)
+_Schedule = Literal["decode", "causal", "solo"]
+_ACTIVE = ContextVar[_Schedule | None]("mbi_paged_decode", default=None)
 _SETUP = Lock()
 _REGISTRY = InvariantRegistry()
 # Native scheduling hints affect the prefill launch, not the fixed decode prefix.
@@ -63,7 +64,8 @@ def causal_rows(
     return tables[mx.array(rows, dtype=mx.int32)], mx.array(visible, dtype=mx.int32)
 
 
-def _decode(
+def _attention(
+    native: Callable[..., Any],
     query: Any,
     key_cache: Any,
     value_cache: Any,
@@ -108,6 +110,66 @@ def _decode(
         raise ValueError(f"unsupported invariant paged decode options: {sorted(unsupported)}")
     if key_cache.shape[1:3] != (block_size, num_kv_heads):
         raise ValueError("invariant paged decode requires matching cache and kernel layout")
+    if _ACTIVE.get() == "solo":
+        ctx = _context()
+        if ctx is None or ctx.cu_seqlens is None or count != num_decode_requests:
+            raise ValueError("solo_paged requires ordinary packed requests")
+        # KV writes are already complete. Only the read primitive is split.
+        offsets, lengths = ctx.cu_seqlens, ctx.context_lens
+        if (
+            len(offsets) != len(lengths) + 1
+            or len(lengths) != len(block_tables)
+            or len(lengths) != len(seq_lens)
+            or offsets[0] != 0
+            or offsets[-1] != query.shape[0]
+            or count > len(lengths)
+            or offsets[count] != count
+            or any(
+                not 0 < end - start <= length
+                for start, end, length in zip(offsets[:-1], offsets[1:], lengths, strict=True)
+            )
+        ):
+            raise ValueError("solo_paged requires matching request boundaries")
+        if len(lengths) == 1:
+            return None  # Keep the native singleton call and all its scheduling hints.
+        mx = import_module("mlx.core")
+        outputs = []
+        bounds: dict[int, Any] = {}
+        # The native singleton launcher has neither a multi-request GQA length
+        # plan nor a NaxBatch. Older launchers take per-prefill NAX hints instead.
+        common = {k: v for k, v in hints.items() if k == "gqa_disabled"}
+        for i, length in enumerate(lengths):
+            start, end = offsets[i : i + 2]
+            width = end - start
+            if width not in bounds:
+                bounds[width] = mx.array([0, width], dtype=cu_seqlens_q.dtype)
+            routing = common
+            if width > 1 and "nax_split_hint" in hints:
+                nax = import_module("vllm_metal.attention.nax_split")
+                work = nax.nax_tile_work([0, width], [length])
+                routing = {**common, "nax_split_hint": nax.nax_split_hint(work, query.shape[2])}
+            decode = int(i < count)
+            outputs.append(
+                native(
+                    query[start:end],
+                    key_cache,
+                    value_cache,
+                    num_kv_heads,
+                    scale,
+                    softcap,
+                    block_tables[i : i + 1],
+                    seq_lens[i : i + 1],
+                    bounds[width],
+                    block_size,
+                    length,
+                    sliding_window,
+                    num_decode_requests=decode,
+                    num_decode_tokens=decode,
+                    max_decode_context_len=length if decode else 0,
+                    **routing,
+                )
+            )
+        return mx.concatenate(outputs, axis=0)
     if _ACTIVE.get() == "causal" and count < query.shape[0]:
         ctx = _context()
         if ctx is None or ctx.cu_seqlens is None:
@@ -131,7 +193,9 @@ def _dispatch(native: Callable[..., Any], query: Any, *args: Any, **kwargs: Any)
     mode = _ACTIVE.get()
     if mode is None or (mode == "decode" and kwargs.get("num_decode_requests") == 0):
         return native(query, *args, **kwargs)
-    decoded = _decode(query, *args, **kwargs)
+    decoded = _attention(native, query, *args, **kwargs)
+    if decoded is None:
+        return native(query, *args, **kwargs)
     count = decoded.shape[0]
     if count == query.shape[0]:
         return decoded
@@ -161,7 +225,7 @@ def _bind_native() -> None:
 
 
 @contextmanager
-def paged_scope(*, include_prefill: bool = False) -> Generator[None]:
+def paged_scope(*, include_prefill: bool = False, solo: bool = False) -> Generator[None]:
     """Route only the current worker's execution through the selected schedule."""
     # Remove this bridge when Metal exposes a per-runner decode callback.
     with ExitStack() as scope:
@@ -169,7 +233,7 @@ def paged_scope(*, include_prefill: bool = False) -> Generator[None]:
             if not _REGISTRY.is_enabled():
                 _bind_native()
             scope.enter_context(_REGISTRY.use_invariant())
-        token = _ACTIVE.set("causal" if include_prefill else "decode")
+        token = _ACTIVE.set("solo" if solo else "causal" if include_prefill else "decode")
         try:
             yield
         finally:

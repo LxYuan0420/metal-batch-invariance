@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from importlib import import_module
+from itertools import pairwise
 from threading import Lock, get_ident
 from typing import Any
 
@@ -99,6 +100,29 @@ class SoloQMM:
             group_size=layer.group_size,
             bits=layer.bits,
             mode=layer.mode,
+        )
+
+    def packed(self, layer: Any, x: Any, offsets: Sequence[int]) -> Any:
+        """Project a packed vLLM step with one native reduction per request."""
+        batch, tokens, width = x.shape
+        if batch != 1:
+            raise ValueError(f"expected packed projections [1, tokens, hidden], got {x.shape}")
+        # The worker selects one logit row per prefill segment, even for
+        # intermediate chunks, or projects the full packed stream.
+        requests = len(offsets) - 1
+        if (
+            requests < 1
+            or offsets[0] != 0
+            or tokens not in (requests, offsets[-1])
+            or any(start >= end for start, end in pairwise(offsets))
+        ):
+            raise ValueError("packed projections require matching request boundaries")
+        if requests == 1:
+            return self(layer, x)
+        if tokens == requests:
+            return self(layer, x.reshape(tokens, 1, width)).reshape(1, tokens, -1)
+        return self._mx.concatenate(
+            [self(layer, x[:, start:end]) for start, end in pairwise(offsets)], axis=1
         )
 
     def __call__(self, layer: Any, x: Any) -> Any:

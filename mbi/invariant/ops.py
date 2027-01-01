@@ -32,15 +32,18 @@ def parse_ops(spec: str, *, backend: str = "mlx-lm") -> tuple[str, ...]:
 
 def validate_ops(names: tuple[str, ...], *, backend: str) -> tuple[str, ...]:
     """Canonicalize the named swaps supplied by the CLI or reported by the worker."""
-    allowed = MLX_ABLATIONS if backend == "mlx-lm" else (*PROJECTIONS, "paged_decode")
+    worker = (*PROJECTIONS, "paged_decode", "solo_qmm", "solo_paged")
+    allowed = MLX_ABLATIONS if backend == "mlx-lm" else worker
     for name in names:
         if name in allowed:
             continue
-        if name not in invariant.KNOWN_OPS and name not in MLX_ABLATIONS:
+        if name not in invariant.KNOWN_OPS and name not in MLX_ABLATIONS and name not in worker:
             raise ValueError(f"unknown operator {name!r}")
         raise ValueError(f"{name} has no {backend.upper()} replacement")
     if len(set(names)) != len(names):
         raise ValueError("duplicate operators in selection")
+    if "solo_paged" in names and "paged_decode" in names:
+        raise ValueError("choose one attention schedule: paged_decode or solo_paged")
     for alternative, default in _ALTERNATIVES.items():
         if alternative in names and default in names:
             raise ValueError(f"choose one projection schedule: {default} or {alternative}")
