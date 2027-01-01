@@ -1,4 +1,4 @@
-"""Locate the first changed Qwen2 projection in one verified paged prefill."""
+"""Locate the first changed Qwen2 operation through prefill and greedy decode."""
 
 from __future__ import annotations
 
@@ -70,21 +70,64 @@ def prefill_span(requests: Sequence[Any], target: str) -> tuple[slice, tuple[int
     raise ValueError("target missing from worker prefill")
 
 
-class PrefillTrace:
+@dataclass(frozen=True)
+class TraceStep:
+    packed_rows: int
+    decode_input: int | None
+    observations: tuple[Observation, ...]
+
+
+class RequestTrace:
     """Retain only short fingerprints across replays. No activations go to disk."""
 
     def __init__(self, slot: int) -> None:
         self.slot = slot
         self.tokens: tuple[int, ...] = ()
-        self.observations: tuple[Observation, ...] = ()
+        self.steps: list[TraceStep] = []
+
+    def _span(
+        self, prefill: Sequence[Any], decode: Sequence[tuple[str, Any]], target: str
+    ) -> tuple[slice, int | None]:
+        """Ordinary decode packs one query per active request before all prefills."""
+        if not self.steps:
+            span, self.tokens = prefill_span(prefill, target)
+            return span, None
+        for index, (key, state) in enumerate(decode):
+            if key == target:
+                return slice(index, index + 1), state.token_ids[-1]
+        raise ValueError("target missing from worker decode")
+
+    def verify(self, prompt: Sequence[int], emitted: Sequence[int]) -> None:
+        """Each forward predicts one token. Decode consumes the previous prediction."""
+        if self.tokens != tuple(prompt):
+            raise ValueError("traced prefill does not match the returned prompt tokens")
+        if not emitted or [step.decode_input for step in self.steps] != [None, *emitted[:-1]]:
+            raise ValueError("traced decode does not match the returned token sequence")
+
+    def compare(self, other: RequestTrace) -> str:
+        """Stop after the first unequal prediction, before either path consumes it."""
+        if not self.steps or not other.steps or self.tokens != other.tokens:
+            raise ValueError("missing trace or different prompt tokens")
+        for index, (left, right) in enumerate(zip(self.steps, other.steps, strict=False)):
+            if left.decode_input != right.decode_input:
+                return f"token {index - 1} changed after the observed operations"
+            change = first_change(left.observations, right.observations)
+            if change:
+                widths = f"packed rows {left.packed_rows} to {right.packed_rows}"
+                return f"token {index} ({widths})   {change}"
+        if len(self.steps) != len(other.steps):
+            return "generation lengths differ after a matching prefix"
+        return "all observed operations match"
 
     @contextmanager
     def observe(self, runner: Any, target: str) -> Generator[None]:
-        # Remove the runner hook when worker output exposes packed prefill spans.
+        # Remove the runner hook when worker output exposes packed request spans.
         original = runner._start_paged_forward
+        step = len(self.steps)
 
         def forward(batch: Any, prefill_reqs: Any, decode_reqs: Any, scheduler_output: Any) -> None:
-            span, self.tokens = prefill_span(prefill_reqs, target)
+            span, consumed = self._span(prefill_reqs, decode_reqs, target)
+            packed = len(decode_reqs) + sum(len(req.token_ids) for req in prefill_reqs)
             ops = _operations(runner._forward_model)
 
             def submit() -> None:
@@ -94,21 +137,21 @@ class PrefillTrace:
                 before, after = args[0], output
                 if (
                     before.ndim != 3
-                    or before.shape[0] != 1
+                    or before.shape[:2] != (1, packed)
                     or after.shape[:2] != before.shape[:2]
-                    or before.shape[1] < -span.start
                 ):
                     raise ValueError("traced operation does not cover the packed request")
                 return before[0, span], after[0, span]
 
             pairs = observe_layer_calls(tuple(ops.values()), submit, select)
             # Wait only after the complete worker forward has submitted its graph.
-            self.observations = tuple(
+            observations = tuple(
                 Observation(name, _digest(before), _digest(after))
                 for name, (before, after) in zip(ops, pairs, strict=True)
             )
+            self.steps.append(TraceStep(packed, consumed, observations))
 
         with patch.object(runner, "_start_paged_forward", forward):
             yield
-        if not self.observations:
-            raise RuntimeError("worker skipped the traced prefill")
+        if len(self.steps) != step + 1:
+            raise RuntimeError("expected one forward for the traced request")

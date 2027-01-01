@@ -3,7 +3,13 @@
 from types import SimpleNamespace
 
 import pytest
-from examples.admission_trace import Observation, first_change, prefill_span
+from examples.admission_trace import (
+    Observation,
+    RequestTrace,
+    TraceStep,
+    first_change,
+    prefill_span,
+)
 from examples.worker_admission import verify_steps
 from mbi.hooks import observe_layer_calls
 
@@ -85,3 +91,29 @@ def test_trace_distinguishes_projection_drift_from_inherited_changes() -> None:
     )
     with pytest.raises(ValueError, match="misaligned"):
         first_change(base, base[::-1])
+
+
+def test_decode_follows_request_across_slot_changes_and_stops_at_unequal_inputs() -> None:
+    request = SimpleNamespace(req_id="a", prompt_len=2, token_ids=[3, 4])
+    other = SimpleNamespace(token_ids=[9])
+    op = Observation("q", "x", "y")
+    baseline, current = RequestTrace(0), RequestTrace(0)
+    for trace in (baseline, current):
+        assert trace._span([request], [], "a") == (slice(-2, None), None)
+        trace.steps.append(TraceStep(2, None, (op,)))
+        assert trace._span([], [("b", other), ("a", request)], "a") == (slice(1, 2), 4)
+        trace.steps.append(TraceStep(2, 4, (op,)))
+        assert trace._span([], [("a", request)], "a") == (slice(0, 1), 4)
+        trace.steps.append(TraceStep(1, 4, (op,)))
+        trace.verify([3, 4], [4, 4, 8])
+
+    assert baseline.compare(current) == "all observed operations match"
+    current.steps[-1] = TraceStep(3, 4, (Observation("q", "x", "z"),))
+    assert baseline.compare(current) == "token 2 (packed rows 1 to 3)   q output on identical input"
+    current.steps[-1] = TraceStep(3, 7, (op,))
+    current.verify([3, 4], [4, 7, 8])
+    assert baseline.compare(current) == "token 1 changed after the observed operations"
+    with pytest.raises(ValueError, match="returned token sequence"):
+        current.verify([3, 4], [4, 4, 8])
+    with pytest.raises(ValueError, match="missing from worker decode"):
+        current._span([], [("b", other)], "a")
