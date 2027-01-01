@@ -8,7 +8,6 @@ import math
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from mbi.backends.vllm_metal import VllmLimits
@@ -20,6 +19,7 @@ from mbi.metrics import (
     summarize,
     summarize_repeat_controls,
 )
+from mbi.outputs import publish_summary
 from mbi.prompts import file_sha256
 from mbi.store import read_run
 from mbi.sweep_report import SweepCellRun, markdown_label, read_sweep_cells, validate_target_ids
@@ -267,16 +267,7 @@ def write_summary(directory: Path, out: Path, control_paths: list[Path]) -> None
         "repeat_controls": [asdict(c) for c in controls],
         "runtimes": runtimes,
     }
-    out.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=out) as tmp:
-        for name, contents in (
-            ("summary.md", render_summary(result)),
-            ("summary.json", json.dumps(result, indent=2, allow_nan=False) + "\n"),
-        ):
-            path = Path(tmp) / name
-            path.write_text(contents, encoding="utf-8")
-        for name in ("summary.md", "summary.json"):
-            (Path(tmp) / name).replace(out / name)
+    publish_summary(out / "summary.json", render_summary(result), result)
 
 
 def render_summary(report: dict[str, Any]) -> str:

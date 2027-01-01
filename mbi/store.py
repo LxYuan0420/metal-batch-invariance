@@ -9,7 +9,6 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import BinaryIO, TypeVar, cast
 
 from mbi.batch import validate_batch_sizes, validate_limit
@@ -26,17 +25,12 @@ from mbi.manifest import (
     RunManifest,
     parse_schema_version,
 )
+from mbi.outputs import same_path as same_path
+from mbi.outputs import staged_outputs
 from mbi.types import Completion, Generation, HttpCompletion, RepeatControl, Sampling, TokenLogprob
 
 _Scalar = TypeVar("_Scalar", str, int, bool)
 _MAX_RUN_BYTES = 16 * 1024 * 1024  # The 100-prompt top-five archives expand to about 3.5 MB.
-
-
-def same_path(left: Path, right: Path) -> bool:
-    """Compare destinations, including existing hard links and symlinks."""
-    return left.resolve() == right.resolve() or (
-        left.exists() and right.exists() and left.samefile(right)
-    )
 
 
 def _check_evidence(manifest: RunManifest, records: Sequence[Generation]) -> None:
@@ -55,20 +49,14 @@ def _check_evidence(manifest: RunManifest, records: Sequence[Generation]) -> Non
 
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
     _check_evidence(manifest, records)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=path.parent) as tmp:
-        temp_path = Path(tmp) / "run.jsonl"
-        with temp_path.open("w", encoding="utf-8") as handle:
+    with staged_outputs([path]) as staged, staged[path].open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False))
+        handle.write("\n")
+        for record in records:
             handle.write(
-                json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False)
+                json.dumps(_generation_json(record), separators=(",", ":"), allow_nan=False)
             )
             handle.write("\n")
-            for record in records:
-                handle.write(
-                    json.dumps(_generation_json(record), separators=(",", ":"), allow_nan=False)
-                )
-                handle.write("\n")
-        temp_path.replace(path)
 
 
 def read_run(path: Path) -> tuple[RunManifest, tuple[Generation, ...]]:

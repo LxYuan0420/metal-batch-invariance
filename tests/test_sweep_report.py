@@ -13,6 +13,15 @@ from mbi.types import RepeatControl
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "quick.toml"
 
 
+def test_invalid_json_destination_preserves_previous_sweep_report(tmp_path: Path) -> None:
+    assert main(["sweep", str(CONFIG), "--out", str(tmp_path)]) == 0
+    report = tmp_path / "sweep-report.md"
+    report.write_text("previous results")
+    (tmp_path / "sweep-report.json").mkdir()
+    assert main(["sweep-report", str(tmp_path)]) == 2
+    assert report.read_text() == "previous results"
+
+
 def test_sweep_report_exposes_wilson_intervals_small_sample_warning_and_repeat_controls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

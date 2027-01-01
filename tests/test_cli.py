@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -206,6 +207,29 @@ def test_report_protects_inputs_and_outputs(tmp_path: Path) -> None:
     assert source.read_bytes() == data
     assert not report.exists()
     assert main(compare) == 0
+
+
+def test_report_respects_filesystem_case_rules(tmp_path: Path) -> None:
+    source = Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl"
+    folder = tmp_path / "reports"
+    folder.mkdir()
+    report, document = folder / "result", tmp_path / "REPORTS" / "RESULT"
+    aliases = document.parent.exists()
+    status = main(["report", str(source), "--report", str(report), "--json", str(document)])
+    if aliases:
+        assert status == 2
+        assert not report.exists()
+    else:
+        assert status == 0
+        assert report.read_bytes() != document.read_bytes()
+
+
+def test_report_does_not_replace_fifo(tmp_path: Path) -> None:
+    source = Path(__file__).parent / "fixtures" / "fake-v1-1.jsonl"
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    assert main(["report", str(source), "--report", str(pipe)]) == 2
+    assert pipe.is_fifo()
 
 
 def test_run_without_solo_explains_how_to_compare(

@@ -6,14 +6,12 @@ import argparse
 import hashlib
 import json
 import math
-import re
 import sys
-from collections.abc import Generator, Sequence
-from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
+from collections.abc import Sequence
+from contextlib import AbstractContextManager, ExitStack, closing, nullcontext
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import cast
 
 from mbi import invariant, perf_budget
@@ -43,8 +41,16 @@ from mbi.metrics import (
     summarize,
     summarize_answer_changes,
 )
-from mbi.microbench.results import write_rows
-from mbi.microbench.run import run_bench
+from mbi.microbench import cli as bench_cli
+from mbi.outputs import (
+    check_destinations,
+    check_output_files,
+    plot_import,
+    publish_json,
+    same_path,
+    staged_outputs,
+    write_json,
+)
 from mbi.perf import mlx_peak_memory, run_perf
 from mbi.prompts import PromptCorpus, load_prompts, repo_prompts_path
 from mbi.replay import replay_run
@@ -55,7 +61,7 @@ from mbi.report import (
     write_report_files,
 )
 from mbi.runner import run_to_path
-from mbi.store import read_run, same_path
+from mbi.store import read_run
 from mbi.sweep import run_config
 from mbi.sweep_report import write_sweep_report
 from mbi.types import Generation, Sampling
@@ -245,29 +251,7 @@ def _parser() -> argparse.ArgumentParser:
     qsa.add_argument("--timing-pairs", type=int, default=0, help="time paired launches per layout")
     qsa.add_argument("--require-invariant", action="store_true", help="also fail on native drift")
     bench = sub.add_parser("bench", help="compare MLX ops to batch size 1")
-    bench.add_argument(
-        "--op",
-        choices=("matmul", "quantized_matmul", "sdpa", "paged_decode", "row_ops", "all_sum"),
-        help="run a targeted operator sweep",
-    )
-    bench.add_argument("--m-range", metavar="START:END", help="inclusive row-count range (1..256)")
-    bench.add_argument(
-        "--compare-locked",
-        action="store_true",
-        help="compare fixed-order dense matmul, using a registered override when present",
-    )
-    bench.add_argument(
-        "--compare-invariant",
-        action="store_true",
-        help="time stock and fixed MLX-LM projections and a complete cached decode step",
-    )
-    bench.add_argument("--model", help="MLX-LM checkpoint for --compare-invariant")
-    bench.add_argument(
-        "--batch-sizes", help="comma-separated decode batches for --compare-invariant"
-    )
-    bench.add_argument("--quick", action="store_true")
-    bench.add_argument("--repeats", type=int, default=None)
-    bench.add_argument("--out", type=Path, required=True)
+    bench_cli.configure(bench)
     bisect = sub.add_parser("bisect", help="find the first diverging block or operation")
     bisect.add_argument("--backend", default="fake", choices=("fake", "mlx-lm", "vllm-metal"))
     bisect.add_argument("--model", default=None)
@@ -328,7 +312,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         if args.qkv_shard and not args.qkv_shard.is_file():
             raise ValueError("--qkv-shard requires a local file")
         if args.out is not None:
-            _check_destinations([args.qkv_shard] if args.qkv_shard else [], [args.out])
+            check_destinations([args.qkv_shard] if args.qkv_shard else [], [args.out])
         if args.timing_pairs < 0:
             raise ValueError("--timing-pairs must be nonnegative")
         try:
@@ -346,7 +330,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 "Run python -m mbi qsa from that environment on Apple Silicon."
             ) from exc
     if command == "bench":
-        return _cmd_bench(args)
+        return bench_cli.run(args)
     if command == "perf":
         return _cmd_perf(args)
     if command == "bisect":
@@ -377,7 +361,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if check and args.reference is not None:
         inputs.append(args.reference)
     outputs = (args.out, args.json if check else args.report)
-    _check_destinations(inputs, [p for p in outputs if p is not None])
+    check_destinations(inputs, [p for p in outputs if p is not None])
     sampling = Sampling(
         max_tokens=int(args.max_tokens),
         top_logprobs=int(args.top_logprobs),
@@ -537,10 +521,7 @@ def _check_results(
                 for row in rows
             ],
         }
-        with _staged_outputs([document]) as staged:
-            staged[document].write_text(
-                json.dumps(result, allow_nan=False, indent=2) + "\n", encoding="utf-8"
-            )
+        publish_json(document, result)
     return status
 
 
@@ -548,12 +529,12 @@ def _cmd_rl_check(args: argparse.Namespace) -> int:
     from mbi.rl.ratios import check_ratios
 
     if args.plot:
-        _check_destinations([args.sampler, args.trainer], [args.plot])
+        check_destinations([args.sampler, args.trainer], [args.plot])
     result = check_ratios(args.sampler, args.trainer)
     if args.plot:
-        with _plot_import("--plot"):
+        with plot_import("--plot"):
             from mbi.plot import plot_ratios
-        with _staged_outputs([args.plot]) as staged:
+        with staged_outputs([args.plot]) as staged:
             plot_ratios(result.deviations, staged[args.plot])
     print(result.summary())
     return 0
@@ -573,11 +554,11 @@ def _cmd_perf(args: argparse.Namespace) -> int:
             raise ValueError("--budget requires --compare with mlx-lm or vllm-metal")
         inputs.append(args.budget)
         budget = perf_budget.Budget.read(args.budget)
-    _check_destinations(inputs, outputs)
+    check_destinations(inputs, outputs)
     if args.plot and not args.compare:
         raise ValueError("--plot requires --compare")
     if args.plot:
-        with _plot_import("--plot"):
+        with plot_import("--plot"):
             from mbi.plot import plot_slowdown
     sizes = parse_batch_sizes(args.batch_sizes)
     corpus = PromptCorpus.read(prompts_path)
@@ -621,271 +602,14 @@ def _cmd_perf(args: argparse.Namespace) -> int:
         table += f"\n## Generation budget ({budget.generation:g}\u00d7 stock)\n\n"
         table += "".join(f"- Batch {size} — {verdict}\n" for size, verdict in checks.items())
         status = perf_budget.exit_code(checks.values())
-    with _staged_outputs(outputs) as staged:
-        staged[args.out].write_text(
-            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
+    with staged_outputs(outputs) as staged:
+        write_json(staged[args.out], payload)
         if args.report is not None:
             staged[args.report].write_text(table, encoding="utf-8")
         if args.plot is not None:
             plot_slowdown(run, staged[args.plot])
     print(table)
     return status
-
-
-def _check_destinations(inputs: Sequence[Path], outputs: Sequence[Path]) -> None:
-    """Inputs may repeat, but each output must have its own file."""
-    _check_output_files(outputs)
-    seen = list(inputs)
-    for path in outputs:
-        if any(same_path(path, previous) for previous in seen):
-            raise ValueError("input and output files must be distinct")
-        seen.append(path)
-    files = {path.resolve() for path in outputs}
-    if any(files.intersection(path.parents) for path in files):
-        raise ValueError("an output file cannot also be an output directory")
-
-
-def _check_output_files(outputs: Sequence[Path]) -> None:
-    """Reject directories before opening a backend or touching the filesystem."""
-    for path in outputs:
-        if path.is_dir():
-            raise ValueError(f"output path is a directory: {path}")
-
-
-@contextmanager
-def _staged_outputs(outputs: Sequence[Path]) -> Generator[dict[Path, Path], None, None]:
-    """Publish each output only after all requested files have rendered."""
-    with ExitStack() as stack:
-        staged = {}
-        for path in outputs:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temp_dir = stack.enter_context(TemporaryDirectory(dir=path.parent))
-            staged[path] = Path(temp_dir) / path.name
-        yield staged
-        _check_output_files(outputs)
-        for path, temp_path in staged.items():
-            temp_path.replace(path)
-
-
-def _bench_row_range(args: argparse.Namespace) -> range:
-    if args.repeats is not None:
-        if args.op != "matmul" or not args.compare_locked:
-            raise ValueError(
-                "--repeats applies to the timed operator benchmark or --compare-locked matmul"
-            )
-        if args.repeats < 1:
-            raise ValueError("--repeats must be >= 1")
-    spec = args.m_range if args.m_range is not None else ("1:4" if args.quick else "1:256")
-    bounds = re.fullmatch(r"([0-9]{1,3}):([0-9]{1,3})", spec)
-    if bounds is None:
-        raise ValueError("--m-range expects START:END (inclusive, 1..256)")
-    first, last = map(int, bounds.groups())
-    if not 1 <= first <= last <= 256:
-        raise ValueError("--m-range must satisfy 1 <= START <= END <= 256")
-    return range(first, last + 1)
-
-
-@contextmanager
-def _plot_import(feature: str) -> Generator[None, None, None]:
-    """Report the optional plotting dependency before any output is written."""
-    try:
-        yield
-    except ModuleNotFoundError as exc:
-        if exc.name != "matplotlib":
-            raise
-        raise ValueError(f"{feature} requires matplotlib (uv sync --group dev)") from exc
-
-
-@contextmanager
-def _bench_import(operator: str) -> Generator[None, None, None]:
-    """Report the optional numeric dependency after validating the requested outputs."""
-    try:
-        yield
-    except ModuleNotFoundError as exc:
-        if exc.name != "numpy":
-            raise
-        raise RuntimeError(
-            f"{operator} sweep requires NumPy and Metal (uv sync --group dev --extra metal)"
-        ) from exc
-
-
-def _bench_figure_path(path: Path, name: str) -> Path:
-    figure = path.with_suffix(".png")
-    if path.suffix.lower() != ".json" or same_path(path, figure):
-        raise ValueError(f"the {name} sweep needs a distinct .json output and sibling .png")
-    return figure
-
-
-def _cmd_qmm_bench(args: argparse.Namespace) -> int:
-    rows = _bench_row_range(args)
-    path = Path(args.out)
-    figure = _bench_figure_path(path, "quantized matmul")
-    if "qmm" in invariant.snapshot()[1]:
-        raise ValueError("the quantized matmul dispatch sweep requires the stock MLX operator")
-    with _bench_import("QMM"):
-        from mbi.microbench.qmm_sweep import measure
-    with _plot_import("the quantized matmul figure"):
-        from mbi.plot import plot_qmm
-    study = measure(rows, quick=args.quick)
-    with _staged_outputs([path, figure]) as staged:
-        staged[path].write_text(
-            json.dumps(study.summary(), indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
-        plot_qmm(study, staged[figure])
-    print(f"Measured {len(study.series)} quantized matmul cases -> {path}, {figure}")
-    return 0
-
-
-def _cmd_dense_bench(args: argparse.Namespace) -> int:
-    rows = _bench_row_range(args)
-    path = Path(args.out)
-    if path.suffix.lower() != ".json":
-        raise ValueError("the dense matmul sweep needs a .json output")
-    _check_output_files([path])
-    with _bench_import("dense matmul"):
-        from mbi.microbench.dense_sweep import measure
-    study = measure(
-        rows, quick=args.quick, compare_locked=args.compare_locked, repeats=args.repeats
-    )
-    with _staged_outputs([path]) as staged:
-        staged[path].write_text(
-            json.dumps(study, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
-    print(f"Measured dense matmul -> {path}")
-    return 0
-
-
-def _cmd_table_bench(args: argparse.Namespace) -> int:
-    if args.repeats is not None:
-        raise ValueError("--repeats applies to the timed operator benchmark")
-    path = Path(args.out)
-    table = path.with_suffix(".md")
-    if path.suffix.lower() != ".json" or same_path(path, table):
-        raise ValueError(f"the {args.op} study needs a distinct .json output and sibling .md")
-
-    _check_output_files([path, table])
-    if args.op == "sdpa":
-        from mbi.microbench.sdpa_report import render_table
-        from mbi.microbench.sdpa_study import measure as measure_sdpa
-
-        attention = measure_sdpa(quick=args.quick)
-        payload: object = attention
-        markdown = render_table(attention)
-        summary = f"{len(attention['cases'])} SDPA cases"
-    else:
-        from mbi.microbench.row_ops import measure as measure_rows
-        from mbi.microbench.row_report import render_row_report
-
-        rows = measure_rows(quick=args.quick)
-        payload = rows
-        markdown = render_row_report(rows)
-        summary = f"{len(rows['series'])} operator series"
-    with _staged_outputs([path, table]) as staged:
-        staged[path].write_text(
-            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
-        staged[table].write_text(markdown, encoding="utf-8")
-    print(f"Measured {summary} -> {path}, {table}")
-    return 0
-
-
-def _cmd_paged_bench(args: argparse.Namespace) -> int:
-    if args.repeats is not None or args.m_range is not None:
-        raise ValueError("the paged decode sweep takes neither --repeats nor --m-range")
-    if "paged_decode" in invariant.snapshot()[1]:
-        raise ValueError("the paged decode sweep requires the stock engine operator")
-    path = Path(args.out)
-    figure = _bench_figure_path(path, "paged decode")
-    from mbi.microbench.paged_decode import measure
-
-    with _plot_import("the paged decode heatmap"):
-        from mbi.microbench.paged_plot import plot_paged_decode
-    study = measure(quick=args.quick)
-    with _staged_outputs([path, figure]) as staged:
-        staged[path].write_text(
-            json.dumps({"op": "paged_decode", **asdict(study)}, indent=2, allow_nan=False) + "\n",
-            encoding="utf-8",
-        )
-        plot_paged_decode(study.cells, staged[figure])
-    print(f"Measured {len(study.cells)} native paged decode cells -> {path}, {figure}")
-    return 0
-
-
-def _cmd_projection_cost(args: argparse.Namespace) -> int:
-    if not args.model or args.op is not None or args.m_range is not None or args.compare_locked:
-        raise ValueError(
-            "--compare-invariant needs --model and cannot be combined with an op sweep"
-        )
-    defaults = "1,2" if args.quick else "1,2,4,8,16,32"
-    sizes = parse_batch_sizes(defaults if args.batch_sizes is None else args.batch_sizes)
-    repeats = args.repeats if args.repeats is not None else (3 if args.quick else 7)
-    if repeats < 1:
-        raise ValueError("--repeats must be positive")
-    path = args.out
-    figure = _bench_figure_path(path, "projection cost")
-    table = path.with_suffix(".md")
-    outputs = [path, table, figure]
-    if same_path(path, table) or same_path(table, figure):
-        raise ValueError("projection cost output files must be distinct")
-    _check_output_files(outputs)
-
-    from mbi.microbench.cost_report import plot_cost, render_cost
-    from mbi.microbench.decode_cost import measure
-
-    with _plot_import("the projection cost comparison"):
-        import matplotlib.figure  # noqa: F401
-
-    info, cells = measure(args.model, sizes, repeats)
-    payload = {"op": "projection_cost", **info, "cells": [cell.report() for cell in cells]}
-    with _staged_outputs(outputs) as staged:
-        staged[path].write_text(
-            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
-        staged[table].write_text(render_cost(cells), encoding="utf-8")
-        plot_cost(cells, staged[figure])
-    print(f"Measured {len(cells)} cached decode batches -> {path}, {table}, {figure}")
-    return 0
-
-
-def _cmd_bench(args: argparse.Namespace) -> int:
-    if args.compare_invariant:
-        return _cmd_projection_cost(args)
-    if args.model is not None or args.batch_sizes is not None:
-        raise ValueError("bench --model and --batch-sizes require --compare-invariant")
-    if args.op == "matmul":
-        return _cmd_dense_bench(args)
-    if args.compare_locked:
-        raise ValueError("--compare-locked requires --op matmul")
-    if args.op == "paged_decode":
-        return _cmd_paged_bench(args)
-    if args.op == "quantized_matmul":
-        return _cmd_qmm_bench(args)
-    if args.m_range is not None:
-        raise ValueError("--m-range requires --op matmul or quantized_matmul")
-    if args.op in {"sdpa", "row_ops"}:
-        return _cmd_table_bench(args)
-    if args.op == "all_sum":
-        path = Path(args.out)
-        if path.suffix.lower() != ".json":
-            raise ValueError("the ring study needs a .json output")
-        with _bench_import("all_sum"):
-            from mbi.microbench.collectives import measure
-        repeats = args.repeats if args.repeats is not None else (3 if args.quick else 30)
-        result = measure(repeats=repeats)
-        if result is not None:
-            with _staged_outputs([path]) as staged:
-                staged[path].write_text(
-                    json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-                )
-            print(f"all_sum at {result['world_size']} ranks -> {path}")
-        return 0
-    repeats = None if args.repeats is None else int(args.repeats)
-    rows = run_bench(quick=bool(args.quick), repeats=repeats)
-    write_rows(Path(args.out), rows)
-    matched = sum(1 for row in rows if row.bitwise_equal)
-    print(f"bitwise {matched}/{len(rows)} -> {args.out}")
-    return 0
 
 
 def _cmd_bisect(args: argparse.Namespace) -> int:
@@ -941,8 +665,7 @@ def _cmd_bisect(args: argparse.Namespace) -> int:
             prompt_token_ids_sha256=hashlib.sha256(encoded).hexdigest(),
         )
     out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    publish_json(out, payload)
     print(f"first layer {found} -> {out}")
     return 0
 
@@ -966,8 +689,8 @@ def _bisect_ops(
     figure = out.with_suffix(".png")
     if out.suffix.lower() != ".json" or same_path(out, figure) or same_path(prompts_path, figure):
         raise ValueError("operator bisect needs a distinct .json output and sibling .png")
-    _check_output_files([out, figure])
-    with _plot_import("the operator bisect figure"):
+    check_output_files([out, figure])
+    with plot_import("the operator bisect figure"):
         from mbi.plot import plot_op_differences
     with closing(MlxLmBackend(args.model)) as engine:
         model, _, tokens = engine.prefill_inputs(batch)
@@ -993,10 +716,8 @@ def _bisect_ops(
     if gates:
         first_route = next((row.name for row in gates if not row.same_experts), None)
         payload["first_expert_set_change"] = first_route
-    with _staged_outputs([out, figure]) as staged:
-        staged[out].write_text(
-            json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-        )
+    with staged_outputs([out, figure]) as staged:
+        write_json(staged[out], payload)
         plot_op_differences(rows, staged[figure])
     print(f"first bitwise difference: {first} -> {out}, {figure}")
     if gates:
@@ -1178,27 +899,29 @@ def _emit(
 ) -> Summary:
     outputs = [report] if document is None else [report, document]
     if plots is not None:
-        with _plot_import("--plots"):
+        with plot_import("--plots"):
             from mbi.plot import plot_paths, write_plots
         if plots.exists() and not plots.is_dir():
             raise ValueError("--plots requires a directory")
-        outputs.extend(plot_paths(plots))
-    _check_destinations(inputs, outputs)
+        figures = plot_paths(plots)
+        outputs.extend(figures)
+    check_destinations(inputs, outputs)
     summary = summarize(pairs, n_candidates=n_candidates)
     if placement_mismatch is not None:
         summary = replace(summary, placement_mismatch=placement_mismatch)
-    write_report_files(
-        report,
-        document,
-        summary,
-        pairs,
-        manifest=manifest,
-        candidate_manifest=candidate_manifest,
-        controls=controls,
-        answer_changes=answer_changes,
-    )
-    if plots is not None:
-        write_plots(plots, pairs)
+    with staged_outputs(outputs) as staged:
+        write_report_files(
+            staged[report],
+            staged[document] if document is not None else None,
+            summary,
+            pairs,
+            manifest=manifest,
+            candidate_manifest=candidate_manifest,
+            controls=controls,
+            answer_changes=answer_changes,
+        )
+        if plots is not None:
+            write_plots(staged[figures[0]].parent, pairs)
     for warning in comparison_warnings(manifest, candidate_manifest, summary):
         print(f"warning: {warning}", file=sys.stderr)
     identical = summary.n_identical

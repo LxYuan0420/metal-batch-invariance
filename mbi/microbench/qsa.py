@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-import json
 import platform
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
@@ -33,6 +32,7 @@ from mbi.invariant.qsa import (
 from mbi.microbench.paired import PairedLatency, measure_pair
 from mbi.microbench.qsa_reference import reference_row
 from mbi.microbench.runtime import collect_runtime
+from mbi.outputs import publish_json
 
 # D=256, eight query heads per KV head, four tokens per indexer group.
 HEADS, KV_HEADS, WIDTH = 16, 2, 256
@@ -493,8 +493,7 @@ def check(
     if qkv_shard:
         print("Qwen4 layer 3 projections with seeded inputs and fixed groups")
     if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")
+        publish_json(out, report)
     print(f"Rows matching native replay ({report['split_override']} split control)")
     header = f"{'dtype':10} {'case':22} {'native':>9} {'planned':>9}"
     if timing_pairs:
