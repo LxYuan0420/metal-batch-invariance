@@ -5,7 +5,7 @@ dab531be4784fa59e2aba3c75764a9af24ce4b79aa6638947128729a420b4957  results/accept
 6fa748a5df6829fd491917f7d2ad11a22f243fef1e31d8a638b413b7a7d46ded  results/baseline-2027-01/sweep-report.json.gz
 acd955b58715522fc8116cdbfde51118d8c240bc764f5f1abe776f450705a97d  results/bisect-ops-m2-max-mlx-0.32.5.json.gz
 292dbc11bad4beeabb74cf19aba1d99f5d45d6f7ed2ea0888061d76ee951b94d  results/bisect-p003-m2-max.json
-35c79aceef61cab0e43925b1c2aa7f0d3b5ffd10f3c3dc6f15fccf90223b1dee  results/chip-matrix/m1-virtual.json
+3a56384cb4203dfa9285ae4f5ada863a4d02f1946a22e7cefdfffa2756be5d52  results/chip-matrix/m1-virtual.json
 089bfd372e44ced9ff075d894d416697a04352ece3878c700e1d02c2ae088377  results/chip-matrix/m2-max.json
 b7fcddacff8360f35362e477400392a9bbcb354a98e3eaf47eb93a13032a8712  results/dense-m2-max-mlx-0.32.4.json.gz
 4976064e7c9461388968c68c6651f287f78d27f6ec380d9635706e9c406b6d99  results/dispatch-policy-m2-max.json

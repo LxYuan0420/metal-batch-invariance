@@ -33,11 +33,12 @@ and 2 files lack these measurements and are still readable.
 ## Measured outputs
 
 The [hosted capture](m1-virtual.json) comes from the
-[Metal CI job](https://github.com/LxYuan0420/metal-batch-invariance/actions/runs/53032780647/job/164213040187).
+[Metal CI job](https://github.com/LxYuan0420/metal-batch-invariance/actions/runs/53100536251/job/164432328456).
 It reported `Apple M1 (Virtual)` and `Apple Paravirtual device` with
-architecture `air64_v27`. All five shared solo digests and all 15 shared batched
-placements matched the M2 Max. Both devices changed three stock dense
-words per placement relative to solo. Both attention paths were stable
+architecture `air64_v27`. All seven solo digests and all 21 batched
+placements matched the M2 Max. Relative to solo, both devices changed
+three stock dense words and 358 stock Q4 words per placement. The
+controlled paths matched their own solo runs. Both attention paths were stable
 across slots, but their solo digests differ from each other. The virtual
 device does not establish which GPU ran the work on the host.
 
@@ -48,6 +49,8 @@ device does not establish which GPU ran the work on the host.
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | same | 3/3 |
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `paged_decode.fixed` | 512 | 0 / 0 / 0 | same | 3/3 |
 | Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `paged_decode.canonical` | 512 | 0 / 0 / 0 | same | 3/3 |
+| Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `q4.stock` | 896 | 358 / 358 / 358 | same | 3/3 |
+| Apple M1 (Virtual) | 15.8.3 | 0.32.5 | `q4.solo_qmm` | 896 | 0 / 0 / 0 | same | 3/3 |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.stock` | 896 | 3 / 3 / 3 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.locked` | 896 | 0 / 0 / 0 | reference | reference |
 | Apple M2 Max | 27.2.1 | 0.32.5 | `dense.split_k` | 896 | 0 / 0 / 0 | reference | reference |
