@@ -115,6 +115,48 @@ At step 0 of seed 2049, group 31 replaced group 71. The control matched
 every projection and group selection. These are seeded BF16 hidden states.
 The check stops before attention and does not generate tokens.
 
+## Check a trained next token across all 40 layers
+
+Set `MODEL` to the full local snapshot above and `METAL` to the engine
+checkout. Use its test dependencies and MLX-VLM 0.8.5. The example reads
+four layers at a time and looks up only the n-gram rows the model requests.
+
+```sh
+PYTHONPATH="$METAL" python -m examples.qsa_checkpoint --model "$MODEL"
+```
+
+The target starts alone with 2,048 tokens. Its final 16 tokens arrive
+alone, beside a new 95-token request or beside a new 2,112-token request.
+The check repeats the solo run with fresh caches. It verifies a paged QSA
+call at every sparse layer in both steps. Add `--require-invariant` to
+exit with code 3 on a change in expert sets, selected group IDs or logits.
+An unstable solo repeat or a routing change before the neighbor joins
+invalidates the comparison.
+
+On an M2 Max with MLX 0.32.5 and engine `e9015f6c`, all four runs picked
+**token 18**. The table compares the target with its solo run. Each
+routing count is the number of changed (layer, token) pairs in the final
+16 positions. Log probabilities use float64 normalization of the logits.
+
+| Schedule | Expert sets / 640 | Group lists / 160 | Changed logits / 248,320 | Chosen log probability |
+| --- | ---: | ---: | ---: | ---: |
+| Solo | 0 | 0 | 0 | −0.01398736 |
+| Short neighbor | 400 | 57 | 246,529 | −0.01652178 |
+| Long neighbor | 408 | 55 | 246,412 | −0.01313683 |
+| Solo repeat | 0 | 0 | 0 | −0.01398736 |
+
+Expert sets first changed at layer 1, position 2,052 in both batches.
+Group IDs first changed at layer 3, position 2,057 for the short neighbor
+and 2,058 for the long one. Indices start at zero. The expert change
+precedes the first sparse layer, so isolating QSA alone cannot explain
+the full difference.
+
+The measurement used fixed token IDs, BF16 states and four-layer runs
+with lossless state handoff. Peak MLX allocation was 3.41 GiB in the
+largest verification run. This excludes host memory and mapped shards.
+This checks one greedy prediction with the paged runtime. It does not
+measure the frequency of changed answers in server traffic.
+
 ## Reproduce the model cases without a patch
 
 Use a vLLM-Metal checkout at `e9015f6c` with its test dependencies,

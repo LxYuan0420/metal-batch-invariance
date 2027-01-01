@@ -145,6 +145,30 @@ def _next_input(row: np.ndarray, reference: _Trace | None, step: int) -> int:
     return int(np.argmax(row if reference is None else reference.logits[step]))
 
 
+def _new_runtime(fixture: Any, args: Any, dtype: Any, pages: int, page: int) -> tuple[Any, Any]:
+    """Reserve disjoint cache pages for two requests and their recurrent states."""
+    plan = fixture.build_hybrid_runtime_plan(
+        asdict(args),
+        args.num_hidden_layers,
+        (fixture.MLX_TO_TORCH_DTYPE[dtype], fixture.torch.float32),
+    )
+    runtime = fixture.HybridPagedAttentionRuntime(hybrid_plan=plan, dtype=dtype)
+    # Each request gets a contiguous, disjoint range in every cache group.
+    # Reserve for at most one group per attention layer or state tensor.
+    blocks = pages * len(plan.layers.attention_indices) + sum(
+        len(kind.layer_names) for kind in plan.state_kinds
+    )
+    fixture.initialize_hybrid_runtime(
+        runtime,
+        blocks * len(_PROMPTS),
+        block_size=page,
+        num_kv_heads=args.num_key_value_heads,
+        head_dim=args.head_dim,
+        qsa_pages=True,
+    )
+    return runtime, plan
+
+
 def _generate(
     fixture: Any,
     build: Callable[[], Any],
@@ -159,7 +183,7 @@ def _generate(
     show_solo: bool = False,
 ) -> dict[str, _Trace]:
     """Start from fresh pages and identical weights. Replay only when given a trace."""
-    mx, torch = fixture.mx, fixture.torch
+    mx = fixture.mx
     mx.random.seed(seed)
     reference = build()
     fixture._randomize(reference)
@@ -168,28 +192,8 @@ def _generate(
     model = build()
     model.update(reference.parameters())
     args = model.args
-    plan = fixture.build_hybrid_runtime_plan(
-        asdict(args),
-        args.num_hidden_layers,
-        (torch.float16 if fp16 else torch.float32, torch.float32),
-    )
-    runtime = fixture.HybridPagedAttentionRuntime(
-        hybrid_plan=plan, dtype=mx.float16 if fp16 else mx.float32
-    )
-    # Each request gets a contiguous, disjoint range in every cache group.
     pages = (_PROMPT + _TOKENS + _PAGE - 1) // _PAGE
-    # Reserve for at most one group per attention layer or state tensor.
-    blocks = pages * len(plan.layers.attention_indices) + sum(
-        len(kind.layer_names) for kind in plan.state_kinds
-    )
-    fixture.initialize_hybrid_runtime(
-        runtime,
-        blocks * len(_PROMPTS),
-        block_size=_PAGE,
-        num_kv_heads=args.num_key_value_heads,
-        head_dim=args.head_dim,
-        qsa_pages=True,
-    )
+    runtime, plan = _new_runtime(fixture, args, mx.float16 if fp16 else mx.float32, pages, _PAGE)
     groups = len(runtime.kv_scheduler_group_indices())
     states = len(runtime.state_scheduler_group_indices())
     first_state = pages * groups * len(_PROMPTS)
