@@ -235,6 +235,9 @@ def _parser() -> argparse.ArgumentParser:
     perf.add_argument("--report", type=Path, help="also save the Markdown table")
     perf.add_argument("--plot", type=Path, help="save the comparison figure")
     qsa = sub.add_parser("qsa", help="check Qwen sparse attention on Metal without a model")
+    qsa.add_argument(
+        "--qkv-shard", type=Path, help="Qwen4-35B-A3B Q4 text layer 3 safetensors shard"
+    )
     qsa.add_argument("--out", type=Path, help="save the full measurements as JSON")
     qsa.add_argument("--timing-pairs", type=int, default=0, help="time paired launches per layout")
     qsa.add_argument("--require-invariant", action="store_true", help="also fail on native drift")
@@ -319,8 +322,10 @@ def _dispatch(args: argparse.Namespace) -> int:
     if command == "rl-check":
         return _cmd_rl_check(args)
     if command == "qsa":
+        if args.qkv_shard and not args.qkv_shard.is_file():
+            raise ValueError("--qkv-shard requires a local file")
         if args.out is not None:
-            _check_output_files([args.out])
+            _check_destinations([args.qkv_shard] if args.qkv_shard else [], [args.out])
         if args.timing_pairs < 0:
             raise ValueError("--timing-pairs must be nonnegative")
         try:
@@ -330,6 +335,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 out=args.out,
                 timing_pairs=args.timing_pairs,
                 require_invariant=args.require_invariant,
+                qkv_shard=args.qkv_shard,
             )
         except ModuleNotFoundError as exc:
             raise RuntimeError(

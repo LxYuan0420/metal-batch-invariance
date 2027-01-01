@@ -12,6 +12,27 @@ The check needs no model weights or running server.
 python -m mbi qsa
 ```
 
+To use trained projections, pass the local shard containing
+`model.layers.3.self_attn` from `mlx-community/Qwen4-35B-A3B-4bit-text`
+(revision `a273992c21ffb7ce7fdfd67c360a6497d5bb364f`). This requires
+safetensors and PyTorch in the same environment. Only the Q, K, V and
+normalization tensors are read. The JSON records their combined SHA-256.
+
+```sh
+python -m mbi qsa --qkv-shard "$MODEL/model-00003-of-00007.safetensors" \
+  --out runs/qsa-projections.json
+```
+
+The probe applies the layer's 4-bit projections and Q/K normalization to
+seeded BF16 hidden states. It isolates attention scheduling by holding the
+selected groups fixed. It skips position encoding, the learned indexer
+and the rest of the model. These results cannot predict generated answers.
+
+On an M2 Max with MLX 0.32.5 and engine source `e9015f6c`, the mixed case
+matched 0/32 native FP16 rows and 3/32 native BF16 rows against isolated
+requests. The chunked case matched 95/111 and 97/111 respectively. The
+planned schedule matched every row in both formats.
+
 Each fraction counts query rows whose output bits match the same work in
 isolation. **Native** uses the engine's batch schedule. **Planned** keeps the
 split count the engine would choose for the isolated input. A changed row can
@@ -135,9 +156,14 @@ For the full comparison, apply the patch in a **disposable** test checkout.
 
 ```sh
 git -C "$METAL" apply "$PWD/patches/vllm-metal-e9015f6c-qsa.patch"
+(cd "$METAL" && python -m pytest tests/attention/test_qsa_batch_invariance.py)
 PYTHONPATH="$METAL" python -m mbi qsa --timing-pairs 100
 PYTHONPATH="$METAL" python -m examples.qsa_model
 ```
+
+The included standalone test compares first, middle and last rows with
+solo replay at the same split count. It requires no checkpoint or MBI
+imports. A 32-row launch normally skips the split used at batch one.
 
 The patch leaves native scheduling as the default. The example assigns
 `request_attention` to each QSA wrapper on the test model. It uses the
