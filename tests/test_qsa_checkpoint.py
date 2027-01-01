@@ -3,6 +3,7 @@
 from dataclasses import replace
 from importlib import import_module
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -106,10 +107,18 @@ def test_staged_logits_match_the_eight_layer_paged_forward(monkeypatch: pytest.M
         steps = fixture._PagedQwen4Steps(
             reference, model, runtime, kv_blocks=kv, state_blocks=state, block_size=probe.BLOCK
         )
+        # Capture the full forward before the readout. Project only each
+        # request's last row so both paths use the same matmul shape.
+        head = model.lm_head
+        model.lm_head = import_module("mlx.nn").Identity()
         steps.run(("a",), [probe._PREFIX], 0)
         names = ("a", "b") if other else ("a",)
         final = [probe._SUFFIX, other] if other else [probe._SUFFIX]
-        expected = steps.run(names, final, 0)[0][1][0, -1]
+        outputs = steps.run(names, final, 0)
+        last = np.stack([actual[0, -1] for _, actual in outputs])
+        expected = np.asarray(
+            head(mx.array(last[None], dtype=mx.bfloat16))[0, 0].astype(mx.float32)
+        )
         trace = probe.Trace()
         for start in range(0, probe.DEPTH, probe.PERIOD):
             window = replace(
@@ -129,3 +138,54 @@ def test_staged_logits_match_the_eight_layer_paged_forward(monkeypatch: pytest.M
             probe._run(fixture, part, start, other, trace, _capture_experts(part))
         assert trace.logits is not None
         np.testing.assert_array_equal(trace.logits.view(np.uint32), expected.view(np.uint32))
+
+
+@pytest.mark.metal
+def test_isolated_quantized_prefill_keeps_native_solo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare both neighbor widths to the unmodified model, including the final readout."""
+    mx = pytest.importorskip("mlx.core")
+    fixture = pytest.importorskip("tests.attention.test_qwen4_qsa")
+    nn = import_module("mlx.nn")
+    mx.random.seed(8007)
+    template = fixture._tiny_qwen4_language_model(
+        **(fixture.TINY_INDEXER | {"indexer_budget": 2048})
+    )
+    args = replace(
+        template.args,
+        num_hidden_layers=probe.PERIOD,
+        layer_types=template.args.layer_types[: probe.PERIOD],
+        num_experts_per_tok=2,
+    )
+    model = type(template)(args)
+    fixture._randomize(model)
+    model.set_dtype(mx.bfloat16)
+    nn.quantize(
+        model,
+        group_size=32,
+        bits=4,
+        class_predicate=lambda _, m: type(m) is nn.Linear and m.weight.shape[1] % 32 == 0,
+    )
+    monkeypatch.setattr(probe, "DEPTH", probe.PERIOD)
+    calls = _capture_experts(model)
+    original = nn.QuantizedLinear.__call__
+    widths: set[int] = set()
+
+    def measure(layer: Any, x: Any) -> Any:
+        widths.add(x.shape[-2])
+        return original(layer, x)
+
+    monkeypatch.setattr(nn.QuantizedLinear, "__call__", measure)
+    solo = probe.Trace()
+    probe._run(fixture, model, 0, [], solo, calls)
+    assert solo.logits is not None
+    for neighbor in (probe._SCHEDULES["short"], probe._SCHEDULES["long"]):
+        trace = probe.Trace()
+        widths.clear()
+        probe._run(fixture, model, 0, neighbor, trace, calls, isolate=True)
+        assert {len(probe._SUFFIX), len(neighbor)} <= widths
+        assert len(probe._SUFFIX) + len(neighbor) not in widths
+        assert nn.QuantizedLinear.__call__ is measure
+        np.testing.assert_array_equal(trace.experts, solo.experts)
+        np.testing.assert_array_equal(trace.groups, solo.groups)
+        assert trace.logits is not None
+        np.testing.assert_array_equal(trace.logits.view(np.uint32), solo.logits.view(np.uint32))
