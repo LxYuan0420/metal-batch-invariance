@@ -1,0 +1,36 @@
+name: Check batch invariance
+description: Compare solo answers, batch answers and repeats in the caller's Python environment
+inputs:
+  model:
+    description: Local checkpoint path or model ID
+    required: true
+  backend:
+    description: mlx-lm, vllm-metal or fake
+    default: mlx-lm
+  reference:
+    description: Optional recorded solo run in the caller's workspace
+    default: ""
+  ops:
+    description: Optional operator selection
+    default: ""
+  python:
+    description: Interpreter with the selected backend installed
+    default: python3
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+        BACKEND: ${{ inputs.backend }}
+        REFERENCE: ${{ inputs.reference }}
+        OPS: ${{ inputs.ops }}
+        PYTHON_BIN: ${{ inputs.python }}
+      run: |
+        set -euo pipefail
+        args=(--backend="$BACKEND" --model="$MODEL")
+        if [[ -n "$REFERENCE" ]]; then args+=(--reference="$REFERENCE"); fi
+        if [[ -n "$OPS" ]]; then args+=(--ops="$OPS"); fi
+        # Keep caller paths relative to the workspace, and use the action's pinned code.
+        export PYTHONPATH="$GITHUB_ACTION_PATH/../../..${PYTHONPATH:+:$PYTHONPATH}"
+        "$PYTHON_BIN" -P -m mbi check "${args[@]}"

@@ -8,6 +8,16 @@ On an M2 Max, Qwen3.5 answered `12 + 8 * 2` with `12 + 16 = 28` alone
 and `16` alongside seven other requests. Preserving the solo projection
 shapes and removing attention padding restored the original tokens and scores.
 
+## Check a model
+
+```sh
+uv run --frozen --extra metal mbi check --model mlx-community/Qwen2.5-0.5B-Instruct-4bit
+```
+
+This checks ten prompts alone and at batch eight, then checks a repeat of
+each call. Exit code 3 means an answer, score or repeat failed the check.
+[Compare with a saved baseline or use GitHub Actions](docs/how-to/read-a-report.md#check-a-model-in-ci).
+
 ## Try it on a Mac
 
 From the repository root on Apple Silicon with [uv](https://docs.astral.sh/uv/),
