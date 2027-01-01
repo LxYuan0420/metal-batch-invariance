@@ -14,6 +14,15 @@ def test_timing_stats_report_median_and_spread() -> None:
         timing_stats([])
 
 
+def test_nonfinite_benchmark_cannot_replace_previous_results(tmp_path: Path) -> None:
+    path = tmp_path / "bench.json"
+    path.write_text("[]")
+    invalid = BenchRow("quant", "M=2", "dispatch", True, float("nan"), 0.1, 3)
+    with pytest.raises(ValueError):
+        write_rows(path, [invalid])
+    assert path.read_text() == "[]"
+
+
 def test_rows_round_trip_through_json(tmp_path: Path) -> None:
     row = BenchRow("quant", "M=2,K=64,N=64", "dispatch", True, 1.5, 0.1, 3)
     path = tmp_path / "bench.json"

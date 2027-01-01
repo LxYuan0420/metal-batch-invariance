@@ -7,11 +7,12 @@ No number in this module is a published benchmark; it is the schema.
 
 from __future__ import annotations
 
-import json
 import statistics
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from mbi.outputs import publish_json
 
 
 @dataclass(frozen=True)
@@ -42,17 +43,5 @@ def timing_stats(samples_ms: Sequence[float]) -> tuple[float, float]:
 
 
 def write_rows(path: Path, rows: Sequence[BenchRow]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = [
-        {
-            "op": row.op,
-            "shape": row.shape,
-            "note": row.note,
-            "bitwise_equal": row.bitwise_equal,
-            "median_ms": row.median_ms,
-            "stdev_ms": row.stdev_ms,
-            "repeats": row.repeats,
-        }
-        for row in rows
-    ]
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    """Keep prior measurements intact if a timing cannot be serialized."""
+    publish_json(path, [asdict(row) for row in rows])

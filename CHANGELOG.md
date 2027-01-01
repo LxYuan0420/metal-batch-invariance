@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report and comparison commands now finish rendering all requested files before replacing previous results. A failed plot leaves the previous Markdown, JSON and figures intact. Benchmark JSON rejects nonfinite timings.
+
 - Use `mbi run --target p003` to [repeat one prompt](docs/how-to/read-a-report.md#repeat-one-prompt-with-the-same-neighbors) with its original neighbors. Check the target or the whole batch with `mbi report --require-repeatable`.
 
 - Compare archived `.jsonl.gz` runs directly with `mbi compare`. [Answer changes](docs/how-to/read-a-report.md#did-the-new-run-preserve-the-old-answers) shows when a candidate changes a previously stable answer.

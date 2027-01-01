@@ -7,7 +7,6 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from mbi.manifest import RunManifest
@@ -19,6 +18,7 @@ from mbi.metrics import (
     summarize,
     summarize_repeat_controls,
 )
+from mbi.outputs import publish_summary
 from mbi.report import repeat_cells
 from mbi.store import read_run
 from mbi.sweep import Cell, complete_cell, manifest_hash
@@ -201,12 +201,7 @@ def render_sweep_report(results: list[CellResult]) -> str:
 def write_sweep_report(directory: Path) -> int:
     """Write one Markdown and JSON row per indexed measurement."""
     results = _read_results(directory)
-    with TemporaryDirectory(dir=directory) as tmp:
-        for name, content in (
-            ("sweep-report.md", render_sweep_report(results)),
-            ("sweep-report.json", json.dumps([asdict(r) for r in results], indent=2) + "\n"),
-        ):
-            path = Path(tmp) / name
-            path.write_text(content, encoding="utf-8")
-            path.replace(directory / name)
+    publish_summary(
+        directory / "sweep-report.json", render_sweep_report(results), [asdict(r) for r in results]
+    )
     return len(results)
