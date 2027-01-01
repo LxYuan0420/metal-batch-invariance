@@ -137,6 +137,35 @@ matched but the text or scores differed. The invariant command exits 3 for
 either kind of change. This controlled test uses the bundled prompts and
 does not reconstruct the scheduler history of a saved run.
 
+#### Locate the first change
+
+Add `--trace p001` to compare the same complete prefill. Add `--rollover`
+to finish the lead request after two tokens and admit the last prompt
+while the middle six requests decode. The worker must actually schedule
+the replacement alongside the six survivors. The largest initial group
+is seven for this test.
+
+```sh
+python -m examples.worker_admission --model "$MODEL" --trace p001 --rollover
+python -m examples.worker_admission --model "$MODEL" --trace p001 --rollover \
+  --ops solo_qmm,solo_paged
+```
+
+The trace checks the worker's prompt IDs against the returned token IDs.
+It fingerprints the input and output of each Qwen2 normalization and
+projection for that request, excluding the decode prefix and other
+prompts. It reports the first observed change. A changed input can come
+from an earlier operation outside the trace. Keep tracing off for timings.
+
+On an M2 Max with engine source `e9015f6c`, starting two requests together
+changed the first query projection of `p001` on identical input and
+changed its generated tokens. With the original two arrival groups,
+`--ops solo_qmm` alone restored every completion. `--ops solo_paged`
+alone left that change in place. Both controls together also preserved
+the answers and scores during rollover. These comparisons use the same
+worker settings for each reference and replay. Use `mbi check --reference`
+to test against separately recorded stock answers.
+
 ## Use the report in a regression test
 
 ```sh
