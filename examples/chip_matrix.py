@@ -1,4 +1,4 @@
-"""Record comparable Metal output words for a fixed dense and paged decode workload."""
+"""Compare dense, quantized and paged decode outputs across Metal devices."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import numpy as np
 from mbi.batch import slots_for
 from mbi.kernels.metal_ops import locked_matmul, split_k_matmul
 from mbi.kernels.paged_decode import fixed_paged_decode
+from mbi.kernels.solo_qmv import solo_qmv
 from mbi.manifest import apple_chip
 from mbi.metal_probe import metal_status
 from mbi.microbench.mlx_eval import output_bits
@@ -41,7 +42,9 @@ _CANONICAL = "paged_decode.canonical"
 _ATTENTION = (_FIXED, _CANONICAL)
 _DENSE_PAIR = ("dense.stock", "dense.split_k")
 _Calls = dict[str, Callable[[], Any]]
-_VERSION = 2
+_VERSION = 3
+_Q4 = ("q4.stock", "q4.solo_qmm")
+_Q4_GROUP = 64
 _PAIRS = 12  # Alternate the leading operation equally often.
 _SLOTS = "0,mid,last"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -109,6 +112,30 @@ def _dense(mx: Any, calls: _Calls | None) -> Iterator[dict[str, object]]:
         left = mx.array(x)
         for name in _DENSE_PAIR:
             calls[name] = partial(_PROJECTIONS[name], left, right)
+
+
+def _quantized(mx: Any) -> Iterator[dict[str, object]]:
+    """Keep the packed Q4 weights identical even if the device quantizer changes."""
+    m, k, n = _DENSE
+    rng = np.random.default_rng(_DENSE_SEED)
+    x = rng.standard_normal((m, k), dtype=np.float32).astype(np.float16)
+    weight = rng.integers(0, 2**32, (n, k // 8), dtype=np.uint32)
+    # FP16 affine groups centered near zero with different scales per group.
+    scales = rng.uniform(0.01, 0.05, (n, k // _Q4_GROUP)).astype(np.float16)
+    biases = -8 * scales
+    digest = _digest(x, weight, scales, biases)
+    packed = tuple(map(mx.array, (weight, scales, biases)))
+
+    def project(control: bool, rows: list[int]) -> Any:
+        inputs = mx.array(x[rows])
+        # Both controls use the actual native singleton as the reference.
+        if control and len(rows) > 1:
+            return solo_qmv(inputs[:, None], *packed, group_size=_Q4_GROUP)[:, 0]
+        return mx.quantized_matmul(inputs, *packed, bits=4, group_size=_Q4_GROUP)
+
+    for name in _Q4:
+        run = partial(project, name == _Q4[1])
+        yield from _placements(mx, name, _DENSE, (n,), digest, run)
 
 
 def _decode(mx: Any, calls: _Calls | None) -> Iterator[dict[str, object]]:
@@ -189,15 +216,16 @@ def probes(data: dict[str, Any]) -> dict[str, Probe]:
     if (
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
-        or data["schema_version"] not in (1, _VERSION)
+        or data["schema_version"] not in (1, 2, _VERSION)
     ):
-        raise ValueError("expected a version 1 or 2 chip capture")
+        raise ValueError("expected a version 1, 2 or 3 chip capture")
     rows = data.get("probes")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ValueError("expected a list of probes")
     grouped: dict[str, Probe] = {}
     attention = (_FIXED,) if data["schema_version"] == 1 else _ATTENTION
-    for op in (*_PROJECTIONS, *attention):
+    quantized = _Q4 if data["schema_version"] >= 3 else ()
+    for op in (*_PROJECTIONS, *attention, *quantized):
         shape = _DECODE if op in _ATTENTION else _DENSE
         words = _DECODE[2] * _DECODE[4] if op in _ATTENTION else _DENSE[2]
         slots = slots_for(_SLOTS, shape[0])
@@ -234,6 +262,10 @@ def probes(data: dict[str, Any]) -> dict[str, Probe]:
         raise ValueError("unexpected operator")
     if _CANONICAL in grouped and grouped[_CANONICAL].inputs != grouped[_FIXED].inputs:
         raise ValueError("paged decode input digests differ between operators")
+    if quantized:
+        stock, control = (grouped[name] for name in quantized)
+        if (stock.inputs, stock.solo) != (control.inputs, control.solo):
+            raise ValueError("Q4 operators must share inputs and the native solo reference")
     return grouped
 
 
@@ -266,7 +298,8 @@ def compare(left: Path, right: Path) -> None:
         print(f"{op:22} {verdicts[0]:7} {slots:27} {sum(a.changed):5} {sum(b.changed):9}")
     for op in sorted(first.keys() ^ second.keys()):
         missing = "A" if op not in first else "B"
-        print(f"{op:22} missing in {missing} (v1)")
+        version = captures[0 if missing == "A" else 1]["schema_version"]
+        print(f"{op:22} missing in {missing} (v{version})")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -296,7 +329,7 @@ def main(argv: list[str] | None = None) -> None:
             "chip": apple_chip(),
             "macos_version": platform.mac_ver()[0],
             "runtime": asdict(collect_runtime(mx.device_info(mx.gpu))),
-            "probes": [*_dense(mx, calls), *_decode(mx, calls)],
+            "probes": [*_dense(mx, calls), *_decode(mx, calls), *_quantized(mx)],
         }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
