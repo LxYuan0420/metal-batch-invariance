@@ -126,17 +126,20 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--backend", choices=("fake", "mlx-lm", "vllm-metal"), default="mlx-lm")
     check.add_argument("--model")
     check.add_argument("--ops", help="apply the same operator selection as mbi run")
-    check.add_argument("--batch-size", type=int, default=8)
-    check.add_argument("--limit", type=int, default=10, help="number of target prompts")
+    widths = check.add_mutually_exclusive_group()
+    widths.add_argument("--batch-size", type=int, default=8)
+    widths.add_argument("--batch-sizes", help="comma-separated widths above 1. Solo is automatic.")
+    check.add_argument("--slots", default="0", help="positions to test, e.g. 0,mid,last")
+    check.add_argument("--prompts", type=Path, help="use a local prompt JSONL file")
+    check.add_argument("--target", help="check one prompt ID with its original neighbors")
+    check.add_argument("--limit", type=int, help="number of target prompts (default 10)")
+    check.add_argument("--repeat-control", type=int, default=1, help="additional calls per batch")
+    check.add_argument("--json", type=Path, help="save the CI verdict, including failures")
     check.add_argument("--max-tokens", type=int, default=16)
     check.add_argument("--reference", type=Path, help="also require the saved solo answers")
     check.add_argument("--out", type=Path, help="optionally save the run for replay")
     check.add_argument("--diverge-at", type=int, help="inject a mismatch on the fake backend")
     check.set_defaults(
-        prompts=None,
-        target=None,
-        slots="0",
-        repeat_control=1,
         top_logprobs=5,
         seed=0,
         quantization=None,
@@ -373,7 +376,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     inputs = [prompts]
     if check and args.reference is not None:
         inputs.append(args.reference)
-    _check_destinations(inputs, [p for p in (args.out, args.report) if p is not None])
+    outputs = (args.out, args.json if check else args.report)
+    _check_destinations(inputs, [p for p in outputs if p is not None])
     sampling = Sampling(
         max_tokens=int(args.max_tokens),
         top_logprobs=int(args.top_logprobs),
@@ -381,9 +385,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     diverge_at = None if args.diverge_at is None else int(args.diverge_at)
     model = None if args.model is None else resolve_checkpoint(args.backend, args.model)
-    if check and args.batch_size < 2:
-        raise ValueError("--batch-size must be at least 2")
-    sizes = (1, args.batch_size) if check else parse_batch_sizes(str(args.batch_sizes))
+    limit = args.limit
+    if check:
+        widths = (
+            (args.batch_size,) if args.batch_sizes is None else parse_batch_sizes(args.batch_sizes)
+        )
+        if min(widths) < 2:
+            raise ValueError("check batch sizes must be at least 2. Solo is automatic.")
+        if args.repeat_control < 1:
+            raise ValueError("--repeat-control must be at least 1 for check")
+        if limit is None and args.target is None:
+            limit = 10
+        sizes = (1, *widths)
+    else:
+        sizes = parse_batch_sizes(str(args.batch_sizes))
     capacity = args.max_num_seqs
     if args.backend == "vllm-metal":
         largest = max(sizes)
@@ -393,8 +408,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
     requested = _requested_ops(args)
     corpus = PromptCorpus.read(prompts)
-    targets, _ = plan_batches(
-        corpus.rows, sizes, args.slots, args.limit, args.repeat_control, args.target
+    targets, placements = plan_batches(
+        corpus.rows, sizes, args.slots, limit, args.repeat_control, args.target
     )
     reference = None
     if check and args.reference is not None:
@@ -427,14 +442,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
             batch_sizes=sizes,
             slot_spec=str(args.slots),
             sampling=sampling,
-            limit=args.limit,
+            limit=limit,
             target_id=args.target,
             repeat_control=args.repeat_control,
         )
     if args.out is not None:
         print(f"wrote {len(records)} generations to {args.out}")
     if check:
-        return _check_results(manifest, records, reference)
+        expected = len(targets) * sum(len(slots) for size, slots in placements if size > 1)
+        return _check_results(manifest, records, reference, expected, args.json)
     if args.report is not None:
         _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})
     return 0
@@ -480,16 +496,52 @@ def _check_pairs(label: str, pairs: tuple[PairMetric, ...], count: int) -> int:
 
 
 def _check_results(
-    manifest: RunManifest, rows: tuple[Generation, ...], reference: tuple[Generation, ...] | None
+    manifest: RunManifest,
+    rows: tuple[Generation, ...],
+    reference: tuple[Generation, ...] | None,
+    expected: int,
+    document: Path | None,
 ) -> int:
-    """Require stable repeats and original answers even when both current widths drift."""
-    status = _repeat_status(manifest, rows, "batch")
-    within = _check_pairs("Solo vs batch", compare_to_reference(rows), manifest.prompt_count)
+    """Check all placements and write the same verdict that the process returns."""
+    repeats = _repeat_status(manifest, rows, "batch")
+    pairs = compare_to_reference(rows)
+    within = _check_pairs("Solo vs batch", pairs, expected)
+    saved = None
+    baseline = 0
     if reference is not None:
-        pairs = compare_runs(reference, rows)
-        baseline = _check_pairs("Saved solo vs current", pairs, len(rows))
-        return status or within or baseline
-    return status or within
+        saved = compare_runs(reference, rows)
+        baseline = _check_pairs("Saved solo vs current", saved, expected + manifest.prompt_count)
+    status = repeats or within or baseline
+    if document is not None:
+        result = {
+            "passed": status == 0,
+            "checks": {
+                "repeats": repeats == 0,
+                "solo_vs_batch": within == 0,
+                "saved_solo_vs_current": None if saved is None else baseline == 0,
+            },
+            "expected_batch_pairs": expected,
+            "solo_vs_batch": [asdict(p) for p in pairs],
+            "saved_solo_vs_current": None if saved is None else [asdict(p) for p in saved],
+            "repeats": [
+                {
+                    "prompt_id": row.prompt_id,
+                    "batch_size": row.batch_size,
+                    "slot": row.slot,
+                    "matches": row.repeat_control.matches if row.repeat_control else None,
+                    "target_matches": row.repeat_control.target_matches
+                    if row.repeat_control
+                    else None,
+                    "trials": manifest.repeat_control,
+                }
+                for row in rows
+            ],
+        }
+        with _staged_outputs([document]) as staged:
+            staged[document].write_text(
+                json.dumps(result, allow_nan=False, indent=2) + "\n", encoding="utf-8"
+            )
+    return status
 
 
 def _cmd_rl_check(args: argparse.Namespace) -> int:

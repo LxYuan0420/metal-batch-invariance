@@ -16,6 +16,7 @@ uv run --frozen --extra metal mbi check --model mlx-community/Qwen2.5-0.5B-Instr
 
 This checks ten prompts alone and at batch eight, then checks a repeat of
 each call. Exit code 3 means an answer, score or repeat failed the check.
+Use `--prompts cases.jsonl` for your own prompts or `--json check.json` for CI.
 [Compare with a saved baseline or use GitHub Actions](docs/how-to/read-a-report.md#check-a-model-in-ci).
 
 ## Try it on a Mac
