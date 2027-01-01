@@ -88,6 +88,33 @@ prints `diagnostic` and temporarily intercepts the selector in its own
 process. Keep the diagnostic out of serving processes. Its timings include
 the hook overhead.
 
+## Check which groups the trained indexer selects
+
+Does the target select the same groups when other requests join?
+This check compares the target alone and alongside 31 short requests.
+It reads five trained tensors from the same layer 3 shard as `--qkv-shard`.
+
+Set `MODEL` to the pinned Qwen4 text snapshot above. Only `config.json`
+and `model-00003-of-00007.safetensors` are needed. Set `METAL` to a
+vLLM-Metal checkout at `e9015f6c` with its test dependencies installed.
+
+```sh
+PYTHONPATH="$METAL" python -m examples.qsa_indexer --model "$MODEL"
+```
+
+The target starts with 2,304 tokens and each neighbor with 64. The example
+checks that the target's prefill selections match, then compares 64 decode
+steps using the engine's paged indexer and a fresh cache for each run.
+The control uses `solo_qmm` for the packed decode projection. Exit code 3
+means the control changed a projection or group selection. Add
+`--require-invariant` to treat native drift as a failure too.
+
+On an M2 Max with MLX 0.32.5, native projections changed on 256/256 steps
+across seeds 2049 to 2052. The selected groups changed on 73/256 steps.
+At step 0 of seed 2049, group 31 replaced group 71. The control matched
+every projection and group selection. These are seeded BF16 hidden states.
+The check stops before attention and does not generate tokens.
+
 ## Reproduce the model cases without a patch
 
 Use a vLLM-Metal checkout at `e9015f6c` with its test dependencies,
