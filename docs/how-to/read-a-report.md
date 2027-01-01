@@ -50,6 +50,46 @@ disagree. The table requires all four answers on the same comparison basis
 with matching prompt checksums and token limits. It omits incomplete targets
 and is unavailable with `--against-solo`.
 
+## Check a model in CI
+
+`mbi check --model "$MODEL"` uses MLX-LM. Use `--backend vllm-metal` in a
+Metal worker environment. The default check uses ten bundled prompts,
+slot zero, batches 1 and 8, up to 16 greedy tokens, and one repeat of each
+full batch. It requires identical token IDs and chosen scores across widths.
+Repeats also compare text, neighbors and available alternatives. A mismatch
+returns 3. Run and input errors return 1 or 2. No file is written by default.
+
+A change that affects both widths equally can pass the within-run check.
+Save a trusted run before upgrading, then use its solo rows as a reference.
+
+```sh
+mbi check --model "$MODEL" --out before.jsonl
+mbi check --model "$MODEL" --reference before.jsonl
+```
+
+The first command preserves the original run even when it detects drift.
+Use the same backend, model identifier, prompt file and sampling settings.
+Keep the model revision pinned separately. To compare a fix with stock,
+add `--ops solo_qmm,unpad` on the second MLX-LM call for affine Q4 models.
+A recording contains model paths and completions. Keep it local unless
+you have checked what it contains.
+
+To run this probe in another repository, use an Apple Silicon runner
+with Python 3.11 or newer and the selected backend installed. This step
+uses the caller's interpreter and model. It does not install dependencies
+or upload files. Pin the action to the reviewed commit for reproducible CI.
+
+```yaml
+- uses: LxYuan0420/metal-batch-invariance/.github/actions/check@main
+  with:
+    python: .venv/bin/python
+    backend: vllm-metal
+    model: mlx-community/Qwen2.5-0.5B-Instruct-4bit
+```
+
+Use `reference` to supply a workspace-relative file. Use `backend: fake`
+with `model: smoke` to verify the wiring on Linux without a GPU.
+
 ## Repeat one prompt with the same neighbors
 
 Use the prompt ID from your report. The following example makes one call

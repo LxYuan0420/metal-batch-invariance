@@ -120,7 +120,7 @@ def run_to_path(
     backend: Backend,
     *,
     prompts_path: Path | PromptCorpus,
-    out: Path,
+    out: Path | None,
     model: str | None,
     quantization: str | None,
     batch_sizes: Sequence[int],
@@ -132,7 +132,7 @@ def run_to_path(
     repeat_control: int = 0,
     bucket_length: int | None = None,
 ) -> tuple[RunManifest, tuple[Generation, ...]]:
-    """Run from a path or reuse a corpus verified before opening the backend."""
+    """Measure the verified corpus. Pass out=None to keep the run in memory."""
     corpus = (
         prompts_path if isinstance(prompts_path, PromptCorpus) else PromptCorpus.read(prompts_path)
     )
@@ -165,7 +165,8 @@ def run_to_path(
     manifest = with_backend_settings(manifest, backend, records)
     if isinstance(backend, VllmMetalBackend):
         manifest = replace(manifest, env=backend.limits.manifest_env(manifest.env))
-    write_run(out, manifest, records)
+    if out is not None:
+        write_run(out, manifest, records)
     return manifest, records
 
 

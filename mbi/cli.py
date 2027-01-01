@@ -67,7 +67,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        use_env = args.command in ("run", "sweep", "bench", "bisect") and invariant.env_requested()
+        use_env = (
+            args.command in ("run", "check", "sweep", "bench", "bisect")
+            and invariant.env_requested()
+        )
         with invariant.use_invariant() if use_env else nullcontext():
             return _dispatch(args)
     except ValueError as exc:
@@ -119,6 +122,29 @@ def _parser() -> argparse.ArgumentParser:
         help="MLX-LM only. Try matmul_tile32 for dense weights or solo_qmm,unpad for quantized.",
     )
     run.add_argument("--report", type=Path, help="also compare against batch size 1 in Markdown")
+    check = sub.add_parser("check", help="check solo answers, batched answers and exact repeats")
+    check.add_argument("--backend", choices=("fake", "mlx-lm", "vllm-metal"), default="mlx-lm")
+    check.add_argument("--model")
+    check.add_argument("--ops", help="apply the same operator selection as mbi run")
+    check.add_argument("--batch-size", type=int, default=8)
+    check.add_argument("--limit", type=int, default=10, help="number of target prompts")
+    check.add_argument("--max-tokens", type=int, default=16)
+    check.add_argument("--reference", type=Path, help="also require the saved solo answers")
+    check.add_argument("--out", type=Path, help="optionally save the run for replay")
+    check.add_argument("--diverge-at", type=int, help="inject a mismatch on the fake backend")
+    check.set_defaults(
+        prompts=None,
+        target=None,
+        slots="0",
+        repeat_control=1,
+        top_logprobs=5,
+        seed=0,
+        quantization=None,
+        max_num_seqs=None,
+        base_url=None,
+        http_mode=None,
+        report=None,
+    )
     experiment = sub.add_parser("ablate", help="compare subsets of invariant operators")
     experiment.add_argument("--backend", choices=("mlx-lm", "vllm-metal"), default="mlx-lm")
     experiment.add_argument("--model", required=True)
@@ -251,7 +277,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _dispatch(args: argparse.Namespace) -> int:
     command = str(args.command)
-    if command == "run":
+    if command in ("run", "check"):
         return _cmd_run(args)
     if command == "ablate":
         report = ablate(
@@ -336,8 +362,11 @@ def _mlx_ops_context(backend: Backend, requested: tuple[str, ...]) -> AbstractCo
 
 def _cmd_run(args: argparse.Namespace) -> int:
     prompts = repo_prompts_path() if args.prompts is None else Path(args.prompts)
-    out = Path(args.out)
-    _check_destinations([prompts], [out] if args.report is None else [out, args.report])
+    check = args.command == "check"
+    inputs = [prompts]
+    if check and args.reference is not None:
+        inputs.append(args.reference)
+    _check_destinations(inputs, [p for p in (args.out, args.report) if p is not None])
     sampling = Sampling(
         max_tokens=int(args.max_tokens),
         top_logprobs=int(args.top_logprobs),
@@ -345,7 +374,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     diverge_at = None if args.diverge_at is None else int(args.diverge_at)
     model = None if args.model is None else resolve_checkpoint(args.backend, args.model)
-    sizes = parse_batch_sizes(str(args.batch_sizes))
+    if check and args.batch_size < 2:
+        raise ValueError("--batch-size must be at least 2")
+    sizes = (1, args.batch_size) if check else parse_batch_sizes(str(args.batch_sizes))
     capacity = args.max_num_seqs
     if args.backend == "vllm-metal":
         largest = max(sizes)
@@ -355,7 +386,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
             raise ValueError(f"batch size {largest} exceeds max_num_seqs={capacity}")
     requested = _requested_ops(args)
     corpus = PromptCorpus.read(prompts)
-    plan_batches(corpus.rows, sizes, args.slots, args.limit, args.repeat_control, args.target)
+    targets, _ = plan_batches(
+        corpus.rows, sizes, args.slots, args.limit, args.repeat_control, args.target
+    )
+    reference = None
+    if check and args.reference is not None:
+        reference = _check_baseline(args.reference, corpus, sampling, args.backend, model)
+        missing = {p.prompt_id for p in targets} - {row.prompt_id for row in reference}
+        if missing:
+            raise ValueError(f"--reference missing solo result for {min(missing)}")
     backend = open_backend(
         args.backend,
         model=model,
@@ -371,7 +410,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         manifest, records = run_to_path(
             backend,
             prompts_path=corpus,
-            out=out,
+            out=args.out,
             model=model,
             quantization=args.quantization,
             batch_sizes=sizes,
@@ -381,10 +420,65 @@ def _cmd_run(args: argparse.Namespace) -> int:
             target_id=args.target,
             repeat_control=args.repeat_control,
         )
-    print(f"wrote {len(records)} generations to {out}")
+    if args.out is not None:
+        print(f"wrote {len(records)} generations to {args.out}")
+    if check:
+        return _check_results(manifest, records, reference)
     if args.report is not None:
         _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})
     return 0
+
+
+def _check_baseline(
+    path: Path, corpus: PromptCorpus, sampling: Sampling, backend: str, model: str | None
+) -> tuple[Generation, ...]:
+    """Reject incomparable recordings before loading model weights."""
+    manifest, rows = read_run(path)
+    if manifest.backend != backend or manifest.model != model:
+        raise ValueError("--reference must use the same backend and model")
+    if manifest.prompts_sha256 != corpus.sha256 or manifest.sampling != sampling:
+        raise ValueError("--reference must use the same prompts and sampling settings")
+    if 1 not in manifest.batch_sizes or _placement_mismatch(manifest, rows) is not None:
+        raise ValueError("--reference requires a complete run with batch size 1")
+    return tuple(row for row in rows if row.batch_size == 1)
+
+
+def _check_pairs(label: str, pairs: tuple[PairMetric, ...], count: int) -> int:
+    """Report both token and chosen-score agreement without displaying prompts."""
+    summary = summarize(pairs)
+    print(
+        f"{label}: {summary.n_identical}/{count} token sequences, "
+        f"{summary.n_identical_scores}/{count} with identical chosen scores."
+    )
+    # Prefer an answer change over a score-only change on an earlier prompt.
+    first = next((p for p in pairs if not p.identical), None)
+    if first is None:
+        first = next((p for p in pairs if not p.scores_identical), None)
+    if first is not None:
+        detail = (
+            f"token index {first.first_divergence}"
+            if not first.identical
+            else "chosen scores differ or are missing"
+        )
+        print(
+            f"{label} mismatch for {json.dumps(first.prompt_id)}, "
+            f"batch {first.batch_size_cand}, slot {first.slot}: {detail}.",
+            file=sys.stderr,
+        )
+    return _agreement_status(summary, count, require_scores=True)
+
+
+def _check_results(
+    manifest: RunManifest, rows: tuple[Generation, ...], reference: tuple[Generation, ...] | None
+) -> int:
+    """Require stable repeats and original answers even when both current widths drift."""
+    status = _repeat_status(manifest, rows, "batch")
+    within = _check_pairs("Solo vs batch", compare_to_reference(rows), manifest.prompt_count)
+    if reference is not None:
+        pairs = compare_runs(reference, rows)
+        baseline = _check_pairs("Saved solo vs current", pairs, len(rows))
+        return status or within or baseline
+    return status or within
 
 
 def _cmd_rl_check(args: argparse.Namespace) -> int:
