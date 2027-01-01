@@ -21,6 +21,8 @@ from mbi.types import Completion
     [
         ("mlx-lm", "qmm,missing", "unknown operator 'missing'"),
         ("vllm-metal", "unpad", "no VLLM-METAL"),
+        ("vllm-metal", "solo_paged,paged_decode", "choose one attention"),
+        ("vllm-metal", "solo_qmm,qmm", "choose one projection"),
         ("vllm-metal", "matmul_tile32", "no VLLM-METAL"),
         ("vllm-metal", "paged_decode,missing", "unknown operator 'missing'"),
         ("mlx-lm", "qmm,qmm", "duplicate"),

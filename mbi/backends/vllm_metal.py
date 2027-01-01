@@ -97,6 +97,8 @@ class VllmMetalBackend:
     """Load vllm.LLM when preparing a sweep or generating directly.
 
     Prefix caching is requested off so a shared prefix does not change the kernel.
+    worker_ops selects replacements only while invariant mode is active.
+    This lets a paired benchmark open an unmodified stock engine as its control.
     """
 
     name = "vllm-metal"
@@ -213,7 +215,7 @@ class VllmMetalBackend:
                 self.model,
                 max_num_seqs=self.max_num_seqs,
                 legacy_qmm=self._legacy_qmm,
-                worker_ops=self._worker_ops,
+                worker_ops=self._worker_ops if invariant.is_enabled() else (),
                 enable_prefix_caching=False,
                 **limits,
             )

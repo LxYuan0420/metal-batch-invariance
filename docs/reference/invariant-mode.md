@@ -71,12 +71,42 @@ which disable drafting on this Metal backend.
 At startup, look for one line per confirmed operation on stderr, such as
 `Enabled vllm_metal.qmm_tile32` and `Enabled vllm_metal.paged_decode`.
 The run records these names in `invariant.swapped_ops`. Workers must agree.
-The packed projection always uses 32 rows, including for solo generation.
+The default packed projection uses 32 rows, including for solo generation.
 [Replay](cli.md) restores 16 rows for older `vllm_metal.qmm` recordings.
 The two schedules have distinct sweep identities.
 An unsupported model stops the run unless `MBI_ALLOW_UNSUPPORTED=1` is
 set. That override runs the unsupported model with stock operations and a
 warning. It cannot enable unsupported devices or cache layouts.
+
+### Compare with the original solo worker
+
+For an uncompressed, affine Q4 checkpoint, try the following with
+`VLLM_BATCH_INVARIANT` unset. This preserves the native reduction for each
+request at the cost of extra kernel launches.
+
+```sh
+mbi run --backend vllm-metal --model "$MODEL" --batch-sizes 1 \
+  --slots 0 --limit 10 --max-tokens 16 --out runs/original.jsonl
+mbi run --backend vllm-metal --model "$MODEL" --batch-sizes 1,8 \
+  --slots 0 --limit 10 --max-tokens 16 --ops solo_qmm,solo_paged --out runs/packed.jsonl
+mbi compare runs/original.jsonl runs/packed.jsonl --require-identical-scores \
+  --report runs/packed.md
+```
+
+`solo_qmm` projects packed prompt segments at their own widths and uses
+one-row reductions for decode and the selective vocabulary readout.
+`solo_paged` shares KV writes, then calls the native attention read once per
+request with its own context length. Both options also work with `mbi ablate`
+and `mbi perf --compare`. Measure both schedules on your model. A changed
+prefill chunk boundary can still change projection widths. Use ordinary
+greedy requests without speculative verification or prefix caching.
+
+On one M2 Max, Qwen2.5-0.5B-Instruct-4bit with MLX 0.32.5 and Metal
+source `e9015f6c` matched stock solo tokens and scores for 100/100 prompts
+at both batch 1 and 32 (slot 0, 64 greedy tokens). Stock batch 32 matched
+79/100 token sequences. In seven paired runs with two warmups the median
+time ratio was 1.05 at batch 1 and 1.56 at batch 32. Use this schedule as
+a correctness reference when testing faster kernels.
 
 To test worker startup and generation with the same local model, run
 `MBI_VLLM_SMOKE_MODEL="$MODEL" pytest -m metal tests/test_vllm_metal_patch.py`.

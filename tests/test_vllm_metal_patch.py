@@ -31,6 +31,7 @@ from support_examples import Model
         (("qmm", "paged_decode"), [16, 16], {"mbi_legacy_qmm": True}),
         (("qmm_tile32",), [32], {"mbi_ops": ["qmm"]}),
         (("paged_decode",), None, {"mbi_ops": ["paged_decode"]}),
+        (("solo_qmm", "solo_paged"), None, {"mbi_ops": ["solo_paged", "solo_qmm"]}),
     ],
 )
 def test_scoped_worker_restores_hidden_projection(
@@ -57,7 +58,7 @@ def test_scoped_worker_restores_hidden_projection(
         def named_modules(self) -> list[tuple[str, Any]]:
             return [("", self), ("attn", owner), ("attn.k_proj", owner["k_proj"])]
 
-    decode = "paged_decode" in operations
+    decode = "paged_decode" in operations or "solo_paged" in operations
     original = Linear() if "matmul" in operations else QuantizedLinear()
     owner: dict[str, Any] = {"k_proj": original}
     model = Llama()
@@ -111,6 +112,9 @@ def test_scoped_worker_restores_hidden_projection(
         quantized_matmul=capture,
     )
     modules = {"mlx.nn": nn, "mlx.core": mx}
+    if "solo_qmm" in operations:
+        for module, value in modules.items():
+            monkeypatch.setitem(sys.modules, module, value)
     monkeypatch.setattr(quantized, "import_module", modules.__getitem__)
     monkeypatch.setattr(ops, "import_module", modules.__getitem__)
     monkeypatch.setitem(sys.modules, "vllm_metal.v1.worker", SimpleNamespace(MetalWorker=Base))

@@ -224,7 +224,7 @@ def test_run_ops_rejects_incompatible_modes_before_loading(
     run = tmp_path / "run.jsonl"
     args = ["run", "--ops", "solo_qmm,unpad", "--out", str(run)]
     assert main([*args, "--backend", "vllm-metal"]) == 2
-    assert "--backend mlx-lm" in capsys.readouterr().err
+    assert "unpad has no VLLM-METAL replacement" in capsys.readouterr().err
     monkeypatch.setenv("VLLM_BATCH_INVARIANT", "1")
     assert main([*args, "--backend", "mlx-lm"]) == 2
     assert "unset VLLM_BATCH_INVARIANT" in capsys.readouterr().err

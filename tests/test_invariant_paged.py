@@ -224,3 +224,72 @@ def test_unsupported_cache_or_score_contract(ops: ModuleType, index: int, value:
     changed[index] = value
     with pytest.raises(ValueError, match="invariant paged decode"), paged.paged_scope():
         ops.paged_attention_primitive(*changed, **options)
+
+
+def test_solo_paged_keeps_mixed_requests_and_rebuilds_routing(
+    ops: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args, options = _batch(1, 4, 2, decode=1)
+    options["gqa_length_plan"] = object()
+    options["nax_batch"] = object()
+    ctx = SimpleNamespace(cu_seqlens=[0, 1, 5, 7], context_lens=[5, 8, 6])
+    monkeypatch.setattr(paged, "_context", lambda: ctx)
+    native = ops.paged_attention_primitive
+    query = args[0]
+    query[:, 0, 0] = np.arange(len(query))
+    with paged.paged_scope(solo=True):
+        output = ops.paged_attention_primitive(*args, **options)
+    np.testing.assert_array_equal(output, query + 1)
+    assert native.call_count == 3
+    for i, call in enumerate(native.call_args_list):
+        width = (1, 4, 2)[i]
+        assert call.args[1] is args[1] and call.args[2] is args[2]
+        np.testing.assert_array_equal(call.args[6], [[i]])
+        np.testing.assert_array_equal(call.args[7], [ctx.context_lens[i]])
+        np.testing.assert_array_equal(call.args[8], [0, width])
+        assert call.args[10] == ctx.context_lens[i]
+        assert call.kwargs == dict(
+            num_decode_requests=int(i == 0),
+            num_decode_tokens=int(i == 0),
+            max_decode_context_len=5 if i == 0 else 0,
+        )
+    assert ops.paged_attention_primitive is native
+    ctx.cu_seqlens[-1] -= 1
+    with paged.paged_scope(solo=True), pytest.raises(ValueError, match="request boundaries"):
+        ops.paged_attention_primitive(*args, **options)
+    assert native.call_count == 3
+
+
+def test_solo_preserves_singleton_and_replans_legacy_prefill(
+    ops: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    native = ops.paged_attention_primitive
+    args, options = _batch(4, decode=0)
+    options.update(nax_split_hint=1, gqa_disabled=True)
+    monkeypatch.setattr(
+        paged, "_context", lambda: SimpleNamespace(context_lens=[8], cu_seqlens=[0, 4])
+    )
+    with paged.paged_scope(solo=True), pytest.raises(ValueError, match="one token"):
+        ops.paged_attention_primitive(*args, **{**options, "window_seqlen_q": 2})
+    with paged.paged_scope(solo=True):
+        ops.paged_attention_primitive(*args, **options)
+    native.assert_called_once_with(*args, **options)
+    native.reset_mock()
+
+    args, options = _batch(1, 4, decode=1)
+    options.update(gqa_disabled=True, nax_split_hint=1, nax_prefill_split_hint=1)
+    ctx = SimpleNamespace(cu_seqlens=[0, 1, 5], context_lens=[5, 8])
+    monkeypatch.setattr(paged, "_context", lambda: ctx)
+    nax = SimpleNamespace(
+        nax_tile_work=Mock(return_value="tiles"), nax_split_hint=Mock(return_value=0)
+    )
+    monkeypatch.setitem(sys.modules, "vllm_metal.attention.nax_split", nax)
+    with paged.paged_scope(solo=True):
+        ops.paged_attention_primitive(*args, **options)
+    decode, prefill = native.call_args_list
+    assert decode.kwargs["gqa_disabled"] is prefill.kwargs["gqa_disabled"] is True
+    assert "nax_split_hint" not in decode.kwargs
+    assert prefill.kwargs["nax_split_hint"] == 0
+    assert "nax_prefill_split_hint" not in prefill.kwargs
+    nax.nax_tile_work.assert_called_once_with([0, 4], [8])
+    nax.nax_split_hint.assert_called_once_with("tiles", 64)

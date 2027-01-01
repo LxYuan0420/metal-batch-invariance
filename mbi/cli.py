@@ -119,7 +119,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, required=True)
     run.add_argument(
         "--ops",
-        help="MLX-LM only. Try matmul_tile32 for dense weights or solo_qmm,unpad for quantized.",
+        help="Try solo_qmm,unpad on MLX-LM or solo_qmm,solo_paged on vLLM-Metal.",
     )
     run.add_argument("--report", type=Path, help="also compare against batch size 1 in Markdown")
     check = sub.add_parser("check", help="check solo answers, batched answers and exact repeats")
@@ -153,7 +153,8 @@ def _parser() -> argparse.ArgumentParser:
         default="all",
         help=(
             "all (default swaps) or a list of qmm, matmul, paged_decode (vllm-metal), "
-            "moe (MLX-LM Qwen3 MoE), matmul_tile32 or solo_qmm,unpad (MLX-LM, explicit only)"
+            "moe (MLX-LM Qwen3 MoE), matmul_tile32 (MLX-LM), solo_qmm, "
+            "unpad (MLX-LM) or solo_paged (vllm-metal)"
         ),
     )
     experiment.add_argument("--prompts", type=Path, default=repo_prompts_path())
@@ -226,7 +227,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     perf.add_argument(
         "--ops",
-        help="time selected MLX-LM operations (e.g. solo_qmm,unpad) alone or with --compare",
+        help="time selected operations (e.g. solo_qmm,solo_paged on vLLM-Metal)",
     )
     perf.add_argument(
         "--out", type=Path, required=True, help="JSON summaries and raw paired trials"
@@ -347,11 +348,11 @@ def _dispatch(args: argparse.Namespace) -> int:
 def _requested_ops(args: argparse.Namespace) -> tuple[str, ...] | None:
     if args.ops is None:
         return None
-    if args.backend != "mlx-lm":
-        raise ValueError(f"{args.command} --ops requires --backend mlx-lm")
+    if args.backend not in ("mlx-lm", "vllm-metal"):
+        raise ValueError(f"{args.command} --ops requires --backend mlx-lm or vllm-metal")
     if invariant.is_enabled() or invariant.env_requested():
         raise ValueError("--ops requires stock sampling, unset VLLM_BATCH_INVARIANT")
-    return parse_ops(args.ops)
+    return parse_ops(args.ops, backend=args.backend)
 
 
 def _mlx_ops_context(backend: Backend, requested: tuple[str, ...]) -> AbstractContextManager[None]:
@@ -402,11 +403,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
         max_num_seqs=capacity,
         base_url=args.base_url,
         http_mode=args.http_mode,
+        worker_ops=requested or () if args.backend == "vllm-metal" else (),
     )
     with ExitStack() as stack:
         stack.callback(backend.close)
         if requested is not None:
-            stack.enter_context(_mlx_ops_context(backend, requested))
+            if args.backend == "vllm-metal":
+                stack.enter_context(invariant.use_invariant())
+            else:
+                stack.enter_context(_mlx_ops_context(backend, requested))
         manifest, records = run_to_path(
             backend,
             prompts_path=corpus,
@@ -521,10 +526,16 @@ def _cmd_perf(args: argparse.Namespace) -> int:
     sampling = Sampling(max_tokens=args.max_tokens)
     capacity = max(DEFAULT_MAX_NUM_SEQS, max(sizes)) if args.backend == "vllm-metal" else None
     with closing(
-        open_backend(args.backend, model=args.model, diverge_at=None, max_num_seqs=capacity)
+        open_backend(
+            args.backend,
+            model=args.model,
+            diverge_at=None,
+            max_num_seqs=capacity,
+            worker_ops=requested or () if args.backend == "vllm-metal" else (),
+        )
     ) as backend:
         activate = invariant.use_invariant
-        if requested is not None:
+        if requested is not None and args.backend == "mlx-lm":
             activate = partial(_mlx_ops_context, backend, requested)
         run = run_perf(
             backend,

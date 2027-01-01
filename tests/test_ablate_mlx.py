@@ -4,6 +4,7 @@ import importlib
 import json
 import shutil
 from contextlib import closing
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,8 @@ def _qwen35() -> tuple[Any, dict[str, Any]]:
         linear_value_head_dim=128,
         tie_word_embeddings=True,
     )
+    # A random first-token EOS would leave the ablation without a comparison.
+    mx.random.seed(0)
     model = qwen.Model(qwen.ModelArgs("qwen3_5", config))
     model.eval()
     model.set_dtype(mx.bfloat16)
@@ -263,6 +266,21 @@ def test_solo_qmm_keeps_each_native_projection_width(bits: int) -> None:
 
     def words(x: Any) -> np.ndarray:
         return np.asarray(output_bits(mx, x))
+
+    # A packed worker can project every token or just the final token per request.
+    packed = mx.random.normal((1, sum(lengths), 256), key=mx.random.key(9), dtype=mx.bfloat16)
+    offsets = [0, 17, 48, 70]
+    for x in (packed, packed[:, [16, 47, 69]]):
+        boundaries = offsets if x.shape[1] == sum(lengths) else [0, 1, 2, 3]
+        expected = mx.concatenate(
+            [projection(x[:, start:end]) for start, end in pairwise(boundaries)], axis=1
+        )
+        np.testing.assert_array_equal(
+            words(schedule.packed(projection, x, offsets)), words(expected)
+        )
+    for invalid in (offsets[:-1], [1, 70], [0, 0, 70], [0, 17, 48, 70, 80]):
+        with pytest.raises(ValueError, match="request boundaries"):
+            schedule.packed(projection, packed, invalid)
 
     # Chunk 1 fills the grid, chunk 2 has a different valid tail per row.
     for offset, width in ((0, 16), (16, 15)):
