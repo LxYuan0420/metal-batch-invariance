@@ -5,6 +5,7 @@ import json
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,16 +27,36 @@ def test_digest_preserves_signed_zero_and_logical_word_order() -> None:
 
 def test_compare_chip_capture_versions(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     new = read_json(_REFERENCE)
-    canonical = [r for r in new["probes"] if r["op"] == "paged_decode.canonical"]
-    old = {**new, "schema_version": 1, "probes": [r for r in new["probes"] if r not in canonical]}
+    v2_data: dict[str, Any] = {
+        **new,
+        "schema_version": 2,
+        "probes": [r for r in new["probes"] if not r["op"].startswith("q4.")],
+    }
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(json.dumps(v2_data))
+    main(["--compare", str(_REFERENCE), str(legacy)])
+    assert "q4.solo_qmm missing in B (v2)" in " ".join(capsys.readouterr().out.split())
+    with pytest.raises(ValueError, match=r"q4\.stock requires slots"):
+        probes({**v2_data, "schema_version": 3})
+    for row in new["probes"]:
+        if row["op"] == "q4.solo_qmm":
+            row["input_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="native solo reference"):
+        probes(new)
+
+    canonical = [r for r in v2_data["probes"] if r["op"] == "paged_decode.canonical"]
+    old = {
+        **v2_data,
+        "schema_version": 1,
+        "probes": [r for r in v2_data["probes"] if r not in canonical],
+    }
     with pytest.raises(ValueError, match="canonical requires slots"):
         probes({**old, "schema_version": 2})
     with pytest.raises(ValueError, match="unexpected operator"):
-        probes({**new, "schema_version": 1})
+        probes({**v2_data, "schema_version": 1})
 
-    v1, v2 = tmp_path / "v1.json", tmp_path / "v2.json"
+    v1, v2 = tmp_path / "v1.json", legacy
     v1.write_text(json.dumps(old))
-    v2.write_text(json.dumps(new))
     for left, right, missing in ((v1, v2, "A"), (v2, v1, "B")):
         main(["--compare", str(left), str(right)])
         output = " ".join(capsys.readouterr().out.split())
@@ -48,7 +69,7 @@ def test_compare_chip_capture_versions(tmp_path: Path, capsys: pytest.CaptureFix
     for row in canonical:
         row["input_sha256"] = "c" * 64
     with pytest.raises(ValueError, match="input digests differ"):
-        probes(new)
+        probes(v2_data)
 
 
 def test_same_solo_can_mask_a_different_batched_row(
@@ -141,10 +162,10 @@ def test_capture_compares_the_same_probe_in_each_slot(tmp_path: Path) -> None:
     main(["--out", str(out), "--timings"])
     assert out.read_bytes() == recorded
     capture = json.loads(recorded)
-    assert capture["schema_version"] == 2
+    assert capture["schema_version"] == 3
     reference = probes(read_json(_REFERENCE))
     for op, probe in probes(capture).items():
         baseline = "paged_decode.fixed" if op == "paged_decode.canonical" else op
         assert probe.inputs == reference[baseline].inputs
-        if op != "dense.stock":
+        if op not in ("dense.stock", "q4.stock"):
             assert probe.changed == (0, 0, 0)
