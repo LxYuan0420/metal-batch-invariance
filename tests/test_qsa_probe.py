@@ -76,6 +76,52 @@ def test_prefill_keeps_its_own_solo_schedule() -> None:
 def test_qsa_rejects_invalid_arguments_before_loading_engine(tmp_path: Path) -> None:
     assert main(["qsa", "--out", str(tmp_path)]) == 2
     assert main(["qsa", "--timing-pairs", "-1"]) == 2
+    path = tmp_path / "shard.safetensors"
+    assert main(["qsa", "--qkv-shard", str(path)]) == 2
+    path.write_bytes(b"keep")
+    assert main(["qsa", "--qkv-shard", str(path), "--out", str(path)]) == 2
+    assert path.read_bytes() == b"keep"
+
+
+@pytest.mark.metal
+def test_qwen4_shard_uses_first_half_of_each_query_head(tmp_path: Path) -> None:
+    available, reason = metal_status()
+    if not available:
+        pytest.skip(reason)
+    pytest.importorskip("safetensors")
+    pytest.importorskip("torch")
+    mx = import_module("mlx.core")
+    path = tmp_path / "layer.safetensors"
+    path.write_bytes(b"broken")
+    with pytest.raises(ValueError, match="invalid --qkv-shard"):
+        probe._projected_inputs(mx, path)
+
+    prefix = "model.layers.3.self_attn."
+    weights = {}
+    for name, heads in (("q", probe.HEADS), ("k", probe.KV_HEADS), ("v", probe.KV_HEADS)):
+        channels = heads * probe.WIDTH * (2 if name == "q" else 1)
+        linear = prefix + name + "_proj."
+        weights[linear + "weight"] = mx.zeros((channels, 256), mx.uint32)
+        weights[linear + "scales"] = mx.ones((channels, 32), mx.bfloat16)
+        weights[linear + "biases"] = mx.ones((channels, 32), mx.bfloat16)
+        if name != "v":
+            weights[prefix + name + "_norm.weight"] = mx.ones((probe.WIDTH,), mx.bfloat16)
+    # Negate only the per-head gate channels. The query must not change.
+    mx.save_safetensors(str(path), weights)
+    baseline = probe._projected_inputs(mx, path)
+    key = prefix + "q_proj.biases"
+    biases = weights[key].reshape(probe.HEADS, 2, probe.WIDTH, -1)
+    biases[:, 1] = -biases[:, 1]
+    weights[key] = biases.reshape(weights[key].shape)
+    mx.save_safetensors(str(path), weights)
+    changed = probe._projected_inputs(mx, path)
+    assert changed.weights_sha256 != baseline.weights_sha256
+    np.testing.assert_array_equal(baseline.queries, changed.queries)
+    assert np.any(baseline.queries != 0)
+    del weights[key]
+    mx.save_safetensors(str(path), weights)
+    with pytest.raises(ValueError, match=r"q_proj\.biases"):
+        probe._projected_inputs(mx, path)
 
 
 def test_strict_probe_detects_signed_zero_in_neighbor_only(

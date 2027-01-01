@@ -222,28 +222,110 @@ def _direct(
     return direct_result
 
 
-def _measure(
-    mx: Any, qsa: Any, dtype: Any, timing_pairs: int, explicit: bool
-) -> list[dict[str, Any]]:
-    """Measure the same rounded query, selected tokens and KV pages in every layout."""
+@dataclass(frozen=True)
+class _Inputs:
+    queries: np.ndarray
+    keys: np.ndarray
+    values: np.ndarray
+    weights_sha256: str | None = None
+
+
+def _random_inputs() -> _Inputs:
+    """Keep the original mixed layout and both caches on their archived RNG stream."""
     rng = np.random.default_rng(SEED)
-    # Keep the original mixed layout and both caches on their archived RNG stream.
     original = len(CASES["mixed"])
     queries = rng.standard_normal((original, HEADS, WIDTH), dtype=np.float32)
+    shape = (len(TABLES), END, KV_HEADS, WIDTH)
+    keys = rng.standard_normal(shape, dtype=np.float32)
+    values = rng.standard_normal(shape, dtype=np.float32)
+    extra = max(map(len, CASES.values())) - original
+    more = rng.standard_normal((extra, HEADS, WIDTH), dtype=np.float32)
+    return _Inputs(np.concatenate((queries, more)), keys, values)
+
+
+def _projected_inputs(mx: Any, path: Path) -> _Inputs:
+    """First QSA layer in the MLX-LM Qwen4-35B-A3B affine 4-bit text checkpoint."""
+    safetensors = import_module("safetensors")
+    digest = hashlib.sha256()
+    hidden_width, group = 2048, 64
+    prefix = "model.layers.3.self_attn."
+    rng = np.random.default_rng(SEED)
+    hidden = mx.array(
+        rng.standard_normal((len(TABLES), END, hidden_width), dtype=np.float32), mx.bfloat16
+    )
+
+    # Read just the requested tensors. A single shard also holds several GB of experts.
+    try:
+        reader = safetensors.safe_open(str(path), framework="pt")
+    except safetensors.SafetensorError as exc:
+        raise ValueError(f"invalid --qkv-shard: {exc}") from exc
+    with reader as shard:
+        names = set(shard.keys())
+
+        def tensor(suffix: str, shape: tuple[int, ...], dtype: Any) -> Any:
+            key = prefix + suffix
+            if key not in names or tuple(shard.get_slice(key).get_shape()) != shape:
+                raise ValueError(f"expected {key} with shape {shape} in the Q4 text shard")
+            value = mx.array(shard.get_tensor(key))
+            if value.dtype != dtype:
+                raise ValueError(f"expected {key} to have dtype {dtype}")
+            digest.update(key.encode())
+            digest.update(np.asarray(value.view(mx.uint8)).tobytes())
+            return value
+
+        def project(name: str, x: Any, heads: int) -> Any:
+            channels = heads * WIDTH * (2 if name == "q" else 1)
+            shape = (channels, hidden_width // group)
+            y = mx.quantized_matmul(
+                x,
+                tensor(name + "_proj.weight", (channels, hidden_width // 8), mx.uint32),
+                tensor(name + "_proj.scales", shape, mx.bfloat16),
+                tensor(name + "_proj.biases", shape, mx.bfloat16),
+                group_size=group,
+                bits=4,
+                mode="affine",
+                transpose=True,
+            ).reshape(*x.shape[:-1], heads, -1)
+            if name == "v":
+                return y
+            # The second half of each query head gates the output after attention.
+            # MLX-LM text exports store the folded (1 + weight) normalization scale.
+            return mx.fast.rms_norm(
+                y[..., :WIDTH], tensor(name + "_norm.weight", (WIDTH,), mx.bfloat16), 1e-6
+            )
+
+        query = project("q", hidden, HEADS)
+        keys = project("k", hidden, KV_HEADS)
+        values = project("v", hidden, KV_HEADS)
+        arrays = [np.asarray(t.astype(mx.float32)) for t in (query, keys, values)]
+    if not all(np.isfinite(a).all() for a in arrays):
+        raise ValueError("nonfinite Qwen4 projections")
+    return _Inputs(*arrays, weights_sha256=digest.hexdigest())
+
+
+def _measure(
+    mx: Any,
+    qsa: Any,
+    dtype: Any,
+    timing_pairs: int,
+    explicit: bool,
+    fixture: _Inputs | None = None,
+) -> list[dict[str, Any]]:
+    """Measure the same rounded query, selected tokens and KV pages in every layout."""
+    fixture = fixture or _random_inputs()
     tables = mx.array(TABLES)
 
-    def cache() -> tuple[Any, np.ndarray]:
-        logical = rng.standard_normal((len(TABLES), END, KV_HEADS, WIDTH), dtype=np.float32)
+    def cache(logical: np.ndarray) -> tuple[Any, np.ndarray]:
         target = np.asarray(mx.array(logical[0], dtype).astype(mx.float32))
         return mx.array(_paged(logical), dtype), target
 
-    keys, target_keys = cache()
-    values, target_values = cache()
-    extra = max(map(len, CASES.values())) - original
-    more = rng.standard_normal((extra, HEADS, WIDTH), dtype=np.float32)
-    queries = mx.array(np.concatenate((queries, more)), dtype)
+    keys, target_keys = cache(fixture.keys)
+    values, target_values = cache(fixture.values)
+    queries = mx.array(fixture.queries, dtype)
+    trained = fixture.weights_sha256 is not None
+    target_query = queries[0, END - 1] if trained else queries[0]
     oracle = reference_row(
-        np.asarray(queries[0].astype(mx.float32)),
+        np.asarray(target_query.astype(mx.float32)),
         target_keys,
         target_values,
         _groups(END),
@@ -256,8 +338,11 @@ def _measure(
     for name, rows in CASES.items():
         slot = rows.index(_TARGET)
         requests, ends = np.asarray(rows, dtype=np.int32).T.copy()
-        order = np.insert(np.arange(1, len(ends), dtype=np.int32), slot, 0)
-        batch = queries[mx.array(order)]
+        if trained:
+            batch = queries[mx.array(requests), mx.array(ends - 1)]
+        else:
+            order = np.insert(np.arange(1, len(ends), dtype=np.int32), slot, 0)
+            batch = queries[mx.array(order)]
         selected = mx.array(np.stack([_groups(int(end)) for end in ends]))
 
         select, groups = split_selector(qsa, batch, keys, selected, GROUP)
@@ -346,8 +431,8 @@ def _measure(
     return measurements
 
 
-def measure(*, timing_pairs: int = 0) -> dict[str, Any]:
-    """Run without a model, tokenizer, vLLM server or changes to worker dispatch."""
+def measure(*, timing_pairs: int = 0, qkv_shard: Path | None = None) -> dict[str, Any]:
+    """Run the operator without starting a model server."""
     if timing_pairs < 0:
         raise ValueError("timing pairs must be nonnegative")
     mx = import_module("mlx.core")
@@ -362,7 +447,9 @@ def measure(*, timing_pairs: int = 0) -> dict[str, Any]:
         "attention": qsa._SPARSE_ATTENTION_SOURCE.encode(),
         "reduce": qsa._REDUCE_SOURCE.encode(),
     }
+    inputs = _projected_inputs(mx, qkv_shard) if qkv_shard else _random_inputs()
     return {
+        **({"qkv_weights_sha256": inputs.weights_sha256} if qkv_shard else {}),
         "platform": platform.platform(),
         "runtime": asdict(collect_runtime(mx.device_info(mx.gpu))),
         "source_sha256": {key: hashlib.sha256(data).hexdigest() for key, data in sources.items()},
@@ -371,7 +458,7 @@ def measure(*, timing_pairs: int = 0) -> dict[str, Any]:
         "context": END,
         "timing_pairs": timing_pairs,
         "results": {
-            name: _measure(mx, qsa, getattr(mx, name), timing_pairs, explicit)
+            name: _measure(mx, qsa, getattr(mx, name), timing_pairs, explicit, inputs)
             for name in ("float16", "bfloat16")
         },
     }
@@ -398,9 +485,13 @@ def _first_change(schedule: str, changes: list[int]) -> str:
     return ""
 
 
-def check(*, out: Path | None, timing_pairs: int, require_invariant: bool) -> int:
+def check(
+    *, out: Path | None, timing_pairs: int, require_invariant: bool, qkv_shard: Path | None = None
+) -> int:
     """Print matching rows, optionally retaining measurements for CI."""
-    report = measure(timing_pairs=timing_pairs)
+    report = measure(timing_pairs=timing_pairs, qkv_shard=qkv_shard)
+    if qkv_shard:
+        print("Qwen4 layer 3 projections with seeded inputs and fixed groups")
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")

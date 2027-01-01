@@ -43,3 +43,48 @@
 +        output = self.attend(
              queries[0].transpose(1, 0, 2).astype(kv_cache.dtype),
              new_k,
+--- /dev/null
++++ b/tests/attention/test_qsa_batch_invariance.py
+@@ -0,0 +1,42 @@
++# SPDX-License-Identifier: Apache-2.0
++"""A packed QSA row must keep its bits under the same split plan."""
++
++import mlx.core as mx
++import numpy as np
++import pytest
++
++from vllm_metal.attention.impls.qsa import _select_splits, paged_qsa_attention
++
++
++@pytest.mark.parametrize("dtype", [mx.float16, mx.bfloat16])
++def test_packed_qsa_matches_solo_with_same_splits(dtype: mx.Dtype) -> None:
++    # Two threadgroups per row. The 32-row launch normally skips Split-KV.
++    rows, length, groups = 32, 256, 64
++    q = mx.random.normal((rows, 16, 256), key=mx.random.key(1)).astype(dtype)
++    k = mx.random.normal((1, length, 2, 256), key=mx.random.key(2)).astype(dtype)
++    v = mx.random.normal(k.shape, key=mx.random.key(3)).astype(dtype)
++    selected = mx.tile(mx.arange(groups, dtype=mx.int32), (rows, 1))
++    splits = _select_splits((length,), 2, groups, 4, 16)
++    assert splits > 1
++
++    def attend(queries: mx.array, **kwargs: int) -> np.ndarray:
++        n = queries.shape[0]
++        ends = np.full(n, length, dtype=np.int32)
++        out = paged_qsa_attention(
++            queries,
++            k,
++            v,
++            mx.zeros((1, 1), mx.int32),
++            mx.zeros((n,), mx.int32),
++            selected[:n],
++            mx.array(ends),
++            scale=1 / 16,
++            group_size=4,
++            host_query_ends=ends,
++            **kwargs,
++        )
++        return np.asarray(out.view(mx.uint16))
++
++    packed = attend(q, num_splits=splits)
++    for i in (0, rows // 2, rows - 1):
++        np.testing.assert_array_equal(packed[i], attend(q[i : i + 1])[0])
