@@ -59,6 +59,39 @@ full batch. It requires identical token IDs and chosen scores across widths.
 Repeats also compare text, neighbors and available alternatives. A mismatch
 returns 3. Run and input errors return 1 or 2. No file is written by default.
 
+To reproduce a failure for one prompt, keep the rest of the file as
+neighbors. For example, save these two lines in `cases.jsonl`.
+
+```jsonl
+{"index":0,"prompt_id":"total","category":"short","text":"Calculate 12 + 8 * 2."}
+{"index":1,"prompt_id":"capital","category":"short","text":"What is the capital of Peru?"}
+```
+
+```sh
+mbi check --model "$MODEL" --prompts cases.jsonl --target capital \
+  --batch-sizes 2,8 --slots 0,mid,last --repeat-control 2 --json check.json
+```
+
+Solo is automatic. The middle and last seats coincide at width two, so
+this checks five distinct batched placements. Two additional repeats
+per placement, including solo, bring the total to 18 generation calls.
+Use `--limit` instead of `--target` to check the first N prompts.
+
+On an M2 Max with Qwen2.5-0.5B-Instruct-4bit, MLX 0.32.5 and MLX-LM
+0.32.2, all five placements produced identical tokens. All five changed
+chosen scores, so the command returned 3. To try the same comparison,
+add `--out stock.jsonl` to the command above. Then replace that option
+with `--reference stock.jsonl --ops solo_qmm,unpad` and choose a new
+JSON path. In this example the second run matched all six saved-solo
+comparisons, including the current solo answer.
+
+The JSON contains `passed`, separate verdicts under `checks`, pair metrics
+and repeat counts. The saved-solo verdict is null without a reference.
+A repeat can change a neighbor while the target still matches. Compare
+`matches` with `target_matches` to tell them apart. The file includes prompt
+IDs but omits prompt text and completions. It is written on exit 0 or 3.
+Use the exit code to detect errors before reading a result from a prior run.
+
 A change that affects both widths equally can pass the within-run check.
 Save a trusted run before upgrading, then use its solo rows as a reference.
 

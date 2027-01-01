@@ -1,5 +1,6 @@
 """End-to-end regression gates without a model or network."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -51,3 +52,74 @@ def test_saved_solo_catches_shared_drift(
 
 def test_check_rejects_self_comparison() -> None:
     assert main([*_CHECK, "--batch-size", "1"]) == 2
+
+
+def test_check_custom_target_matrix_and_verdict(tmp_path: Path) -> None:
+    prompts = tmp_path / "cases.jsonl"
+    prompts.write_text(
+        "".join(
+            json.dumps(dict(index=i, category="short", prompt_id=name, text=f"private query {i}"))
+            + "\n"
+            for i, name in enumerate(("neighbor", "case"))
+        )
+    )
+    run = tmp_path / "ref.jsonl"
+    report = tmp_path / "ci" / "check.json"
+    cmd = [*_CHECK, "--prompts", str(prompts), "--target", "case", "--json", str(report)]
+    assert main([*cmd, "--out", str(run)]) == 0
+    assert json.loads(report.read_text())["passed"]
+    grid = [
+        *cmd,
+        "--reference",
+        str(run),
+        "--batch-sizes",
+        "2,4",
+        "--slots",
+        "0,mid,last",
+        "--repeat-control",
+        "3",
+    ]
+    assert main(grid) == 0
+    data = json.loads(report.read_text())
+    assert data["passed"] and data["expected_batch_pairs"] == 5
+    assert len(data["saved_solo_vs_current"]) == 6
+    assert {(p["batch_size_cand"], p["slot"]) for p in data["solo_vs_batch"]} == {
+        (2, 0),
+        (2, 1),
+        (4, 0),
+        (4, 2),
+        (4, 3),
+    }
+    assert len(data["repeats"]) == 6
+    assert all(
+        r["matches"] == r["trials"] == 3 and r["prompt_id"] == "case" for r in data["repeats"]
+    )
+    assert main([*grid, "--diverge-at", "2"]) == 3
+    failed = json.loads(report.read_text())
+    assert not failed["passed"]
+    assert failed["checks"] == {
+        "repeats": True,
+        "solo_vs_batch": False,
+        "saved_solo_vs_current": False,
+    }
+    assert any(p["first_divergence"] == 2 for p in failed["solo_vs_batch"])
+    assert "private query" not in report.read_text()
+
+
+def test_check_rejects_invalid_plans_and_overwrites(tmp_path: Path) -> None:
+    path = tmp_path / "run.jsonl"
+    assert main([*_CHECK, "--out", str(path)]) == 0
+    before = path.read_bytes()
+    for extra in (
+        ["--batch-sizes", "1,8"],
+        ["--batch-sizes", "4,4"],
+        ["--batch-sizes", "2,4", "--slots", "2"],
+        ["--target", "p001", "--limit", "1"],
+        ["--target", "unknown"],
+        ["--repeat-control", "0"],
+        ["--out", str(path)],
+        ["--reference", str(path)],
+        ["--prompts", str(path)],
+    ):
+        assert main([*_CHECK, "--json", str(path), *extra]) == 2
+        assert path.read_bytes() == before
