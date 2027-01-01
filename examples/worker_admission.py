@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from examples.admission_trace import PrefillTrace, first_change
+from examples.admission_trace import RequestTrace
 from mbi import invariant
 from mbi.backends.vllm_metal import VllmMetalBackend, completion_from_output
 from mbi.invariant.ops import parse_ops
@@ -58,7 +58,7 @@ def replay(
     engine: Any,
     prompts: tuple[Prompt, ...],
     first: int,
-    trace: PrefillTrace | None = None,
+    trace: RequestTrace | None = None,
     *,
     rollover: bool = False,
 ) -> tuple[Completion, ...]:
@@ -76,7 +76,7 @@ def replay(
 
     def observe(self: Any, scheduler_output: Any) -> Any:
         steps.append(dict(scheduler_output.num_scheduled_tokens))
-        if trace and not trace.observations and trace.slot < len(ids):
+        if trace and trace.slot < len(ids):
             target = ids[trace.slot]
             if target in steps[-1]:
                 with trace.observe(self.model_runner, target):
@@ -126,9 +126,10 @@ def replay(
     verify_steps(
         steps, tuple(ids), tuple(len(r.prompt_token_ids) for r in rows), first, rollover=rollover
     )
-    if trace and trace.tokens != tuple(rows[trace.slot].prompt_token_ids):
-        raise ValueError("traced prefill does not match the returned prompt tokens")
-    return tuple(completion_from_output(row) for row in rows)
+    completions = tuple(completion_from_output(row) for row in rows)
+    if trace:
+        trace.verify(rows[trace.slot].prompt_token_ids, completions[trace.slot].token_ids)
+    return completions
 
 
 def main() -> int:
@@ -138,7 +139,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--invariant", action="store_true", help="require exact replay")
     mode.add_argument("--ops", choices=("solo_qmm", "solo_paged", "solo_qmm,solo_paged"))
-    parser.add_argument("--trace", metavar="PROMPT", help="trace one complete prefill, e.g. p001")
+    parser.add_argument("--trace", metavar="PROMPT", help="trace prefill and decode, e.g. p001")
     parser.add_argument(
         "--rollover", action="store_true", help="replace a completed request during decode"
     )
@@ -162,8 +163,8 @@ def main() -> int:
     if args.trace is not None and args.trace not in prompt_ids:
         parser.error("--trace must name one of " + ", ".join(prompt_ids))
 
-    def new_trace() -> PrefillTrace | None:
-        return PrefillTrace(prompt_ids.index(args.trace)) if args.trace else None
+    def new_trace() -> RequestTrace | None:
+        return RequestTrace(prompt_ids.index(args.trace)) if args.trace else None
 
     widths = (1, 2, 3, len(prompts) - 1, 1) if args.rollover else WIDTHS
     changed = False
@@ -184,10 +185,7 @@ def main() -> int:
             trace = new_trace()
             current = _batch_key(replay(engine, prompts, first, trace, rollover=args.rollover))
             if trace and baseline:
-                if baseline.tokens != trace.tokens:
-                    raise ValueError("traced request token IDs changed")
-                drift = first_change(baseline.observations, trace.observations)
-                print(f"First {first}   {args.trace}   {drift or 'all observed operations match'}")
+                print(f"First {first}   {args.trace}   {baseline.compare(trace)}")
             tokens, other = [], []
             for prompt, left, right in zip(prompts, reference, current, strict=True):
                 if left[0].token_ids != right[0].token_ids:

@@ -139,25 +139,32 @@ does not reconstruct the scheduler history of a saved run.
 
 #### Locate the first change
 
-Add `--trace p001` to compare the same complete prefill. Add `--rollover`
-to finish the lead request after two tokens and admit the last prompt
+Add `--trace p001` to follow one request from prefill through decode.
+Add `--rollover` to finish the lead request after two tokens and admit the last prompt
 while the middle six requests decode. The worker must actually schedule
 the replacement alongside the six survivors. The largest initial group
 is seven for this test.
 
 ```sh
-python -m examples.worker_admission --model "$MODEL" --trace p001 --rollover
-python -m examples.worker_admission --model "$MODEL" --trace p001 --rollover \
+python -m examples.worker_admission --model "$MODEL" --trace p007 --rollover
+python -m examples.worker_admission --model "$MODEL" --trace p007 --rollover \
   --ops solo_qmm,solo_paged
 ```
 
-The trace checks the worker's prompt IDs against the returned token IDs.
-It fingerprints the input and output of each Qwen2 normalization and
-projection for that request, excluding the decode prefix and other
-prompts. It reports the first observed change. A changed input can come
-from an earlier operation outside the trace. Keep tracing off for timings.
+Token 0 is the prediction from prefill. The trace follows the request ID
+when its slot changes and checks each decode input against the previous
+prediction. It compares fingerprints of Qwen2 layer norms and projections
+only while the token prefixes match. A changed input can come from an
+earlier operation outside the trace. Keep tracing off for timings.
 
-On an M2 Max with engine source `e9015f6c`, starting two requests together
+For example, on an M2 Max with engine source `e9015f6c`, `p007` had a
+matching prefill. Starting seven requests instead of one changed its
+scores during rollover. The first observed difference was
+`token 13 (packed rows 7 to 1)   layer 0 gate_proj output on identical input`.
+The IDs still matched. With `--ops solo_qmm`, all observed operations
+and scores matched.
+
+In the same environment, starting two requests together
 changed the first query projection of `p001` on identical input and
 changed its generated tokens. With the original two arrival groups,
 `--ops solo_qmm` alone restored every completion. `--ops solo_paged`
