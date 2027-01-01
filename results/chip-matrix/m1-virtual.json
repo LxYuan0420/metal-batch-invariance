@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "chip": "Apple M1 (Virtual)",
   "macos_version": "15.8.3",
   "runtime": {
@@ -253,6 +253,96 @@
       "batch_sha256": "d7af7e8449ef8af911420eb3d1f6ec7d31c141416a1cb79bd2385422c22c8bea",
       "changed_words": 0,
       "output_words": 512
+    },
+    {
+      "op": "q4.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 0,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "cd9a29cae3ab71221dd7a7036f81e50b91e055cc158af57426e0c26d5ce6f31d",
+      "changed_words": 358,
+      "output_words": 896
+    },
+    {
+      "op": "q4.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 16,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "cd9a29cae3ab71221dd7a7036f81e50b91e055cc158af57426e0c26d5ce6f31d",
+      "changed_words": 358,
+      "output_words": 896
+    },
+    {
+      "op": "q4.stock",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 31,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "cd9a29cae3ab71221dd7a7036f81e50b91e055cc158af57426e0c26d5ce6f31d",
+      "changed_words": 358,
+      "output_words": 896
+    },
+    {
+      "op": "q4.solo_qmm",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 0,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "q4.solo_qmm",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 16,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "changed_words": 0,
+      "output_words": 896
+    },
+    {
+      "op": "q4.solo_qmm",
+      "dtype": "float16",
+      "shape": [
+        32,
+        896,
+        896
+      ],
+      "slot": 31,
+      "input_sha256": "d07ae6082ca4aee44aa2972e42ea3472ce3a1f5d453188c0faf487d597783809",
+      "solo_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "batch_sha256": "07a059182ea804c840d6b81003ab2810fb55d64c84f3b2216d1955bec7e845cb",
+      "changed_words": 0,
+      "output_words": 896
     }
   ]
 }
