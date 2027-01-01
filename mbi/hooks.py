@@ -36,6 +36,15 @@ def observe_layer_outputs(
     layers: Sequence[Any], forward: Callable[[], object], select: Callable[[Any], _Observed]
 ) -> tuple[_Observed, ...]:
     """Select from each block's real return value while preserving its call and bindings."""
+    return observe_layer_calls(layers, forward, lambda _args, out: select(out))
+
+
+def observe_layer_calls(
+    layers: Sequence[Any],
+    forward: Callable[[], object],
+    select: Callable[[tuple[Any, ...], Any], _Observed],
+) -> tuple[_Observed, ...]:
+    """Observe inputs and outputs without replacing the modules a worker inspects."""
     targets = {id(layer) for layer in layers}
     captured: dict[int, _Observed] = {}
     originals = {type(layer): type(layer).__call__ for layer in layers}
@@ -130,12 +139,12 @@ def _recording(
     original: Callable[..., object],
     targets: set[int],
     captured: dict[int, _Observed],
-    select: Callable[[Any], _Observed],
+    select: Callable[[tuple[Any, ...], Any], _Observed],
 ) -> Callable[..., object]:
     def wrapped(self: object, *args: object, **kwargs: object) -> object:
         out = original(self, *args, **kwargs)
         if id(self) in targets:
-            captured[id(self)] = select(out)
+            captured[id(self)] = select(args, out)
         return out
 
     return wrapped
