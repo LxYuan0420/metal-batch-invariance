@@ -170,6 +170,11 @@ matched but the text or scores differed. The invariant command exits 3 for
 either kind of change. This controlled test uses the bundled prompts and
 does not reconstruct the scheduler history of a saved run.
 
+For a two-request reproducer, see
+[the standalone worker test](https://github.com/LxYuan0420/metal-batch-invariance/blob/main/patches/vllm-metal-e9015f6c-greedy-neighbor.md).
+It checks that both requests actually ran together before comparing the
+target's tokens and scores.
+
 #### Locate the first change
 
 Add `--trace p001` to follow one request from prefill through decode.
