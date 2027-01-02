@@ -53,14 +53,14 @@ class MlxLmBackend:
         """Apply the same model-local plan to timed and recorded batches."""
         if self._solo_qmm is not None:
             self._solo_qmm.prepare(encoded)
+        plan = self._projections
         with (
+            plan.generation() if plan is not None and (self._arm or plan.active) else nullcontext(),
             unpadded_attention(encoded, self.projections().attention_module)
             if "unpad" in self._arm
-            else nullcontext()
+            else nullcontext(),
         ):
             yield
-        if self._projections is not None:
-            self._projections.check_generation()
 
     def generate(self, prompts: list[str], *, sampling: Sampling) -> tuple[Completion, ...]:
         model, tokenizer, encoded = self.generation_inputs(prompts)

@@ -330,6 +330,25 @@ def test_engine_starts_before_first_timing(
     backend.close()
 
 
+def test_shutdown_failure_detaches_engine(
+    stub_engine: _EngineCalls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_shutdown() -> None:
+        raise RuntimeError("worker disconnected")
+
+    backend = VllmMetalBackend("toy")
+    backend.prepare(1, Sampling())
+    with monkeypatch.context() as patch:
+        patch.setattr(stub_engine, "shutdown", fail_shutdown)
+        with pytest.raises(RuntimeError, match="worker disconnected"):
+            backend.close()
+        backend.close()
+    backend.generate(["retry"], sampling=Sampling())
+    backend.close()
+    assert len(stub_engine.constructors) == 2
+    assert stub_engine.shutdowns == 1
+
+
 def test_refuses_effective_prefix_caching(stub_engine: _EngineCalls) -> None:
     stub_engine.prefix_caching = True
     with pytest.raises(RuntimeError, match="enabled prefix caching"):

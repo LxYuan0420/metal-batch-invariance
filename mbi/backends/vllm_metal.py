@@ -159,11 +159,12 @@ class VllmMetalBackend:
         return tuple(completion_from_output(output) for output in outputs)
 
     def close(self) -> None:
-        if self._llm is not None:
-            self._llm.llm_engine.engine_core.shutdown()
-            self._llm = None
-            self._operations = ()
-            self._checked_override = None
+        # Shutdown can fail after the worker has already released resources.
+        engine, self._llm = self._llm, None
+        self._operations = ()
+        self._checked_override = None
+        if engine is not None:
+            engine.llm_engine.engine_core.shutdown()
 
     def invariant_manifest(self) -> InvariantManifest:
         """Record only replacements confirmed by this engine's workers."""

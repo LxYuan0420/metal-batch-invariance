@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from mbi import invariant
 from mbi.backends.mlx_lm import MlxLmBackend
 from mbi.backends.mlx_unpad import SoloQMM
 from mbi.cli import main
@@ -152,6 +153,26 @@ def test_dense_tiles_are_opt_in_and_include_the_tied_readout(
         assert not backend.invariant_manifest().enabled
         assert backend.generate(prompts, sampling=sampling) == stock
         assert not calls
+
+
+def test_failed_generation_cannot_supply_projection_visits_to_retry(tiny_llama: Path) -> None:
+    def interrupt() -> None:
+        raise InterruptedError("first token")
+
+    sampling = Sampling(max_tokens=2)
+    with closing(MlxLmBackend(str(tiny_llama))) as backend:
+        with backend.use_ops(("matmul",)):
+            with pytest.raises(InterruptedError, match="first token"):
+                backend.generate_timed(["red blue"], sampling=sampling, on_first_token=interrupt)
+            # A retry which bypasses the model must fail even after a full forward pass.
+            with (
+                pytest.raises(RuntimeError, match="every selected projection"),
+                backend._generation([[1, 2]]),
+            ):
+                pass
+            assert backend.generate(["red blue"], sampling=sampling)
+        with invariant.use_invariant():
+            assert backend.generate(["red blue"], sampling=sampling)
 
 
 def _qwen35() -> tuple[Any, dict[str, Any]]:

@@ -251,6 +251,13 @@ class ProjectionPlan:
             called.clear()
             self._expected.clear()
 
+    @contextmanager
+    def generation(self) -> Generator[None]:
+        """Count only this forward sequence, even when a prior attempt failed."""
+        self._called.clear()
+        yield
+        self.check_generation()
+
     def check_generation(self) -> None:
         """Reject a bypassed replacement before recording a successful generation."""
         complete = self._called == self._expected
