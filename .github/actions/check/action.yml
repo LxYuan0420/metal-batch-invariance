@@ -13,6 +13,27 @@ inputs:
   ops:
     description: Optional operator selection
     default: ""
+  prompts:
+    description: Workspace-relative prompt JSONL
+    default: ""
+  target:
+    description: One prompt ID with its original neighbors
+    default: ""
+  batch-sizes:
+    description: Comma-separated batch widths above one
+    default: ""
+  slots:
+    description: Comma-separated target positions
+    default: ""
+  repeat-control:
+    description: Additional runs per batch
+    default: ""
+  max-tokens:
+    description: Generation token limit
+    default: ""
+  json:
+    description: Workspace-relative verdict path, also written for mismatches
+    default: ""
   python:
     description: Interpreter with the selected backend installed
     default: python3
@@ -25,12 +46,23 @@ runs:
         BACKEND: ${{ inputs.backend }}
         REFERENCE: ${{ inputs.reference }}
         OPS: ${{ inputs.ops }}
+        CHECK_PROMPTS: ${{ inputs.prompts }}
+        CHECK_TARGET: ${{ inputs.target }}
+        CHECK_BATCH_SIZES: ${{ inputs.batch-sizes }}
+        CHECK_SLOTS: ${{ inputs.slots }}
+        CHECK_REPEAT_CONTROL: ${{ inputs.repeat-control }}
+        CHECK_MAX_TOKENS: ${{ inputs.max-tokens }}
+        CHECK_JSON: ${{ inputs.json }}
         PYTHON_BIN: ${{ inputs.python }}
       run: |
         set -euo pipefail
         args=(--backend="$BACKEND" --model="$MODEL")
         if [[ -n "$REFERENCE" ]]; then args+=(--reference="$REFERENCE"); fi
         if [[ -n "$OPS" ]]; then args+=(--ops="$OPS"); fi
+        for option in prompts target batch-sizes slots repeat-control max-tokens json; do
+          name="CHECK_$(printf '%s' "$option" | tr '[:lower:]-' '[:upper:]_')"
+          if [[ -n "${!name}" ]]; then args+=("--$option=${!name}"); fi
+        done
         # Keep caller paths relative to the workspace, and use the action's pinned code.
         export PYTHONPATH="$GITHUB_ACTION_PATH/../../..${PYTHONPATH:+:$PYTHONPATH}"
         "$PYTHON_BIN" -P -m mbi check "${args[@]}"

@@ -120,6 +120,23 @@ or upload files. Pin the action to the reviewed commit for reproducible CI.
     model: mlx-community/Qwen2.5-0.5B-Instruct-4bit
 ```
 
+To test one request in a downstream project, add these optional fields
+under `with`. Use the same prompt file and token limit as your baseline.
+
+```yaml
+    prompts: cases.jsonl
+    target: capital
+    batch-sizes: "2,8"
+    slots: "0,last"
+    repeat-control: "2"
+    max-tokens: "16"
+    json: runs/check.json
+```
+
+A mismatch fails the step and still writes the verdict. Read it in a later
+step with `if: failure()`. A setup error can leave an old file in place,
+so use a fresh path on persistent runners.
+
 Use `reference` to supply a workspace-relative file. Use `backend: fake`
 with `model: smoke` to verify the wiring on Linux without a GPU.
 

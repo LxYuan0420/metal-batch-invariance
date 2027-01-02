@@ -31,6 +31,17 @@ jobs:
           python: .venv/bin/python
           backend: fake
           model: smoke
+          prompts: data/prompts.jsonl
+          target: p003
+          batch-sizes: "2,4"
+          slots: "0,last"
+          repeat-control: "2"
+          json: runs/check.json
+      - name: Verify the caller's placement matrix
+        run: |
+          jq -e '.passed and .expected_batch_pairs == 4 and
+            (.repeats | length == 5) and
+            all(.repeats[]; .prompt_id == "p003" and .trials == 2)' runs/check.json
       - name: Run and replay with the installed wheel
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/wheels"
