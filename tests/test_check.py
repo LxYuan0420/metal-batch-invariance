@@ -50,6 +50,56 @@ def test_saved_solo_catches_shared_drift(
     assert main(compare) == 2
 
 
+@pytest.mark.parametrize(("command", "output"), [("check", "--json"), ("run", "--report")])
+def test_companion_failure_preserves_recording(
+    command: str, output: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recording = tmp_path / "run.jsonl"
+    recording.write_bytes(b"previous")
+    blocked = tmp_path / "blocked"
+    blocked.write_text("file")
+    args = [command, "--backend", "fake", "--out", str(recording), output, str(blocked / "new")]
+    assert main(args) == 1
+    assert recording.read_bytes() == b"previous"
+    assert "wrote" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["check", "run"])
+def test_real_backend_rejects_fake_injection(
+    command: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [command, "--backend", "mlx-lm", "--diverge-at", "0", "--out", str(tmp_path / "run")]
+    assert main(args) == 2
+    assert "--diverge-at requires --backend fake" in capsys.readouterr().err
+
+
+def test_run_prints_published_report_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.md"
+    run = tmp_path / "run.jsonl"
+    assert (
+        main(
+            [
+                "run",
+                "--backend",
+                "fake",
+                "--batch-sizes",
+                "1,2,4",
+                "--limit",
+                "1",
+                "--report",
+                str(report),
+                "--out",
+                str(run),
+            ]
+        )
+        == 0
+    )
+    assert report.is_file() and run.is_file()
+    assert str(report) in capsys.readouterr().out
+
+
 def test_check_rejects_self_comparison() -> None:
     assert main([*_CHECK, "--batch-size", "1"]) == 2
 

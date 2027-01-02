@@ -61,7 +61,7 @@ from mbi.report import (
     write_report_files,
 )
 from mbi.runner import run_to_path
-from mbi.store import read_run
+from mbi.store import read_run, write_run_file
 from mbi.sweep import run_config
 from mbi.sweep_report import write_sweep_report
 from mbi.types import Generation, Sampling
@@ -360,8 +360,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
     inputs = [prompts]
     if check and args.reference is not None:
         inputs.append(args.reference)
-    outputs = (args.out, args.json if check else args.report)
-    check_destinations(inputs, [p for p in outputs if p is not None])
+    companion = args.json if check else args.report
+    outputs = [p for p in (args.out, companion) if p is not None]
+    check_destinations(inputs, outputs)
+    if args.diverge_at is not None and args.backend != "fake":
+        raise ValueError("--diverge-at requires --backend fake")
     sampling = Sampling(
         max_tokens=int(args.max_tokens),
         top_logprobs=int(args.top_logprobs),
@@ -420,7 +423,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         manifest, records = run_to_path(
             backend,
             prompts_path=corpus,
-            out=args.out,
+            out=None,
             model=model,
             quantization=args.quantization,
             batch_sizes=sizes,
@@ -430,14 +433,24 @@ def _cmd_run(args: argparse.Namespace) -> int:
             target_id=args.target,
             repeat_control=args.repeat_control,
         )
+    status = 0
+    with staged_outputs(outputs) as staged:
+        if args.out is not None:
+            write_run_file(staged[args.out], manifest, records)
+        if check:
+            expected = len(targets) * sum(len(slots) for size, slots in placements if size > 1)
+            status = _check_results(manifest, records, reference, expected, staged.get(args.json))
+        elif args.report is not None:
+            _emit(
+                args.report,
+                compare_to_reference(records),
+                manifest,
+                controls={"run": records},
+                destinations=staged,
+            )
     if args.out is not None:
         print(f"wrote {len(records)} generations to {args.out}")
-    if check:
-        expected = len(targets) * sum(len(slots) for size, slots in placements if size > 1)
-        return _check_results(manifest, records, reference, expected, args.json)
-    if args.report is not None:
-        _emit(args.report, compare_to_reference(records), manifest, controls={"run": records})
-    return 0
+    return status
 
 
 def _check_baseline(
@@ -521,7 +534,7 @@ def _check_results(
                 for row in rows
             ],
         }
-        publish_json(document, result)
+        write_json(document, result)
     return status
 
 
@@ -896,6 +909,7 @@ def _emit(
     inputs: Sequence[Path] = (),
     document: Path | None = None,
     plots: Path | None = None,
+    destinations: dict[Path, Path] | None = None,
 ) -> Summary:
     outputs = [report] if document is None else [report, document]
     if plots is not None:
@@ -905,11 +919,12 @@ def _emit(
             raise ValueError("--plots requires a directory")
         figures = plot_paths(plots)
         outputs.extend(figures)
-    check_destinations(inputs, outputs)
+    if destinations is None:
+        check_destinations(inputs, outputs)
     summary = summarize(pairs, n_candidates=n_candidates)
     if placement_mismatch is not None:
         summary = replace(summary, placement_mismatch=placement_mismatch)
-    with staged_outputs(outputs) as staged:
+    with staged_outputs(outputs) if destinations is None else nullcontext(destinations) as staged:
         write_report_files(
             staged[report],
             staged[document] if document is not None else None,

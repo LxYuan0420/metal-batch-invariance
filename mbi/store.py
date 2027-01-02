@@ -48,8 +48,14 @@ def _check_evidence(manifest: RunManifest, records: Sequence[Generation]) -> Non
 
 
 def write_run(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
+    with staged_outputs([path]) as staged:
+        write_run_file(staged[path], manifest, records)
+
+
+def write_run_file(path: Path, manifest: RunManifest, records: Sequence[Generation]) -> None:
+    """Serialize one recording to a caller-staged file."""
     _check_evidence(manifest, records)
-    with staged_outputs([path]) as staged, staged[path].open("w", encoding="utf-8") as handle:
+    with path.open("w", encoding="utf-8") as handle:
         handle.write(json.dumps(_manifest_json(manifest), separators=(",", ":"), allow_nan=False))
         handle.write("\n")
         for record in records:
