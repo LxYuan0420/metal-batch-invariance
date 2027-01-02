@@ -21,6 +21,7 @@ def test_check_without_artifacts(
     assert main([*_CHECK, "--diverge-at", "2"]) == 3
     err = capsys.readouterr().err
     assert '"p000"' in err and "token index 2" in err and "batch 8" in err
+    assert "--batch-sizes 8 --slots 0" in err and "--target" in err
     assert not list(tmp_path.iterdir())
 
 

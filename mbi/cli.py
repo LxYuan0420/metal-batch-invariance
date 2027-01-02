@@ -489,6 +489,13 @@ def _check_pairs(label: str, pairs: tuple[PairMetric, ...], count: int) -> int:
             f"batch {first.batch_size_cand}, slot {first.slot}: {detail}.",
             file=sys.stderr,
         )
+        if first.batch_size_cand > 1:
+            print(
+                f"To isolate this placement, keep the same inputs and set "
+                f"--batch-sizes {first.batch_size_cand} --slots {first.slot} "
+                "with --target set to the prompt ID above. Remove --limit and --batch-size.",
+                file=sys.stderr,
+            )
     return _agreement_status(summary, count, require_scores=True)
 
 
